@@ -278,8 +278,10 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `marketplace list`, `cat`, `type`, `Get-Content`) are not acts; a `bash -c`,
   `powershell`/`pwsh -Command`, `cmd /c` (or `//c`), `eval` or `Start-Process` wrapper is
   read as the command it runs. The gate also counts every act that the 0.31.0 reader
-  finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so no change of
-  the reader leaves the gate weaker than 0.31.0. The act is allowed only when one sentence
+  finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so it denies
+  what 0.31.0 would deny, also when the new reader fails on a command (the failure is
+  logged); if the copy is missing or does not load, the gate goes on with the new reader
+  alone and logs that. The act is allowed only when one sentence
   of the recorded prompt names its object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
   ambiente", "environment variable", "env var" or the variable's name; `git config`)
   with an act verb from that family's closed list (edit, update, install, set, editar,
@@ -291,7 +293,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   governed file (a redirect, `Set-Content`, `sed -i`) is logged as `observe` and never
   denied: telling a write from a read in arbitrary shell text is a guess. Every
   decision appends one line (family, key, decision; never a value) to
-  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`. **On by default** (an exact
+  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails (the
+  reader and the exception's type). **On by default** (an exact
   trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off, and
   `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin

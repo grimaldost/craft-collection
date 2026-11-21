@@ -1235,12 +1235,33 @@ def test_what_only_the_new_reader_finds_stays_denied():
             _denied(box.bash(command))
 
 
+@contextlib.contextmanager
+def _gate_state():
+    """The gate's state and log in a temporary folder for the block; yields the log's lines."""
+    saved = os.environ.get(gate.STATE_DIR_ENV)
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ[gate.STATE_DIR_ENV] = folder
+        lines: list[dict] = []
+        try:
+            yield lines
+        finally:
+            if saved is None:
+                os.environ.pop(gate.STATE_DIR_ENV, None)
+            else:
+                os.environ[gate.STATE_DIR_ENV] = saved
+            log = Path(folder) / 'log.ndjson'
+            if log.is_file():
+                lines.extend(json.loads(x) for x in log.read_text(encoding='utf-8').splitlines())
+
+
 def test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts():
     fake = _FakeReader(error=RecursionError('frozen reader failed'))
     with _frozen_reader(fake):
-        assert _gate_families('claude plugin update x@y') == [(2, 'x@y')]
-        assert _gate_families('git status') == []
+        with _gate_state() as log:
+            assert _gate_families('claude plugin update x@y') == [(2, 'x@y')]
+            assert _gate_families('git status') == []
         assert fake.calls, 'the frozen reader was not called'
+        assert [(e['reader'], e['error']) for e in log] == [('0.31.0', 'RecursionError')] * 2, log
         tmp, box = _sandbox(inproc=True)
         with tmp:
             box.prompt(GO_ON)
@@ -1249,6 +1270,127 @@ def test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts():
     # a reader that cannot be loaded at all is the same as one that finds nothing
     with _frozen_reader(None):
         assert _gate_families('setx FOO bar') == [(3, 'FOO')]
+
+
+def _reader_failures(log: list[dict], reader: str) -> list[dict]:
+    return [e for e in log if e.get('event') == 'reader-failed' and e.get('reader') == reader]
+
+
+def _decisions(log: list[dict]) -> list[tuple[int, str]]:
+    return [(e['family'], e['decision']) for e in log if 'family' in e]
+
+
+def test_a_word_of_more_than_4300_digits_before_a_redirection_keeps_the_0_31_0_verdict():
+    """A run of ASCII digits glued before `>` is read as a descriptor only when it fits.
+
+    `_bash_descriptor_head` called `int()` on the digits, and Python 3.11+ refuses a
+    string of more than 4300 digits with ValueError. The exception left `shell_acts`
+    before the 0.31.0 reader ran, and `main()`, which swallows every exception, let the
+    command run: `git config --global user.name foo 1...1>f` (5000 digits) was denied by
+    0.31.0 and allowed by the union (2026-11-21 review, reproduced by the supervisor).
+    """
+    digits = '1' * 5000
+    after = 'git config --global user.name foo ' + digits + '>f'
+    before = digits + '>f git config --global user.name foo'
+    frozen = gate._frozen_reader()
+    assert [(a.family, a.key) for a in frozen.shell_acts(after, 'bash', None)] == [(4, 'user.name')]
+    # bash runs git here: the digits are too large for a descriptor, so they are an argument
+    assert _bash_families(after) == [(4, 'user.name')]
+    assert _gate_families(after) == [(4, 'user.name')]
+    # first, the digits are the program bash runs; 0.31.0 took them for a descriptor and
+    # denied, and the gate decides as 0.31.0 does
+    assert _bash_families(before) == []
+    expected = [(a.family, a.key) for a in frozen.shell_acts(before, 'bash', None)]
+    assert expected == [(4, 'user.name')]
+    assert _gate_families(before) == expected
+    # leading zeros do not count: bash reads `0...05>` as descriptor 5, however long
+    assert _bash_families('0' * 5000 + '5>f setx FOO bar') == [(3, 'FOO')]
+    assert _bash_families('0' * 5000 + '>f setx FOO bar') == [(3, 'FOO')]
+    assert _bash_families('0' * 5000 + '2147483648>f setx FOO bar') == []
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash(after))
+        _denied(box.bash(before))
+        assert _decisions(box.log()) == [(4, 'deny'), (4, 'deny')], box.log()
+
+
+@contextlib.contextmanager
+def _new_reader_raises(error: Exception):
+    """The gate's new reader replaced, for the block, by one that raises `error`."""
+    real = gate.read_shell_acts
+
+    def raising(*args, **kwargs):
+        raise error
+
+    gate.read_shell_acts = raising
+    try:
+        yield
+    finally:
+        gate.read_shell_acts = real
+
+
+def test_an_error_inside_the_new_reader_leaves_the_0_31_0_readers_acts():
+    """A failure of the new reader must not drop what the 0.31.0 reader finds.
+
+    `shell_acts` called the new reader first, so its exception left before the 0.31.0
+    reader ran, and `main()` let the command run (2026-11-21 review).
+    """
+    with _new_reader_raises(ValueError('new reader failed')):
+        with _gate_state() as failures:
+            assert _gate_families('git config --global user.name foo') == [(4, 'user.name')]
+            assert _gate_families('setx FOO bar') == [(3, 'FOO')]
+            assert _gate_families('git status') == []
+        assert len(failures) == 3, failures
+        assert all(e['event'] == 'reader-failed' and e['reader'] == 'new' for e in failures)
+        assert {e['error'] for e in failures} == {'ValueError'}, failures
+        # the line names no text of the call
+        assert 'new reader failed' not in json.dumps(failures), failures
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(box.bash('git config --global user.name foo'))
+            assert 'git config --global' in reason, reason
+            _allowed_silently(box.bash('git status'))
+            assert _decisions(box.log()) == [(4, 'deny')], box.log()
+            assert _reader_failures(box.log(), 'new'), box.log()
+
+
+@contextlib.contextmanager
+def _frozen_file(path: Path):
+    """The 0.31.0 reader loaded afresh from `path` for the block, then the real one back."""
+    real_file, real_cache = gate._FROZEN_FILE, list(gate._frozen_cache)
+    gate._FROZEN_FILE = path
+    gate._frozen_cache.clear()
+    try:
+        yield
+    finally:
+        gate._FROZEN_FILE = real_file
+        gate._frozen_cache[:] = real_cache
+
+
+def test_a_missing_or_broken_0_31_0_copy_is_logged_and_the_new_reader_goes_on():
+    """Without the frozen copy the gate reads with the new reader alone, and says so in its log."""
+    with tempfile.TemporaryDirectory() as folder:
+        broken = Path(folder) / 'broken.py'
+        broken.write_text("raise ImportError('broken copy')\n", encoding='utf-8')
+        for path in (Path(folder) / 'absent.py', broken):
+            tmp, box = _sandbox(inproc=True)
+            with tmp, _frozen_file(path):
+                box.prompt(GO_ON)
+                _allowed_silently(box.bash('git status'))
+                assert gate._frozen_cache == [None], gate._frozen_cache
+                assert _decisions(box.log()) == [], box.log()
+                failures = _reader_failures(box.log(), '0.31.0')
+                assert len(failures) == 1, box.log()
+                assert failures[0]['error'] in ('FileNotFoundError', 'ImportError'), failures
+                assert 'broken copy' not in json.dumps(box.log())
+                # loaded once per process: a second call logs nothing more about it
+                reason = _denied(box.bash('setx FOO bar'))
+                assert 'environment variable' in reason, reason
+                assert _decisions(box.log()) == [(3, 'deny')], box.log()
+                assert len(_reader_failures(box.log(), '0.31.0')) == 1, box.log()
+    assert gate._frozen_reader() is not None
 
 
 def test_ordinary_commands_have_no_act_in_either_reader():
@@ -1353,6 +1495,9 @@ if __name__ == '__main__':
     test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once()
     test_what_only_the_new_reader_finds_stays_denied()
     test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts()
+    test_a_word_of_more_than_4300_digits_before_a_redirection_keeps_the_0_31_0_verdict()
+    test_an_error_inside_the_new_reader_leaves_the_0_31_0_readers_acts()
+    test_a_missing_or_broken_0_31_0_copy_is_logged_and_the_new_reader_goes_on()
     test_ordinary_commands_have_no_act_in_either_reader()
     test_authorizing_sentence_rule()
     test_the_deny_example_names_the_denied_file()

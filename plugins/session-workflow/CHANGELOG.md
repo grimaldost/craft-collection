@@ -12,11 +12,12 @@ Three corrections to the owner-acts gate's reading of a shell command. An instal
 denies governed acts that 0.31.0 and 0.31.1 let through on a generic go-on: an act behind a
 reserved word (the `do` of a `for` loop), a prefix word's option value (`env -u X`,
 `sudo -u u`, `timeout 5`), a redirection anywhere in the command, `eval`, `cmd //c`,
-`Start-Process` or a write to the environment's registry key. It still denies everything
-0.31.0 denied, through a frozen copy of the 0.31.0 reader that ships beside the hook
-(`hooks/owner_acts_gate_0_31_0.py`), and a deny may now name an act twice when the two
-readers take a different key for it. Ordinary commands stay allowed. Patch bump:
-corrections only, nothing added.
+`Start-Process` or a write to the environment's registry key. It denies what the 0.31.0
+reader would deny, through a frozen copy of that reader that ships beside the hook
+(`hooks/owner_acts_gate_0_31_0.py`), also when the new reader fails on a command; if the
+copy is missing or does not load, the gate goes on with the new reader alone and logs it.
+A deny may now name an act twice when the two readers take a different key for it.
+Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
 
 ### Fixed
 
@@ -47,8 +48,20 @@ corrections only, nothing added.
   above allowed (`env -u \5>f git config ...`, `git config --global user.name \{x}>f`).
   The gate now also counts every act a frozen copy of the 0.31.0 reader finds
   (`hooks/owner_acts_gate_0_31_0.py`, byte for byte the 0.31.0 hook, its sha256 pinned in
-  `test_owner_acts_gate.py`), so no change of the new reader leaves the gate weaker than
-  0.31.0; an error inside the copy leaves the new reader's acts in force.
+  `test_owner_acts_gate.py`), so the gate denies what the 0.31.0 reader would deny. That
+  holds when the new reader raises on a command too: the failure is logged and the copy's
+  acts stand. A review found the case: a word of more than 4300 digits glued before `>`
+  made the new reader's `int()` raise (Python 3.11+ refuses longer conversions), the
+  exception left before the copy ran, and the hook let
+  `git config --global user.name foo 1...1>f` run; the digits are now compared by length
+  first. If the copy is missing or does not load, the gate goes on with the new reader
+  alone and logs it once per process; an error inside the copy is logged and leaves the
+  new reader's acts in force. A failure line (`"event": "reader-failed"`) names the reader
+  and the exception's type, never the command. The two readers run one after the other,
+  each in time that grows with the square of a word's length, so a command the 0.31.0
+  reader alone reads within the hook's 10-second limit can now outrun it, and a hook that
+  times out decides nothing (2026-11-21, one laptop: a 16,000-character word took 5.7 s
+  for the 0.31.0 reader and 10.9 s for both).
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in

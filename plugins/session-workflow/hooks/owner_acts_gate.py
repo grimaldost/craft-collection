@@ -40,8 +40,10 @@ wrapper has its argument read as a command, and a wrapper whose quoted
 argument contains a family's program token is matched as that family even when
 the inner command cannot be read (over-matching on the deny side). A command's acts
 also include those that the 0.31.0 reader finds in it: `owner_acts_gate_0_31_0.py`, a
-byte-for-byte copy of the 0.31.0 hook loaded from this folder, so no change to this
-reader denies less than 0.31.0 did.
+byte-for-byte copy of the 0.31.0 hook loaded from this folder, so the gate denies what
+the 0.31.0 reader would deny, also when this reader raises on the command (the failure
+is logged and the copy's acts stand). If the copy is missing or does not load, this
+reader goes on alone and the log says so.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -61,7 +63,8 @@ Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe
 every decision is logged and nothing is denied. `0`: off, nothing is read or
 written. Every decision on a matched act (allow, deny, observe) appends one line
 to `owner-acts-gate/log.ndjson` in the plugin's data directory; the line names the
-family and its key (path, plugin id, variable name, git key), never a value.
+family and its key (path, plugin id, variable name, git key), never a value; a reader
+that fails appends one line naming the reader and the exception's type.
 Output is UTF-8 whatever the console codepage. Every path exits 0 and a failure
 prints nothing: a hook must not break a session.
 """
@@ -399,9 +402,14 @@ _WORD_END = frozenset(' \t\r\n;|&()<>')
 def _bash_descriptor_head(raw: str) -> bool:
     """Whether bash reads the word `raw`, as written, glued before `>` or `<` as its
     descriptor: ASCII digits, no escape or quote, that fit in an int (`2>`, `0005<`), or
-    `{` + an ASCII identifier or an array reference + `}` (`{fd}>`, `{a[0]}>`)."""
+    `{` + an ASCII identifier or an array reference + `}` (`{fd}>`, `{a[0]}>`).
+
+    The digits are compared by length before `int()` sees them: Python 3.11+ refuses to
+    convert more than 4300 digits, and the word has no length limit. Leading zeros do not
+    count (`0...05>` is descriptor 5 for bash however many zeros it has)."""
     if _ASCII_DIGITS.fullmatch(raw):
-        return int(raw) <= _FD_MAX
+        digits = raw.lstrip('0') or '0'
+        return len(digits) <= len(str(_FD_MAX)) and int(digits) <= _FD_MAX
     m = _BRACE_HEAD.fullmatch(raw)
     if m is None:
         return False
@@ -1056,11 +1064,18 @@ def shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> lis
     """Every owner-only act a Bash ('bash') or PowerShell ('powershell') command performs.
 
     At the top level the acts that the 0.31.0 reader finds are added (`_frozen_acts`), so
-    the gate denies at least what 0.31.0 denied whatever this reader makes of the text.
+    the gate denies what 0.31.0 would deny whatever this reader makes of the text, also
+    when this reader raises on it: the failure is logged and the 0.31.0 reader's acts
+    stand alone. When the frozen copy is missing or does not load, this reader goes on
+    alone and the log says so (`_frozen_reader`).
     """
-    acts = read_shell_acts(command, shell, cwd, depth)
     if depth != 0 or not isinstance(command, str):
-        return acts
+        return read_shell_acts(command, shell, cwd, depth)
+    try:
+        acts = read_shell_acts(command, shell, cwd, depth)
+    except Exception as exc:
+        _log_reader_failure('new', exc)
+        acts = []
     seen = {(a.family, a.key) for a in acts}
     for act in _frozen_acts(command, shell, cwd):
         if (act.family, act.key) not in seen:
@@ -1079,7 +1094,9 @@ def _frozen_reader():
     """The 0.31.0 gate, a frozen copy loaded once from the file beside this one, or None.
 
     It is loaded by its path, never through `sys.path`, so the copy that runs is this
-    folder's whichever folder imported this module (the hook, or harness-kit's pack).
+    folder's whichever folder imported this module (the hook, or harness-kit's pack). A
+    copy that is missing or does not load is logged once per process, and the gate goes
+    on with the new reader alone.
     """
     if not _frozen_cache:
         module = None
@@ -1088,9 +1105,10 @@ def _frozen_reader():
             module = importlib.util.module_from_spec(spec)
             sys.modules[_FROZEN_MODULE] = module  # dataclasses look their module up there
             spec.loader.exec_module(module)
-        except Exception:
+        except Exception as exc:
             sys.modules.pop(_FROZEN_MODULE, None)
             module = None
+            _log_reader_failure('0.31.0', exc)
         _frozen_cache.append(module)
     return _frozen_cache[0]
 
@@ -1105,8 +1123,22 @@ def _frozen_acts(command: str, shell: str, cwd: str | None) -> list[Act]:
             Act(a.family, a.arm, a.key, a.summary, dict(a.extra))
             for a in reader.shell_acts(command, shell, cwd)
         ]
-    except Exception:
+    except Exception as exc:
+        _log_reader_failure('0.31.0', exc)
         return []
+
+
+def _log_reader_failure(reader: str, exc: BaseException) -> None:
+    """One log line saying a reader could not read: its name and the exception's type only,
+    never the message, which may quote the command."""
+    append_log(
+        {
+            'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'event': 'reader-failed',
+            'reader': reader,
+            'error': type(exc).__name__,
+        }
+    )
 
 
 def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> list[Act]:
