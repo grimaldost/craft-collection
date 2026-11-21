@@ -8,7 +8,15 @@ tagged.
 
 ## [0.31.2] - 2026-11-21
 
-The owner-acts gate reads more governed acts. Patch bump: corrections only, nothing added.
+Three corrections to the owner-acts gate's reading of a shell command. An installed copy
+denies governed acts that 0.31.0 and 0.31.1 let through on a generic go-on: an act behind a
+reserved word (the `do` of a `for` loop), a prefix word's option value (`env -u X`,
+`sudo -u u`, `timeout 5`), a redirection anywhere in the command, `eval`, `cmd //c`,
+`Start-Process` or a write to the environment's registry key. It still denies everything
+0.31.0 denied, through a frozen copy of the 0.31.0 reader that ships beside the hook
+(`hooks/owner_acts_gate_0_31_0.py`), and a deny may now name an act twice when the two
+readers take a different key for it. Ordinary commands stay allowed. Patch bump:
+corrections only, nothing added.
 
 ### Fixed
 
