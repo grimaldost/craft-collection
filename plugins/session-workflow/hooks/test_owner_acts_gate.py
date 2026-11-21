@@ -1181,6 +1181,11 @@ def test_what_only_the_0_31_0_reader_finds_is_denied():
             (2, 'deny'),
             (4, 'deny'),
         ], box.log()
+    # bash runs `2147483648` and `5` here, so the new reader finds no act; 0.31.0 took the
+    # word for a descriptor and denied, and the gate still does, through the frozen copy
+    for command in ('2147483648>f setx FOO bar', '\\5>f setx FOO bar'):
+        assert _bash_families(command) == [], command
+        assert _gate_families(command) == [(3, 'FOO')], command
 
 
 def test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once():
