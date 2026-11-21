@@ -6,6 +6,10 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.31.2] - 2026-11-21
+
+The owner-acts gate reads more governed acts. Patch bump: corrections only, nothing added.
+
 ## [0.31.1] - 2026-11-17
 
 Six corrections from the 2026-11-17 triage and verification round. An installed copy notices a
