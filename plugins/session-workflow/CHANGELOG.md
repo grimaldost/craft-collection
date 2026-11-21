@@ -41,6 +41,14 @@ The owner-acts gate reads more governed acts. Patch bump: corrections only, noth
   (`hooks/owner_acts_gate_0_31_0.py`, byte for byte the 0.31.0 hook, its sha256 pinned in
   `test_owner_acts_gate.py`), so no change of the new reader leaves the gate weaker than
   0.31.0; an error inside the copy leaves the new reader's acts in force.
+- **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
+  (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
+  or `<` is a descriptor only when its text as written is ASCII digits that fit in
+  2147483647, or `{` + an ASCII identifier or array reference + `}`: `env -u \5>f git ...`
+  gives `-u` the value `\5`, and `{a[0]}>f git ...` runs git. A backslash-newline outside
+  single quotes, comments and heredoc bodies is deleted before any word is read, so
+  `sudo -u >& \<newline>-V git ...` is the close `>&-` and `-u V`. `&&` and `|&` are
+  separators, so `true&&>& -git config ...` runs git after a close.
 
 ## [0.31.1] - 2026-11-17
 

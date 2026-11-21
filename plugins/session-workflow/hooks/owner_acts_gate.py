@@ -292,8 +292,9 @@ class Token:
 @dataclass
 class Scan:
     commands: list[list[Token]]
-    masked: str  # same length as the input: quoted spans, comments and bodies blanked
+    masked: str  # same length as `text`: quoted spans, comments and bodies blanked
     scripts: list[tuple[str, str]]  # heredoc bodies a shell runs: (text, shell)
+    text: str = ''  # the text read: bash's backslash-newlines removed
 
 
 _POSIX_SHELLS = frozenset({'bash', 'sh', 'zsh', 'dash', 'ksh'})
@@ -389,8 +390,33 @@ _PREFIX_WORDS.update(
         ),
     }
 )
-_FD_VARIABLE = re.compile(r'\{[A-Za-z_]\w*\}')  # bash `{fd}>file`: the name is not a word
+_ASCII_DIGITS = re.compile(r'[0-9]+')
+_BRACE_HEAD = re.compile(r'\{[A-Za-z_][A-Za-z0-9_]*(\[.*\])?\}', re.S)
+_FD_MAX = 2147483647
 _WORD_END = frozenset(' \t\r\n;|&()<>')
+
+
+def _bash_descriptor_head(raw: str) -> bool:
+    """Whether bash reads the word `raw`, as written, glued before `>` or `<` as its
+    descriptor: ASCII digits, no escape or quote, that fit in an int (`2>`, `0005<`), or
+    `{` + an ASCII identifier or an array reference + `}` (`{fd}>`, `{a[0]}>`)."""
+    if _ASCII_DIGITS.fullmatch(raw):
+        return int(raw) <= _FD_MAX
+    m = _BRACE_HEAD.fullmatch(raw)
+    if m is None:
+        return False
+    subscript = m.group(1)
+    if subscript is None:
+        return True
+    depth = 0  # the first `[` must close at the end, around a subscript that is not empty
+    for k, c in enumerate(subscript):
+        if c == '[':
+            depth += 1
+        elif c == ']':
+            depth -= 1
+            if depth == 0:
+                return k == len(subscript) - 1 and k > 1
+    return False
 
 
 def program_name(value: str) -> str:
@@ -402,8 +428,13 @@ def program_name(value: str) -> str:
     return name
 
 
-def scan(text: str, shell: str) -> Scan:
-    """Split shell text into simple commands of tokens; `shell` is 'bash' or 'powershell'."""
+def scan(text: str, shell: str, _pass: int = 0) -> Scan:
+    """Split shell text into simple commands of tokens; `shell` is 'bash' or 'powershell'.
+
+    Bash deletes a backslash-newline outside single quotes, comments and heredoc bodies
+    before it reads any word or operator; a first pass finds those pairs, and the text
+    without them is read again (`_pass`, at most four times: each pass is shorter).
+    """
     posix = shell == 'bash'
     n = len(text)
     masked = list(text)
@@ -411,13 +442,21 @@ def scan(text: str, shell: str) -> Scan:
     scripts: list[tuple[str, str]] = []
     current: list[Token] = []
     value: list[str] | None = None
+    start = 0  # where the current word starts in `text`, while `value` is not None
     quoted = False
     pending: list[tuple[str, bool]] = []
+    joins: list[int] = []  # where a backslash-newline that bash deletes starts
 
     def blank(a: int, b: int) -> None:
         for k in range(a, min(b, n)):
             if masked[k] != '\n':
                 masked[k] = ' '
+
+    def grow(chars: list[str], at: int) -> None:
+        nonlocal value, start
+        if value is None:
+            value, start = [], at
+        value = value + chars
 
     def end_token() -> None:
         nonlocal value, quoted
@@ -506,7 +545,7 @@ def scan(text: str, shell: str) -> Scan:
                     break
                 chunk.append(text[stop])
                 stop += 1
-            value = (value or []) + chunk
+            grow(chunk, i)
             quoted = True
             blank(i, stop + 1)
             i = stop + 1
@@ -519,6 +558,8 @@ def scan(text: str, shell: str) -> Scan:
                 if posix and c == '\\' and stop + 1 < n and text[stop + 1] in '"\\$`\n':
                     if text[stop + 1] != '\n':
                         chunk.append(text[stop + 1])
+                    else:
+                        joins.append(stop)
                     stop += 2
                     continue
                 if not posix and c == '`' and stop + 1 < n:
@@ -527,17 +568,19 @@ def scan(text: str, shell: str) -> Scan:
                     continue
                 chunk.append(c)
                 stop += 1
-            value = (value or []) + chunk
+            grow(chunk, i)
             quoted = True
             blank(i, stop + 1)
             i = stop + 1
             continue
         if (posix and ch == '\\') or (not posix and ch == '`'):
             if nxt == '\n':
+                if posix:
+                    joins.append(i)
                 i += 2
                 continue
             if nxt:
-                value = (value or []) + [nxt]
+                grow([nxt], i)
             i += 2
             continue
         if posix and ch == '<' and nxt == '<' and text[i + 2 : i + 3] != '<':
@@ -550,28 +593,32 @@ def scan(text: str, shell: str) -> Scan:
         if ch == '$' and nxt == '{' and posix:
             stop = text.find('}', i)
             stop = n if stop < 0 else stop + 1
-            value = (value or []) + list(text[i:stop])
+            grow(list(text[i:stop]), i)
             i = stop
             continue
         if ch == '$' and nxt == '(':
             end_command()
             i += 2
             continue
+        if posix and nxt == '&' and ch in '&|':
+            # `&&` and `|&` are control operators: their `&` never starts `&>` or `&>>`
+            end_command()
+            i += 2
+            continue
         if ch == '>' or (ch == '&' and nxt == '>') or (ch == '<' and (value is None or posix)):
             # A word glued to the operator that names the stream is part of it: a descriptor
-            # (`2>`, `0<`), a bash descriptor variable (`{fd}>`) or PowerShell's `*>`. In bash
-            # `&>` and `&>>` take no descriptor: `5&>f` is the word `5`, then `&> f`.
-            head = ''.join(value) if value is not None and not quoted else None
-            if (
-                head is not None
-                and not (posix and ch == '&')
-                and (
-                    head.isdigit()
-                    or (posix and _FD_VARIABLE.fullmatch(head))
-                    or (not posix and head == '*')
-                )
-            ):
-                value, quoted = None, False
+            # (`2>`, `0<`), a bash descriptor variable (`{fd}>`) or PowerShell's `*>`. Bash
+            # reads the word as written (`_bash_descriptor_head`: an escaped or non-ASCII
+            # digit makes a word), and in bash `&>` and `&>>` take no descriptor: `5&>f` is
+            # the word `5`, then `&> f`.
+            if value is not None:
+                if posix:
+                    is_head = ch != '&' and _bash_descriptor_head(text[start:i])
+                else:
+                    head = ''.join(value)
+                    is_head = not quoted and (head.isdigit() or head == '*')
+                if is_head:
+                    value, quoted = None, False
             end_token()
             if text.startswith('<<<', i):
                 stop = i + 3  # a here-string: the next word is its operand
@@ -610,10 +657,13 @@ def scan(text: str, shell: str) -> Scan:
             end_command()
             i += 1
             continue
-        value = (value or []) + [ch]
+        grow([ch], i)
         i += 1
     end_command()
-    return Scan(commands, ''.join(masked), scripts)
+    if joins and _pass < 4:
+        gone = {k for j in joins for k in (j, j + 1)}
+        return scan(''.join(c for k, c in enumerate(text) if k not in gone), shell, _pass + 1)
+    return Scan(commands, ''.join(masked), scripts, text)
 
 
 _DESCRIPTOR_COPY = re.compile(r'&(?:\d+|-)$')  # `2>&1`, `<&0`, `>&-`: operand in the operator
@@ -1064,7 +1114,7 @@ def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -
     if depth > MAX_DEPTH or not isinstance(command, str):
         return []
     result = scan(command, shell)
-    acts: list[Act] = list(_setenv_acts(command, result.masked))
+    acts: list[Act] = list(_setenv_acts(result.text, result.masked))
     for tokens in result.commands:
         index = _program_index(tokens)
         if index is not None:

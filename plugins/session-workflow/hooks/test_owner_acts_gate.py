@@ -1011,6 +1011,107 @@ def test_the_fourth_round_bypasses_are_denied_on_a_go_on():
         ], box.log()
 
 
+def test_a_descriptor_head_is_read_only_from_its_literal_text_as_bash_reads_it():
+    """A word before `>` or `<` names a descriptor only as bash's lexer takes it.
+
+    Bash takes a number only when the word is ASCII digits, with no escape or quote, that
+    fit in 2147483647, and a `{name}` only when the word is `{`, an ASCII identifier or an
+    array reference, and `}`. `declare -f` prints `env -u \\5>f PROG a` as
+    `env -u \\5 PROG a > f` and `{a[0]}>f PROG a` as `PROG a {a[0]}> f`. `scan` took any
+    `str.isdigit()` text (`\\5`, `2`) and only a bare `{name}`, so a prefix option spent
+    the program as its value, or the program was read as `{a[0]}` (2026-11-21 measurement).
+    """
+    f = _bash_families
+    # an escaped, quoted, non-ASCII or too large number is a word: the option's value
+    assert f('env -u \\5>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -u "5">f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -C \u00b2>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('exec -a 2147483648>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('git config --global user.name \\{x}>f') == [(4, 'user.name')]
+    # and as the first word it is the program bash runs, so there is no act
+    assert f('2147483648>f setx FOO bar') == []
+    assert f('\\5>f setx FOO bar') == []
+    assert f('\\{ab}>f git config --global user.name foo') == []
+    # ASCII digits that fit are a descriptor, leading zeros and all
+    assert f('exec -a 2147483647>f n setx FOO bar') == [(3, 'FOO')]
+    assert f('0005>f setx FOO bar') == [(3, 'FOO')]
+    assert f('00000000002147483647>f setx FOO bar') == [(3, 'FOO')]
+    # an identifier or an array reference between braces is a descriptor variable
+    assert f('{a[0]}>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{a[i+1]}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[b[0]]}>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('{a["x"]}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[1]}<>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{a[0]}>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('{_}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{A9}>f setx FOO bar') == [(3, 'FOO')]
+    # anything else between braces is a word, which bash runs
+    assert f('{9a}>f git config --global user.name foo') == []
+    assert f('{a[0]x}>f git config --global user.name foo') == []
+    assert f('{a[0][1]}>f git config --global user.name foo') == []
+    assert f('{a[]}>f git config --global user.name foo') == []
+    assert f('{a\\b}>f git config --global user.name foo') == []
+    assert f('{\u00e9}>f git config --global user.name foo') == []
+
+
+def test_a_backslash_newline_is_removed_before_the_words_are_read():
+    """Outside single quotes and heredoc bodies bash deletes a backslash-newline first.
+
+    `declare -f` prints `sudo -u >& \\<newline>-V PROG a` as `sudo -u V PROG a 1>&-`;
+    `scan` read the backslash-newline only inside a word, so an operator's look-ahead
+    stopped at it (2026-11-21 measurement).
+    """
+    f = _bash_families
+    assert f('sudo -u >& \\\n-V git config --global user.name foo') == [(4, 'user.name')]
+    assert f('>\\\n&2 setx FOO bar') == [(3, 'FOO')]
+    assert f('<\\\n<<x setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[0]}\\\n>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('5>\\\nf setx FOO bar') == [(3, 'FOO')]
+    assert f('env -u \\\n>f X git config --global user.name foo') == [(4, 'user.name')]
+    assert f('git con\\\nfig --global user.name foo') == [(4, 'user.name')]
+    assert f('claude plugin "in\\\nstall" x@y') == [(2, 'x@y')]
+    # a comment ends at the newline even after a backslash, as bash reads it
+    assert f('true # c \\\nsetx FOO bar') == [(3, 'FOO')]
+    # inside single quotes and a quoted heredoc's body the pair stays
+    assert f("echo 'a\\\nsetx FOO bar'") == []
+    assert f("cat <<'EOF'\na\\\nsetx FOO bar\nEOF") == []
+
+
+def test_and_and_or_pipe_and_are_separators_before_a_redirection():
+    """`&&` and `|&` are control operators: their `&` does not start `&>` or `&>>`.
+
+    `declare -f` prints `true&&>& -PROG a` as `true && PROG a 1>&-` and `true|&>& -PROG a` as
+    `true 2>&1 | PROG a 1>&-`; `scan` read `&>&` as one operator (2026-11-21 measurement).
+    """
+    f = _bash_families
+    assert f('true&&>& -git config --global user.name foo') == [(4, 'user.name')]
+    assert f('true&&>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('true&&>&\t-claude plugin install x@y') == [(2, 'x@y')]
+    assert f('true|&>& -git config --global user.name foo') == [(4, 'user.name')]
+    assert f('true|&>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('true&&>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('true && >& -setx FOO bar') == [(3, 'FOO')]
+    # ordinary commands stay allowed
+    assert f('make&&>&2 echo ok') == []
+    assert f('true&&ls >& -') == []
+    assert f('uv run pytest |& tail -5') == []
+
+
+def test_the_bash_reading_recipes_are_denied_on_a_go_on():
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash('{a[0]}>f git config --global user.name foo'))
+        _denied(box.bash('>\\\n&2 setx FOO bar'))
+        _denied(box.bash('true&&>& -git config --global user.name foo'))
+        _allowed_silently(box.bash('make&&>&2 echo ok'))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (3, 'deny'),
+            (4, 'deny'),
+        ], box.log()
+
+
 # ------------------------------------------------- the union with the 0.31.0 reader
 
 FROZEN_FILE = HERE / 'owner_acts_gate_0_31_0.py'
@@ -1238,6 +1339,10 @@ if __name__ == '__main__':
     test_a_descriptor_close_with_blanks_before_the_dash_ends_at_the_dash()
     test_a_digit_or_name_glued_before_and_greater_is_a_word()
     test_the_fourth_round_bypasses_are_denied_on_a_go_on()
+    test_a_descriptor_head_is_read_only_from_its_literal_text_as_bash_reads_it()
+    test_a_backslash_newline_is_removed_before_the_words_are_read()
+    test_and_and_or_pipe_and_are_separators_before_a_redirection()
+    test_the_bash_reading_recipes_are_denied_on_a_go_on()
     test_the_frozen_copy_is_the_0_31_0_file_byte_for_byte()
     test_what_only_the_0_31_0_reader_finds_is_denied()
     test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once()
