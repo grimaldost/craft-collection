@@ -22,9 +22,12 @@ import contextlib
 import io
 import json
 import os
+import random
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1131,13 +1134,18 @@ def _frozen_reader(reader):
 
 
 class _FakeReader:
-    """A stand-in for the 0.31.0 module: `shell_acts` returns `acts` or raises `error`."""
+    """A stand-in for the 0.31.0 module: `shell_acts` returns `acts` or raises `error`, after
+    `delay` seconds; each call appends '0.31.0' to `order` when one is given."""
 
-    def __init__(self, acts=(), error: Exception | None = None):
+    def __init__(self, acts=(), error: Exception | None = None, delay: float = 0.0, order=None):
         self.acts, self.error, self.calls = list(acts), error, []
+        self.delay, self.order = delay, order
 
     def shell_acts(self, command, shell, cwd, depth=0):
         self.calls.append((command, shell, depth))
+        if self.order is not None:
+            self.order.append('0.31.0')
+        time.sleep(self.delay)
         if self.error is not None:
             raise self.error
         return list(self.acts)
@@ -1418,6 +1426,247 @@ def test_ordinary_commands_have_no_act_in_either_reader():
         assert box.log() == [], box.log()
 
 
+# ------------------------------------------------- time: the 0.31.0 reader first
+
+
+@contextlib.contextmanager
+def _reader_timing(budget: float, ceiling: float, clock=None):
+    """The new reader's budget and the hook's ceiling (seconds) for the block, and the gate's
+    clock when one is given; then the gate's own values back."""
+    values = {'NEW_READER_BUDGET': budget, 'HOOK_CEILING': ceiling}
+    if clock is not None:
+        values['_clock'] = clock
+    saved = {name: getattr(gate, name) for name in values if hasattr(gate, name)}
+    for name, value in values.items():
+        setattr(gate, name, value)
+    try:
+        yield
+    finally:
+        for name in values:
+            if name in saved:
+                setattr(gate, name, saved[name])
+            else:
+                delattr(gate, name)
+
+
+@contextlib.contextmanager
+def _new_reader(reader):
+    """The gate's new reader replaced by `reader` for the block, then restored."""
+    real = gate.read_shell_acts
+    gate.read_shell_acts = reader
+    try:
+        yield
+    finally:
+        gate.read_shell_acts = real
+
+
+class _SlowReader:
+    """A new reader that works for `cap` seconds, passing the gate's checkpoint between units
+    of work as the real reader does, then finds an act of its own (`late@reader`)."""
+
+    def __init__(self, cap: float = 3.0, order=None):
+        self.cap, self.order, self.runs = cap, order, []
+
+    def __call__(self, command, shell, cwd, depth=0):
+        if self.order is not None:
+            self.order.append('new')
+        start = time.perf_counter()
+        try:
+            while time.perf_counter() - start < self.cap:
+                checkpoint = getattr(gate, '_checkpoint', None)
+                if checkpoint is not None:
+                    checkpoint()
+                time.sleep(0.005)
+        finally:
+            self.runs.append(time.perf_counter() - start)
+        return [gate.Act(2, 'shell', 'late@reader', 'claude plugin install late@reader')]
+
+
+class _StepClock:
+    """A clock for the gate that moves `step` seconds each time it is read."""
+
+    def __init__(self, step: float):
+        self.step, self.now, self.reads = step, 1000.0, 0
+
+    def __call__(self) -> float:
+        self.reads += 1
+        self.now += self.step
+        return self.now
+
+
+def _pre_tool_use_inproc(box: Sandbox, command: str) -> tuple[subprocess.CompletedProcess, float]:
+    """The hook's PreToolUse arm on a Bash command, in this process (never the replayed
+    `Sandbox.run`), and its wall time in seconds."""
+    raw = json.dumps(
+        {
+            'session_id': SESSION,
+            'transcript_path': str(box.root / 't.jsonl'),
+            'cwd': str(box.repo),
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Bash',
+            'tool_input': {'command': command},
+        }
+    ).encode('utf-8')
+    start = time.perf_counter()
+    proc = box._run_inproc(raw, ['--pre-tool-use'])
+    return proc, time.perf_counter() - start
+
+
+def _timeouts(log: list[dict]) -> list[tuple[str, str]]:
+    return [(e['reader'], e['error']) for e in log if e.get('event') == 'reader-timeout']
+
+
+def test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands():
+    """The new reader runs within a budget of its own; past it, the 0.31.0 reader's acts stand.
+
+    A word of 24,000 digits glued before `>` took the new reader 10.4 s and the 0.31.0 reader
+    0.3 s, so the hook outran its 10-second limit, and a hook that times out decides nothing
+    (2026-11-21 verification). The new reader now stops at its deadline between units of
+    work, the stop is logged, and the gate decides with the 0.31.0 reader's acts.
+    """
+    slow = _SlowReader()
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+        box.prompt(GO_ON)
+        proc, elapsed = _pre_tool_use_inproc(box, 'git config --global user.name foo')
+        reason = _denied(proc)
+        log = box.log()
+    assert 'user.name' in reason and 'late@reader' not in reason, reason
+    assert elapsed < 0.3 + 0.7, elapsed
+    assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+    assert _decisions(log) == [(4, 'deny')], log
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+    assert _reader_failures(log, 'new') == [], log
+    # the real reader stops between its units of work: 5000 words, and the deadline passes
+    # after about 50 reads of a clock that moves 10 ms each time it is read
+    clock = _StepClock(0.01)
+    command = 'git config --global user.name foo ' + 'a ' * 5000
+    with _reader_timing(budget=0.5, ceiling=5.0, clock=clock), _gate_state() as log:
+        assert _gate_families(command) == [(4, 'user.name')]
+    assert 1 < clock.reads < 200, clock.reads
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+
+
+def test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves():
+    """The 0.31.0 reader runs first, as 0.31.0 ran it; the new reader gets what is left of the
+    hook's ceiling, and none when the ceiling has passed (2026-11-21 verification)."""
+    git = gate.Act(4, 'shell', 'user.name', 'git config --global user.name')
+    for delay, runs in ((0.7, True), (1.3, False)):
+        order: list[str] = []
+        slow = _SlowReader(order=order)
+        tmp, box = _sandbox(inproc=True)
+        with (
+            tmp,
+            _reader_timing(budget=5.0, ceiling=1.0),
+            _new_reader(slow),
+            _frozen_reader(_FakeReader([git], delay=delay, order=order)),
+        ):
+            box.prompt(GO_ON)
+            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            reason = _denied(proc)
+            log = box.log()
+        assert order == (['0.31.0', 'new'] if runs else ['0.31.0']), (delay, order)
+        assert elapsed < max(delay, 1.0) + 0.4, (delay, elapsed)
+        if runs:
+            assert slow.runs[0] < 1.0 - delay + 0.3, (delay, slow.runs)
+        assert 'git config --global user.name' in reason and 'late@reader' not in reason, reason
+        assert _decisions(log) == [(4, 'deny')], log
+        assert _timeouts(log) == [('new', 'ReaderTimeoutError')], (delay, log)
+
+
+def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
+    """A key holding a lone surrogate (a `\\ud800` escape in the payload's JSON) cannot be
+    encoded as UTF-8: writing the deny raised, main() swallowed it and the act ran, in
+    0.31.0 too (2026-11-21 fuzzing, 121 cases). The deny and its log line now carry it as
+    a `\\ud800` escape."""
+    cases = (
+        ('Bash', 'git config --global user.\ud800 foo', 'user.\ud800'),
+        ('Bash', 'setx F\ud800 bar', 'F\ud800'),
+        ('PowerShell', 'setx F\ud800 bar', 'F\ud800'),
+        ('Bash', 'claude plugin install x\ud800@y', 'x\ud800@y'),
+    )
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for tool, command, key in cases:
+            proc = box.tool(tool, {'command': command})
+            assert b'\\ud800' in proc.stdout, proc
+            assert key in _denied(proc), proc
+        assert [(e['key'], e['decision']) for e in box.log()] == [
+            (key, 'deny') for _, _, key in cases
+        ], box.log()
+
+
+def _hook_run(script: Path, env: dict, command: str) -> tuple[str, float]:
+    """One PreToolUse run of a hook script as a subprocess: its decision and wall time."""
+    raw = json.dumps(
+        {
+            'session_id': SESSION,
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Bash',
+            'tool_input': {'command': command},
+            'cwd': str(HERE),
+        }
+    ).encode('utf-8')
+    start = time.perf_counter()
+    proc = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, str(script), '--pre-tool-use'],
+        input=raw,
+        capture_output=True,
+        env=env,
+        timeout=120,
+    )
+    seconds = time.perf_counter() - start
+    assert proc.returncode == 0, proc
+    out = json.loads(proc.stdout.decode('utf-8')) if proc.stdout.strip() else {}
+    decision = out.get('hookSpecificOutput', {}).get('permissionDecision', 'allow')
+    return decision, seconds
+
+
+def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
+    """A long word costs the gate about what it costs the 0.31.0 hook alone.
+
+    2026-11-21, one laptop, through the hook: 24,000 digits before `>` took 10.8 s and the
+    0.31.0 hook 0.3 s; a plain word of 16,000 characters, 10.3 s and 5.1 s. The new reader
+    now reads a long word in linear time and runs after the 0.31.0 reader, within its budget.
+    The two hooks run in the same test, one after the other, and are compared by ratio.
+    """
+    program = 'git config --global user.name foo'
+    commands = (program + ' ' + '1' * 24000 + '>f', program + ' ' + 'a' * 16000)
+    tmp, box = _sandbox()
+    with tmp:
+        env = box.env()
+        for command in commands:
+            base, base_seconds = _hook_run(FROZEN_FILE, env, command)
+            new, new_seconds = _hook_run(SCRIPT, env, command)
+            assert (base, new) == ('deny', 'deny'), (base, new)
+            assert new_seconds <= 1.5 * base_seconds, (len(command), new_seconds, base_seconds)
+
+
+# The pattern the new reader matched path words with until 0.31.2: its lazy prefix tried
+# every start of a word, so a long word without a governed name took time in its square.
+_PATH_CANDIDATE_LAZY = re.compile(
+    r'[^\s\'"=(),;<>|]*?(?:CLAUDE\.md|settings\.local\.json|settings\.json)(?![\w.])', re.I
+)
+
+
+def test_the_path_candidates_are_the_words_the_lazy_pattern_found():
+    """`_path_candidates` finds, in linear time, the words `_PATH_CANDIDATE_LAZY` found."""
+    pieces = (
+        'CLAUDE.md', 'claude.MD', 'settings.json', 'settings.local.json', 'SETTINGS.JSON',
+        'settings.jsonx', 'CLAUDE.md.bak', 'settings.json.', '\u017fettings.json', '.', '/',
+        '~', 'a', '1', '_', '-', '@', ' ', '\t', '\n', "'", '"', '=', '(', ')', ',', ';', '<',
+        '>', '|', '\u00a0', '\u2028', 'x/CLAUDE.md', '$HOME/.claude/', 'settings', '.json',
+    )  # fmt: skip
+    rng = random.Random(20261121)  # noqa: S311 - fixed test inputs, not secrets
+    texts = ['', 'CLAUDE.md', 'a' * 3000, 'a' * 3000 + 'CLAUDE.md', '~/.claude/CLAUDE.mdCLAUDE.md']
+    for _ in range(20000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 14))))
+    for text in texts:
+        expected = [m.group(0) for m in _PATH_CANDIDATE_LAZY.finditer(text)]
+        assert gate._path_candidates(text) == expected, text
+
+
 def test_authorizing_sentence_rule():
     edit = gate.Act(family=1, arm='edit', key='CLAUDE.md', summary='Edit CLAUDE.md')
     plugin = gate.Act(family=2, arm='shell', key='x@y', summary='claude plugin update x@y')
@@ -1499,6 +1748,11 @@ if __name__ == '__main__':
     test_an_error_inside_the_new_reader_leaves_the_0_31_0_readers_acts()
     test_a_missing_or_broken_0_31_0_copy_is_logged_and_the_new_reader_goes_on()
     test_ordinary_commands_have_no_act_in_either_reader()
+    test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands()
+    test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves()
+    test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
+    test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
+    test_the_path_candidates_are_the_words_the_lazy_pattern_found()
     test_authorizing_sentence_rule()
     test_the_deny_example_names_the_denied_file()
     test_the_deny_example_names_the_denied_variable()

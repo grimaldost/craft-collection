@@ -41,9 +41,12 @@ argument contains a family's program token is matched as that family even when
 the inner command cannot be read (over-matching on the deny side). A command's acts
 also include those that the 0.31.0 reader finds in it: `owner_acts_gate_0_31_0.py`, a
 byte-for-byte copy of the 0.31.0 hook loaded from this folder, so the gate denies what
-the 0.31.0 reader would deny, also when this reader raises on the command (the failure
-is logged and the copy's acts stand). If the copy is missing or does not load, this
-reader goes on alone and the log says so.
+the 0.31.0 reader would deny. That reader runs first, as 0.31.0 ran it, with no new
+limit; this reader runs in the time left, NEW_READER_BUDGET seconds and never past
+HOOK_CEILING seconds from this module's load, each plus the unit of work under way when
+the deadline passes (`shell_acts`, `_checkpoint`). When this reader
+raises or does not finish, the failure is logged and the copy's acts stand alone. If the
+copy is missing or does not load, this reader goes on alone and the log says so.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -64,9 +67,10 @@ every decision is logged and nothing is denied. `0`: off, nothing is read or
 written. Every decision on a matched act (allow, deny, observe) appends one line
 to `owner-acts-gate/log.ndjson` in the plugin's data directory; the line names the
 family and its key (path, plugin id, variable name, git key), never a value; a reader
-that fails appends one line naming the reader and the exception's type.
-Output is UTF-8 whatever the console codepage. Every path exits 0 and a failure
-prints nothing: a hook must not break a session.
+that fails or runs out of time appends one line naming the reader and the exception's
+type. Output is UTF-8 whatever the console codepage and whatever the characters (a lone
+surrogate is written as its escape). Every path exits 0 and a failure prints nothing: a
+hook must not break a session.
 """
 
 from __future__ import annotations
@@ -82,6 +86,9 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+
+_clock = time.perf_counter
+_STARTED = _clock()  # the hook process's start, as near as this module can see it
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -102,6 +109,14 @@ STATE_DIR_ENV = 'SESSION_WORKFLOW_OWNER_ACTS_GATE_DIR'
 TOOLS = ('Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 MAX_PROMPT_CHARS = 20000
 MAX_DEPTH = 4
+# Seconds. hooks.json gives the PreToolUse entry 10 s, and a hook that runs out of time
+# decides nothing. The 0.31.0 reader runs first with no limit of its own; the new reader
+# then gets NEW_READER_BUDGET, cut to what is left before HOOK_CEILING (counted from this
+# module's load), and nothing once the ceiling has passed (`shell_acts`). The 3 s left
+# cover the start before the module and the output: 0.07 s and 0.22 s in all, medians of
+# ten runs of the hooks.json command on one laptop (2026-11-21).
+HOOK_CEILING = 7.0
+NEW_READER_BUDGET = 2.0
 
 FAMILY_NAMES = {
     1: 'a write to the global CLAUDE.md, settings.json or settings.local.json',
@@ -443,6 +458,7 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
     before it reads any word or operator; a first pass finds those pairs, and the text
     without them is read again (`_pass`, at most four times: each pass is shorter).
     """
+    _checkpoint()
     posix = shell == 'bash'
     n = len(text)
     masked = list(text)
@@ -464,11 +480,12 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
         nonlocal value, start
         if value is None:
             value, start = [], at
-        value = value + chars
+        value.extend(chars)  # in place: a copy per character took time in a word's square
 
     def end_token() -> None:
         nonlocal value, quoted
         if value is not None:
+            _checkpoint()
             current.append(Token(''.join(value), quoted))
         value, quoted = None, False
 
@@ -476,6 +493,7 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
         nonlocal current
         end_token()
         if current:
+            _checkpoint()
             commands.append(current)
         current = []
 
@@ -485,6 +503,7 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
         runs = program in _POSIX_SHELLS or program in _PS_SHELLS
         pos = i + 1
         for word, dash in pending:
+            _checkpoint()
             body: list[str] = []
             start = pos
             while pos < n:
@@ -905,9 +924,10 @@ _FAMILY_TOKENS = (
     (4, re.compile(r'\bgit(?:\.exe)?\s+(?:-\S+\s+)*config\b[^\n]*--global\b', re.I)),
 )
 _GOVERNED_NAME = re.compile(r'claude\.md|settings\.json|settings\.local\.json', re.I)
-_PATH_CANDIDATE = re.compile(
-    r'[^\s\'"=(),;<>|]*?(?:CLAUDE\.md|settings\.local\.json|settings\.json)(?![\w.])', re.I
-)
+# A path word that may name a governed file: the separator-free text before a governed name,
+# up to the name's end (`_path_candidates`).
+_PATH_NAME = re.compile(r'(?:CLAUDE\.md|settings\.local\.json|settings\.json)(?![\w.])', re.I)
+_PATH_SEPARATOR = re.compile(r'[\s\'"=(),;<>|]')
 _READ_ONLY = frozenset(
     {
         'cat',
@@ -995,6 +1015,28 @@ def governed_target(value: str, cwd: str | None) -> str | None:
     return None
 
 
+def _path_candidates(value: str) -> list[str]:
+    """The path words in `value` that end in a governed name, in linear time.
+
+    They are the matches of the lazy pattern the reader used until 0.31.2,
+    `[^<separators>]*?(?:CLAUDE\\.md|settings\\.local\\.json|settings\\.json)(?![\\w.])` (case
+    folded), whose prefix tried every start of a word: a long word without a governed name
+    took time in its square. Each governed name, found once, is extended back to the last
+    separator before it, or to the end of the previous candidate when no separator stands
+    between them (as `finditer` resumed there). The names cannot overlap, so finding them
+    left to right finds them all; `test_owner_acts_gate.py` holds the two forms equal.
+    """
+    found: list[str] = []
+    resume = 0
+    for name in _PATH_NAME.finditer(value):
+        begin = resume
+        for separator in _PATH_SEPARATOR.finditer(value, resume, name.start()):
+            begin = separator.end()
+        found.append(value[begin : name.end()])
+        resume = name.end()
+    return found
+
+
 def _shell_write(tokens: list[Token], index: int | None, cwd: str | None) -> Act | None:
     """A shell command that names a governed file and is not a read-only form."""
     program = None if index is None else program_name(tokens[index].value)
@@ -1005,8 +1047,9 @@ def _shell_write(tokens: list[Token], index: int | None, cwd: str | None) -> Act
         if token.op:
             after_redirect = token.value.startswith(('>', '&>')) or '>' in token.value
             continue
-        for m in _PATH_CANDIDATE.finditer(token.value):
-            name = governed_target(m.group(0), cwd)
+        _checkpoint()
+        for candidate in _path_candidates(token.value):
+            name = governed_target(candidate, cwd)
             if name and (after_redirect or program not in _READ_ONLY):
                 return Act(1, 'shell-write', name, f'shell write to {name}')
         after_redirect = False
@@ -1060,28 +1103,67 @@ def _call_args(text: str, start: int) -> list[str]:
     return args
 
 
-def shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> list[Act]:
+def shell_acts(
+    command: str, shell: str, cwd: str | None, depth: int = 0, ceiling: float | None = None
+) -> list[Act]:
     """Every owner-only act a Bash ('bash') or PowerShell ('powershell') command performs.
 
-    At the top level the acts that the 0.31.0 reader finds are added (`_frozen_acts`), so
-    the gate denies what 0.31.0 would deny whatever this reader makes of the text, also
-    when this reader raises on it: the failure is logged and the 0.31.0 reader's acts
-    stand alone. When the frozen copy is missing or does not load, this reader goes on
-    alone and the log says so (`_frozen_reader`).
+    At the top level two readers run, one after the other. First the 0.31.0 reader
+    (`_frozen_acts`), as 0.31.0 ran it, with no limit of its own. Then this module's reader,
+    in the time left (`_read_in_time`): NEW_READER_BUDGET seconds, cut to what is left
+    before `ceiling` (a `_clock()` time; the hook passes its start plus HOOK_CEILING), and
+    not at all once `ceiling` has passed. The acts are this reader's, then those of the
+    0.31.0 reader's that are not among them. When this reader raises or runs out of time,
+    the failure is logged and the 0.31.0 reader's acts stand alone, so the gate denies what
+    0.31.0 would deny and takes at most NEW_READER_BUDGET plus one unit of work longer than
+    0.31.0 to decide (`_checkpoint`).
+    When the frozen copy is missing or does not load, this reader goes on alone and the
+    log says so (`_frozen_reader`).
     """
     if depth != 0 or not isinstance(command, str):
         return read_shell_acts(command, shell, cwd, depth)
+    frozen = _frozen_acts(command, shell, cwd)
     try:
-        acts = read_shell_acts(command, shell, cwd, depth)
+        acts = _read_in_time(command, shell, cwd, ceiling)
     except Exception as exc:
         _log_reader_failure('new', exc)
         acts = []
     seen = {(a.family, a.key) for a in acts}
-    for act in _frozen_acts(command, shell, cwd):
+    for act in frozen:
         if (act.family, act.key) not in seen:
             seen.add((act.family, act.key))
             acts.append(act)
     return acts
+
+
+class ReaderTimeoutError(Exception):
+    """The new reader reached its deadline before it finished (`_checkpoint`)."""
+
+
+_deadline: float | None = None  # while the new reader runs at the top level: when it stops
+
+
+def _checkpoint() -> None:
+    """Raise ReaderTimeoutError once the deadline has passed. The reader calls this between its
+    units of work (a word, a command, a heredoc, a pass over the text, a path word), so it
+    stops within one unit of its deadline; outside `_read_in_time` there is no deadline."""
+    if _deadline is not None and _clock() >= _deadline:
+        raise ReaderTimeoutError
+
+
+def _read_in_time(command: str, shell: str, cwd: str | None, ceiling: float | None) -> list[Act]:
+    """`read_shell_acts` with a deadline: NEW_READER_BUDGET from now, or `ceiling` if earlier.
+    A deadline already passed raises ReaderTimeoutError before any reading."""
+    global _deadline
+    deadline = _clock() + NEW_READER_BUDGET
+    if ceiling is not None:
+        deadline = min(deadline, ceiling)
+    saved, _deadline = _deadline, deadline
+    try:
+        _checkpoint()
+        return read_shell_acts(command, shell, cwd)
+    finally:
+        _deadline = saved
 
 
 _FROZEN_NAME = 'owner_acts_gate_0_31_0'
@@ -1129,12 +1211,13 @@ def _frozen_acts(command: str, shell: str, cwd: str | None) -> list[Act]:
 
 
 def _log_reader_failure(reader: str, exc: BaseException) -> None:
-    """One log line saying a reader could not read: its name and the exception's type only,
+    """One log line saying a reader did not finish: `reader-timeout` when it ran out of time
+    (ReaderTimeoutError), `reader-failed` otherwise; its name and the exception's type only,
     never the message, which may quote the command."""
     append_log(
         {
             'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-            'event': 'reader-failed',
+            'event': 'reader-timeout' if isinstance(exc, ReaderTimeoutError) else 'reader-failed',
             'reader': reader,
             'error': type(exc).__name__,
         }
@@ -1148,6 +1231,7 @@ def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -
     result = scan(command, shell)
     acts: list[Act] = list(_setenv_acts(result.text, result.masked))
     for tokens in result.commands:
+        _checkpoint()
         index = _program_index(tokens)
         if index is not None:
             name = program_name(tokens[index].value)
@@ -1202,12 +1286,16 @@ def _dedupe(acts: list[Act]) -> list[Act]:
     return out
 
 
-def tool_acts(tool_name: str, tool_input: dict, cwd: str | None) -> list[Act]:
-    """The owner-only acts one tool call performs."""
+def tool_acts(
+    tool_name: str, tool_input: dict, cwd: str | None, ceiling: float | None = None
+) -> list[Act]:
+    """The owner-only acts one tool call performs (`ceiling`: see `shell_acts`)."""
     if tool_name in ('Bash', 'PowerShell'):
         command = tool_input.get('command')
         shell = 'bash' if tool_name == 'Bash' else 'powershell'
-        return shell_acts(command, shell, cwd) if isinstance(command, str) else []
+        if not isinstance(command, str):
+            return []
+        return shell_acts(command, shell, cwd, ceiling=ceiling)
     if tool_name in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
         path = tool_input.get('notebook_path' if tool_name == 'NotebookEdit' else 'file_path')
         name = governed_target(path, cwd) if isinstance(path, str) else None
@@ -1266,12 +1354,27 @@ def recorded_prompt(session_id: object) -> str | None:
     return prompt if isinstance(prompt, str) else None
 
 
+_SURROGATE = re.compile(r'[\ud800-\udfff]')
+
+
+def _json_text(value: object) -> str:
+    """`value` as JSON text that always encodes as UTF-8.
+
+    A payload's JSON may carry a lone surrogate (`\\ud800`), which reaches a key and the
+    deny reason as a code point that UTF-8 cannot encode: the write raised, main()
+    swallowed it, and the act ran. A surrogate can only stand inside a JSON string, so it
+    is written back as its `\\uXXXX` escape, which a JSON reader takes as the same string.
+    """
+    text = json.dumps(value, ensure_ascii=False)
+    return _SURROGATE.sub(lambda m: f'\\u{ord(m.group(0)):04x}', text)
+
+
 def append_log(entry: dict) -> None:
     with contextlib.suppress(Exception):
         path = _state_dir() / 'log.ndjson'
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('a', encoding='utf-8') as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + '\n')
+            fh.write(_json_text(entry) + '\n')
 
 
 # ------------------------------------------------------------------ handlers
@@ -1328,7 +1431,7 @@ def deny_reason(denied: list[Act]) -> str:
     return ' '.join(lines)
 
 
-def handle_pre_tool_use(payload: dict) -> dict | None:
+def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | None:
     current = mode()
     if current == 'off':
         return None
@@ -1337,7 +1440,7 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     if tool_name not in TOOLS or not isinstance(tool_input, dict):
         return None
     cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else None
-    acts = tool_acts(tool_name, tool_input, cwd)
+    acts = tool_acts(tool_name, tool_input, cwd, ceiling)
     if not acts:
         return None
     session_id = payload.get('session_id')
@@ -1381,12 +1484,13 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
 
 
 def emit_json(output: dict) -> None:
-    """Write `output` to stdout as UTF-8 JSON, whatever the console codepage."""
+    """Write `output` to stdout as UTF-8 JSON, whatever the console codepage and whatever
+    the characters (`_json_text`)."""
     stream = sys.stdout
     reconfigure = getattr(stream, 'reconfigure', None)
     if reconfigure is not None:
         reconfigure(encoding='utf-8')
-    stream.write(json.dumps(output, ensure_ascii=False) + '\n')
+    stream.write(_json_text(output) + '\n')
     stream.flush()
 
 
@@ -1399,7 +1503,10 @@ def _load_stdin_json() -> dict | None:
         return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, started: float | None = None) -> int:
+    """The hook. `started` is the `_clock()` time the hook's ceiling counts from: the
+    script passes the time this module was loaded, and a caller in process gets now."""
+    started = _clock() if started is None else started
     argv = sys.argv[1:] if argv is None else argv
     try:
         payload = _load_stdin_json()
@@ -1410,7 +1517,7 @@ def main(argv: list[str] | None = None) -> int:
             handle_prompt_submit(payload)
             return 0
         if '--pre-tool-use' in argv or (not argv and event == 'PreToolUse'):
-            output = handle_pre_tool_use(payload)
+            output = handle_pre_tool_use(payload, started + HOOK_CEILING)
             if output is not None:
                 emit_json(output)
         return 0
@@ -1419,4 +1526,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(started=_STARTED))

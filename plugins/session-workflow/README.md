@@ -279,9 +279,13 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `powershell`/`pwsh -Command`, `cmd /c` (or `//c`), `eval` or `Start-Process` wrapper is
   read as the command it runs. The gate also counts every act that the 0.31.0 reader
   finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so it denies
-  what 0.31.0 would deny, also when the new reader fails on a command (the failure is
-  logged); if the copy is missing or does not load, the gate goes on with the new reader
-  alone and logs that. The act is allowed only when one sentence
+  what 0.31.0 would deny. The 0.31.0 reader runs first, as 0.31.0 ran it, with no new
+  limit; the new reader runs in the time left: 2 s, and only until 7 s after the hook
+  started, each plus the unit of work under way, since it checks its deadline between units
+  of work (hooks.json gives the hook 10 s, and a hook that runs out of time decides
+  nothing). When the new reader fails or does not finish, the gate decides with the 0.31.0
+  reader's acts alone and logs it; if the copy is missing or does not load, the gate goes
+  on with the new reader alone and logs that. The act is allowed only when one sentence
   of the recorded prompt names its object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
   ambiente", "environment variable", "env var" or the variable's name; `git config`)
   with an act verb from that family's closed list (edit, update, install, set, editar,
@@ -293,8 +297,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   governed file (a redirect, `Set-Content`, `sed -i`) is logged as `observe` and never
   denied: telling a write from a read in arbitrary shell text is a guess. Every
   decision appends one line (family, key, decision; never a value) to
-  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails (the
-  reader and the exception's type). **On by default** (an exact
+  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or
+  runs out of time (`reader-failed` or `reader-timeout`: the reader and the exception's
+  type). **On by default** (an exact
   trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off, and
   `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin

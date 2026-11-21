@@ -8,13 +8,16 @@ tagged.
 
 ## [0.31.2] - 2026-11-21
 
-Three corrections to the owner-acts gate's reading of a shell command. An installed copy
-denies governed acts that 0.31.0 and 0.31.1 let through on a generic go-on: an act behind a
-reserved word (the `do` of a `for` loop), a prefix word's option value (`env -u X`,
-`sudo -u u`, `timeout 5`), a redirection anywhere in the command, `eval`, `cmd //c`,
-`Start-Process` or a write to the environment's registry key. It denies what the 0.31.0
+Four corrections to the owner-acts gate. An installed copy denies governed acts that
+0.31.0 and 0.31.1 let through on a generic go-on: an act behind a reserved word (the `do`
+of a `for` loop), a prefix word's option value (`env -u X`, `sudo -u u`, `timeout 5`), a
+redirection anywhere in the command, `eval`, `cmd //c`, `Start-Process`, a write to the
+environment's registry key, or a key holding a lone surrogate. It denies what the 0.31.0
 reader would deny, through a frozen copy of that reader that ships beside the hook
-(`hooks/owner_acts_gate_0_31_0.py`), also when the new reader fails on a command; if the
+(`hooks/owner_acts_gate_0_31_0.py`), which runs first with no new limit; the new reader
+runs in the time left (2 s, and none past 7 s from the hook's start, each plus the unit
+of work under way), and when it
+fails or does not finish the gate keeps the 0.31.0 reader's verdict and logs it. If the
 copy is missing or does not load, the gate goes on with the new reader alone and logs it.
 A deny may now name an act twice when the two readers take a different key for it.
 Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
@@ -57,11 +60,31 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   first. If the copy is missing or does not load, the gate goes on with the new reader
   alone and logs it once per process; an error inside the copy is logged and leaves the
   new reader's acts in force. A failure line (`"event": "reader-failed"`) names the reader
-  and the exception's type, never the command. The two readers run one after the other,
-  each in time that grows with the square of a word's length, so a command the 0.31.0
-  reader alone reads within the hook's 10-second limit can now outrun it, and a hook that
-  times out decides nothing (2026-11-21, one laptop: a 16,000-character word took 5.7 s
-  for the 0.31.0 reader and 10.9 s for both).
+  and the exception's type, never the command.
+- **The 0.31.0 reader runs first, and the new reader only in the time left** (2026-11-21
+  verification). hooks.json gives the gate 10 s, and a hook that runs out of time decides
+  nothing. Measured through the hook run as a subprocess on one laptop (median of
+  interleaved runs; 0.31.0, then the first 0.31.2 draft with both readers unbounded, then
+  this release; every run denied): `git config --global user.name foo` followed by a word
+  of 24,000 digits before `>` took 0.53 s, 13.5 s and 0.47 s; followed by a plain word of
+  16,000 characters, 5.84 s, 11.35 s and 5.79 s. The 0.31.0 reader now runs first, as
+  0.31.0 ran it, with no new limit. The new reader then runs until the earlier of 2 s after
+  it starts (`NEW_READER_BUDGET`) and 7 s after the hook module was loaded (`HOOK_CEILING`),
+  and not at all once that ceiling has passed. It checks the deadline between units of work
+  (a word, a command, a heredoc, a path word), so it stops within one unit of work after
+  the deadline, and the gate then decides with the 0.31.0 reader's acts, logging
+  `"event": "reader-timeout"`. So the new reader adds at most 2 s plus one unit of work to
+  what 0.31.0 takes, and reads nothing past 7 s plus one unit of work after the module
+  loaded. The ceiling leaves 3 s of the 10 for what comes before the module and after the
+  reading: the hook as hooks.json runs it (`uv run --no-project -- python ...`, a `git
+  status` payload) took 0.22 s median and 0.24 s at most over ten runs, 0.07 s of it before
+  the module began. The new reader also reads
+  a long word in linear time: a word's characters are gathered in place instead of copied
+  once per character, and a path word that may name a governed file is found from each
+  governed name back to the separator before it, instead of by a lazy pattern that tried
+  every start of the word (the same words; `test_owner_acts_gate.py` holds the two forms
+  equal). The 0.31.0 reader is unchanged and still takes time in the square of a long
+  word's length, as it did in 0.31.0.
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in
@@ -70,6 +93,11 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   single quotes, comments and heredoc bodies is deleted before any word is read, so
   `sudo -u >& \<newline>-V git ...` is the close `>&-` and `-u V`. `&&` and `|&` are
   separators, so `true&&>& -git config ...` runs git after a close.
+- **A deny is written whatever the characters of its key** (2026-11-21 fuzzing; present in
+  0.31.0). A key holding a lone surrogate (`git config --global user.\ud800 foo`,
+  `setx F\ud800 bar`, from a `\ud800` escape in the payload's JSON) could not be encoded
+  as UTF-8: writing the deny raised, `main()` swallowed it, and the act ran (121 such cases
+  in 0.31.0). The deny and its log line now write a surrogate as its `\uXXXX` escape.
 
 ## [0.31.1] - 2026-11-17
 
