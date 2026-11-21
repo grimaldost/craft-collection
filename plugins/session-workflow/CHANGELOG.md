@@ -34,6 +34,13 @@ The owner-acts gate reads more governed acts. Patch bump: corrections only, noth
   (`env -u >f X git ...`, `sudo -u <<< x root ...`) no longer spends that value or the
   timeout's duration; and a number or `{name}` glued before `&>` or `&>>`
   (`timeout 5&>f git ...`) is a word, not a descriptor.
+- **The owner-acts gate denies what the 0.31.0 reader denies** (2026-11-21 verification
+  against bash's parser). Each round found rare forms that 0.31.0 denied and the rewrite
+  above allowed (`env -u \5>f git config ...`, `git config --global user.name \{x}>f`).
+  The gate now also counts every act a frozen copy of the 0.31.0 reader finds
+  (`hooks/owner_acts_gate_0_31_0.py`, byte for byte the 0.31.0 hook, its sha256 pinned in
+  `test_owner_acts_gate.py`), so no change of the new reader leaves the gate weaker than
+  0.31.0; an error inside the copy leaves the new reader's acts in force.
 
 ## [0.31.1] - 2026-11-17
 

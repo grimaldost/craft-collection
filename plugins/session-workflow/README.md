@@ -277,8 +277,10 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   never read as an argument, wherever it stands. Read-only forms (`--get`, `--list`,
   `marketplace list`, `cat`, `type`, `Get-Content`) are not acts; a `bash -c`,
   `powershell`/`pwsh -Command`, `cmd /c` (or `//c`), `eval` or `Start-Process` wrapper is
-  read as the command it runs. The act is allowed only when one sentence of the recorded prompt names its
-  object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
+  read as the command it runs. The gate also counts every act that the 0.31.0 reader
+  finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so no change of
+  the reader leaves the gate weaker than 0.31.0. The act is allowed only when one sentence
+  of the recorded prompt names its object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
   ambiente", "environment variable", "env var" or the variable's name; `git config`)
   with an act verb from that family's closed list (edit, update, install, set, editar,
   atualizar, instalar, definir and their kin), with no negation and no conditional or

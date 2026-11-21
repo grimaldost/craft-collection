@@ -38,7 +38,10 @@ git key) are read with their quotes removed. Read-only forms (`--get`, `--list`,
 `powershell`/`pwsh` `-Command`, `cmd /c` (or `//c`), `eval` or `Start-Process`
 wrapper has its argument read as a command, and a wrapper whose quoted
 argument contains a family's program token is matched as that family even when
-the inner command cannot be read (over-matching on the deny side).
+the inner command cannot be read (over-matching on the deny side). A command's acts
+also include those that the 0.31.0 reader finds in it: `owner_acts_gate_0_31_0.py`, a
+byte-for-byte copy of the 0.31.0 hook loaded from this folder, so no change to this
+reader denies less than 0.31.0 did.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -66,6 +69,7 @@ prints nothing: a hook must not break a session.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -999,7 +1003,64 @@ def _call_args(text: str, start: int) -> list[str]:
 
 
 def shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> list[Act]:
-    """Every owner-only act a Bash ('bash') or PowerShell ('powershell') command performs."""
+    """Every owner-only act a Bash ('bash') or PowerShell ('powershell') command performs.
+
+    At the top level the acts that the 0.31.0 reader finds are added (`_frozen_acts`), so
+    the gate denies at least what 0.31.0 denied whatever this reader makes of the text.
+    """
+    acts = read_shell_acts(command, shell, cwd, depth)
+    if depth != 0 or not isinstance(command, str):
+        return acts
+    seen = {(a.family, a.key) for a in acts}
+    for act in _frozen_acts(command, shell, cwd):
+        if (act.family, act.key) not in seen:
+            seen.add((act.family, act.key))
+            acts.append(act)
+    return acts
+
+
+_FROZEN_NAME = 'owner_acts_gate_0_31_0'
+_FROZEN_FILE = Path(__file__).resolve().parent / f'{_FROZEN_NAME}.py'
+_FROZEN_MODULE = '_session_workflow_' + _FROZEN_NAME
+_frozen_cache: list = []  # the loaded module, or None when it could not be loaded
+
+
+def _frozen_reader():
+    """The 0.31.0 gate, a frozen copy loaded once from the file beside this one, or None.
+
+    It is loaded by its path, never through `sys.path`, so the copy that runs is this
+    folder's whichever folder imported this module (the hook, or harness-kit's pack).
+    """
+    if not _frozen_cache:
+        module = None
+        try:
+            spec = importlib.util.spec_from_file_location(_FROZEN_MODULE, _FROZEN_FILE)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[_FROZEN_MODULE] = module  # dataclasses look their module up there
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(_FROZEN_MODULE, None)
+            module = None
+        _frozen_cache.append(module)
+    return _frozen_cache[0]
+
+
+def _frozen_acts(command: str, shell: str, cwd: str | None) -> list[Act]:
+    """The acts the 0.31.0 reader finds, as this module's `Act`; none when it fails."""
+    try:
+        reader = _frozen_reader()
+        if reader is None:
+            return []
+        return [
+            Act(a.family, a.arm, a.key, a.summary, dict(a.extra))
+            for a in reader.shell_acts(command, shell, cwd)
+        ]
+    except Exception:
+        return []
+
+
+def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> list[Act]:
+    """The acts this module's reader finds in a command, without the 0.31.0 reader's."""
     if depth > MAX_DEPTH or not isinstance(command, str):
         return []
     result = scan(command, shell)
@@ -1028,12 +1089,12 @@ def shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -> lis
         if write is not None:
             acts.append(write)
     for script, script_shell in result.scripts:
-        acts.extend(shell_acts(script, script_shell, cwd, depth + 1))
+        acts.extend(read_shell_acts(script, script_shell, cwd, depth + 1))
     return _dedupe(acts)
 
 
 def _wrapper_acts(inner, args, cwd, depth) -> list[Act]:
-    found = shell_acts(inner[0], inner[1], cwd, depth + 1) if inner else []
+    found = read_shell_acts(inner[0], inner[1], cwd, depth + 1) if inner else []
     families = {a.family for a in found}
     for token in args:
         if not token.quoted:

@@ -578,7 +578,7 @@ def test_a_cli_call_without_a_flag_dispatches_on_the_event_name():
 
 def test_acts_found_in_commands():
     def families(command: str, shell: str = 'bash') -> list[tuple[int, str | None]]:
-        return [(a.family, a.key) for a in gate.shell_acts(command, shell, cwd=None)]
+        return [(a.family, a.key) for a in gate.read_shell_acts(command, shell, cwd=None)]
 
     assert families('claude plugin update x@y') == [(2, 'x@y')]
     assert families('cd /tmp && claude.exe plugin install "a@b"') == [(2, 'a@b')]
@@ -625,7 +625,7 @@ def test_a_redirect_before_the_program_does_not_hide_it():
     """
 
     def families(command: str) -> list[tuple[int, str | None]]:
-        return [(a.family, a.key) for a in gate.shell_acts(command, 'bash', cwd=None)]
+        return [(a.family, a.key) for a in gate.read_shell_acts(command, 'bash', cwd=None)]
 
     assert families('&>> /c/tmp/f git config --global user.name foo') == [(4, 'user.name')]
     assert families('&>> f setx FOO bar') == [(3, 'FOO')]
@@ -654,11 +654,18 @@ def test_a_redirect_before_the_program_does_not_hide_it():
 
 
 def _bash_families(command: str) -> list[tuple[int, str | None]]:
-    return [(a.family, a.key) for a in gate.shell_acts(command, 'bash', cwd=None)]
+    """The acts the new reader alone finds in a bash command (no 0.31.0 union)."""
+    return [(a.family, a.key) for a in gate.read_shell_acts(command, 'bash', cwd=None)]
 
 
 def _ps_families(command: str) -> list[tuple[int, str | None]]:
-    return [(a.family, a.key) for a in gate.shell_acts(command, 'powershell', cwd=None)]
+    """The acts the new reader alone finds in a PowerShell command (no 0.31.0 union)."""
+    return [(a.family, a.key) for a in gate.read_shell_acts(command, 'powershell', cwd=None)]
+
+
+def _gate_families(command: str, shell: str = 'bash') -> list[tuple[int, str | None]]:
+    """The acts the gate finds: the new reader's and the 0.31.0 reader's."""
+    return [(a.family, a.key) for a in gate.shell_acts(command, shell, cwd=None)]
 
 
 def test_a_redirect_after_the_program_does_not_shift_its_arguments():
@@ -1004,6 +1011,165 @@ def test_the_fourth_round_bypasses_are_denied_on_a_go_on():
         ], box.log()
 
 
+# ------------------------------------------------- the union with the 0.31.0 reader
+
+FROZEN_FILE = HERE / 'owner_acts_gate_0_31_0.py'
+# owner_acts_gate.py at 065f5d6, byte for byte the copy installed as session-workflow 0.31.0
+FROZEN_SHA256 = '3faddce7f54ad61908331318b06f59475127524ae69e99b9c630fe4894790af5'
+
+
+@contextlib.contextmanager
+def _frozen_reader(reader):
+    """The gate's loaded 0.31.0 reader replaced by `reader` for the block, then restored."""
+    real = gate._frozen_reader
+    gate._frozen_reader = lambda: reader
+    try:
+        yield
+    finally:
+        gate._frozen_reader = real
+
+
+class _FakeReader:
+    """A stand-in for the 0.31.0 module: `shell_acts` returns `acts` or raises `error`."""
+
+    def __init__(self, acts=(), error: Exception | None = None):
+        self.acts, self.error, self.calls = list(acts), error, []
+
+    def shell_acts(self, command, shell, cwd, depth=0):
+        self.calls.append((command, shell, depth))
+        if self.error is not None:
+            raise self.error
+        return list(self.acts)
+
+
+def test_the_frozen_copy_is_the_0_31_0_file_byte_for_byte():
+    import hashlib
+
+    assert hashlib.sha256(FROZEN_FILE.read_bytes()).hexdigest() == FROZEN_SHA256
+    reader = gate._frozen_reader()
+    assert reader is not None, 'the gate did not load the frozen reader'
+    assert Path(reader.__file__).resolve() == FROZEN_FILE.resolve(), reader.__file__
+    assert reader.Act is not gate.Act
+
+
+def test_what_only_the_0_31_0_reader_finds_is_denied():
+    """The gate denies what 0.31.0 denies, through a frozen copy of the 0.31.0 reader.
+
+    Each command here was allowed by the reader rewrite alone and denied by 0.31.0 (the
+    2026-11-21 measurement against bash's parser): a divergence of the new tokenizer from
+    bash must not make the gate weaker than the release it replaces.
+    """
+    frozen_only = (
+        ('env -u \\5>f git config --global user.name foo', [(4, 'user.name')]),
+        ('git config --global user.name \\{x}>f', [(4, 'user.name')]),
+        ('env -C \u00b2>f git config --global user.name foo', [(4, 'user.name')]),
+        ('exec -a 2147483648>f claude plugin install x@y', [(2, 'x@y')]),
+        ('sudo -u >& \\\n-V git config --global user.name foo', [(4, 'user.name')]),
+    )
+    for command, expected in frozen_only:
+        assert _gate_families(command) == expected, command
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command, _ in frozen_only:
+            _denied(box.bash(command))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (4, 'deny'),
+            (4, 'deny'),
+            (2, 'deny'),
+            (4, 'deny'),
+        ], box.log()
+
+
+def test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once():
+    plugin = gate.Act(2, 'shell', 'x@y', 'claude plugin update x@y')
+    other = gate.Act(3, 'shell', 'FOO', 'setx FOO')
+    write = gate.Act(1, 'shell-write', 'CLAUDE.md', 'shell write to CLAUDE.md')
+    fake = _FakeReader([plugin, other, write])
+    with _frozen_reader(fake):
+        found = gate.shell_acts('claude plugin update x@y; echo ok', 'bash', None)
+        # the same family and key is one act; the new reader's comes first
+        assert [(a.family, a.arm, a.key) for a in found] == [
+            (2, 'shell', 'x@y'),
+            (3, 'shell', 'FOO'),
+            (1, 'shell-write', 'CLAUDE.md'),
+        ], found
+        assert all(isinstance(a, gate.Act) for a in found), found
+        # the union runs once, at the top level: not again inside a wrapper or a script
+        fake.calls.clear()
+        gate.shell_acts('bash -c "echo a" && bash <<EOF\necho b\nEOF', 'bash', None)
+        assert fake.calls == [('bash -c "echo a" && bash <<EOF\necho b\nEOF', 'bash', 0)], (
+            fake.calls
+        )
+    # the frozen reader's family-1 shell write is observed, never denied
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _frozen_reader(_FakeReader([write])):
+        box.prompt(GO_ON)
+        _allowed_silently(box.bash('echo ok'))
+        assert [(e['family'], e['arm'], e['decision']) for e in box.log()] == [
+            (1, 'shell-write', 'observe')
+        ], box.log()
+
+
+def test_what_only_the_new_reader_finds_stays_denied():
+    """A reserved word hid the program from 0.31.0: a real command of the owner's sessions."""
+    commands = (
+        'for p in a b; do claude plugin update "$p"; done',
+        'for p in a b; do claude plugin update "$p" 2>&1 | tail -1; done',
+    )
+    frozen = gate._frozen_reader()
+    for command in commands:
+        assert frozen.shell_acts(command, 'bash', None) == [], command
+        assert _gate_families(command) == [(2, '$p')], command
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command in commands:
+            _denied(box.bash(command))
+
+
+def test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts():
+    fake = _FakeReader(error=RecursionError('frozen reader failed'))
+    with _frozen_reader(fake):
+        assert _gate_families('claude plugin update x@y') == [(2, 'x@y')]
+        assert _gate_families('git status') == []
+        assert fake.calls, 'the frozen reader was not called'
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(box.bash('for p in a b; do claude plugin update "$p"; done'))
+            assert 'claude plugin update $p' in reason, reason
+    # a reader that cannot be loaded at all is the same as one that finds nothing
+    with _frozen_reader(None):
+        assert _gate_families('setx FOO bar') == [(3, 'FOO')]
+
+
+def test_ordinary_commands_have_no_act_in_either_reader():
+    commands = (
+        'git status',
+        'git log --oneline -5 2>&1 | head',
+        'uv run --no-project python -m pytest -q',
+        'timeout 5 uv run pytest &>> log.txt',
+        'cat <<< x',
+        'for f in *.py; do ruff check "$f"; done',
+        'git config --global --get user.name',
+        'claude plugin marketplace list',
+        'ls 2>&1 > out.txt',
+    )
+    frozen = gate._frozen_reader()
+    for command in commands:
+        for shell in ('bash', 'powershell'):
+            assert gate.shell_acts(command, shell, None) == [], (command, shell)
+            assert frozen.shell_acts(command, shell, None) == [], (command, shell)
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command in commands:
+            _allowed_silently(box.bash(command))
+        assert box.log() == [], box.log()
+
+
 def test_authorizing_sentence_rule():
     edit = gate.Act(family=1, arm='edit', key='CLAUDE.md', summary='Edit CLAUDE.md')
     plugin = gate.Act(family=2, arm='shell', key='x@y', summary='claude plugin update x@y')
@@ -1072,6 +1238,12 @@ if __name__ == '__main__':
     test_a_descriptor_close_with_blanks_before_the_dash_ends_at_the_dash()
     test_a_digit_or_name_glued_before_and_greater_is_a_word()
     test_the_fourth_round_bypasses_are_denied_on_a_go_on()
+    test_the_frozen_copy_is_the_0_31_0_file_byte_for_byte()
+    test_what_only_the_0_31_0_reader_finds_is_denied()
+    test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once()
+    test_what_only_the_new_reader_finds_stays_denied()
+    test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts()
+    test_ordinary_commands_have_no_act_in_either_reader()
     test_authorizing_sentence_rule()
     test_the_deny_example_names_the_denied_file()
     test_the_deny_example_names_the_denied_variable()
