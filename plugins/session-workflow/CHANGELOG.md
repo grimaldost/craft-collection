@@ -110,18 +110,17 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   resolve a word longer than 1,024 characters once expanded and normalized
   (`MAX_SHELL_PATH`; an editing tool's path has no limit). On 101 inputs of up to 1 MB built
   to stress each pass, the longest interval between two deadline checks is now 0.16 s (a
-  program word of 1 MB of slashes, split in one step). It grows with the input (1.47 s at
-  10 MB) and, for a word that expands the home path many times, with that path's length
-  (0.46 s at 1 MB with a home of 132 characters, 0.08 s with one of 14). A first count,
-  0.19 s at 1 MB, missed passes that the next entry adds checks to.
-  `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass. Through
-  the hook, four interleaved rounds on one laptop, as the median paired ratio to the 0.31.0
-  hook (an A/A control of that hook against itself gave 0.99 to 1.01), before this fix and
-  after: the 1,400 unclosed calls, 2.03 and 1.02 (5.54 s against 5.44 s); a wrapper's quoted
-  argument of 220 KB of `git config ` repeated, 1.91 and 1.09; a path word of 8 KB naming
-  `CLAUDE.md`, 1.94 and 1.06; every run denied. Over the 1,651,793 distinct cases and 50,134
-  plain texts of the earlier verification rounds and 44,749 real commands, the new reader's
-  acts (family, arm, key) did not change.
+  program word of 1 MB of slashes, split in one step). It grows with the input (1.47 s at 10
+  MB) and, for a word that expands the home path many times, with that path's length (0.46 s
+  at 1 MB with a home of 132 characters, 0.08 s with one of 14). `test_owner_acts_gate.py`
+  holds the interval under 0.5 s at 256 KB for each pass. Through the hook, four interleaved
+  rounds on one laptop, as the median paired ratio to the 0.31.0 hook (an A/A control of that
+  hook against itself gave 0.99 to 1.01), before this fix and after: the 1,400 unclosed
+  calls, 2.03 and 1.02 (5.54 s against 5.44 s); a wrapper's quoted argument of 220 KB of
+  `git config ` repeated, 1.91 and 1.09; a path word of 8 KB naming `CLAUDE.md`, 1.94 and
+  1.06; every run denied. Over the 1,651,793 distinct cases and 50,134 plain texts of the
+  earlier verification rounds and 44,749 real commands, the new reader's acts (family, arm,
+  key) did not change.
 - **The 0.31.0 reader decides first, and the new reader runs only where it would allow**
   (2026-11-22 verification). Two checks of the draft found commands that the 0.31.0 hook
   denied in time and that the gate did not decide within its 10 s, because the new
@@ -145,26 +144,26 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   deadline: every 4,096 words of a pass over one command (finding the program, its
   arguments, an act, a wrapper's argument; 500,000 `!` words had taken 0.45 to 0.92 s in
   one pass), every 4,096 matches while a quoted argument's lists are built, and every 1 MiB
-  of a regular-expression search over a quoted argument. Through
-  the hook run as a subprocess on one laptop, four interleaved rounds, median seconds for the
-  0.31.0 hook, the previous draft and this release, and the median paired ratio of this
-  release to the 0.31.0 hook (an A/A control of that hook against itself gave 0.95 to 1.04):
-  the UNC case, 0.17, 21.24 and 0.18 s (1.07), denied by all three, with a new unrouted
-  address each run; the `setx` flood, 6.32, 7.57 and 0.87 s (0.14); the quoted argument after
-  a governed act, at 8 MB 2.08, 6.87 and 2.09 s (1.01), at 10 MB 2.53, 9.19 and 2.55 s
-  (1.01); the 20 real commands that took the previous draft longest, 0.16 to 0.18, 0.18 to
-  0.21 and 0.18 to 0.21 s (1.08 to 1.17, about 0.02 s to load the module and the copy). Where
-  the 0.31.0 reader allows, the new reader still adds at most its 2 s plus one unit of work:
-  the quoted argument with no governed act, 2.09 and 4.15 s at 8 MB, allowed by both, the new
-  reader out of time; `! ` repeated 500,000 times before `git config --global user.name foo`,
-  which only the new reader denies, 0.70 s (allow) and 1.80 s (deny). Over the 1,700,627
-  distinct texts of the earlier verification rounds and the 44,749 real commands, the acts
-  that `shell_acts` returns and the new reader's own acts (family, arm, key) did not change,
-  and neither did the hook's decision on the real commands and on every 20th corpus text,
-  each with no recorded prompt and with two prompts that authorize some families. Its log
-  lines differ in content only where the 0.31.0 reader denies (2 real and 1,255 corpus
-  decisions), and there they no longer list the new reader's acts; elsewhere they differ at
-  most in order, since the 0.31.0 reader's acts are now logged first.
+  of a regular-expression search over a quoted argument. Through the hook run as a subprocess
+  on one laptop, four interleaved rounds, median seconds for the 0.31.0 hook, the previous
+  draft and this release, and the median paired ratio of this release to the 0.31.0 hook (an
+  A/A control of that hook against itself gave 0.95 to 1.04): the UNC case, 0.17, 21.24 and
+  0.18 s (1.07), denied by all three, with a new unrouted address each run; the `setx` flood,
+  6.32, 7.57 and 0.87 s (0.14); the quoted argument after a governed act, at 8 MB 2.08, 6.87
+  and 2.09 s (1.01), at 10 MB 2.53, 9.19 and 2.55 s (1.01); the 20 real commands that took
+  the previous draft longest, 0.16 to 0.18, 0.18 to 0.21 and 0.18 to 0.21 s (1.08 to 1.17,
+  about 0.02 s to load the module and the copy). Where the 0.31.0 reader allows, the new
+  reader still adds at most its 2 s plus one unit of work: the quoted argument with no
+  governed act, 2.09 and 4.15 s at 8 MB, allowed by both, the new reader out of time; `! `
+  repeated 500,000 times before `git config --global user.name foo`, which only the new
+  reader denies, 0.70 s (allow) and 1.80 s (deny). Over the 1,700,627 distinct texts of the
+  earlier verification rounds and the 44,749 real commands, the acts that `shell_acts`
+  returns and the new reader's own acts (family, arm, key) did not change, and neither did
+  the hook's decision on the real commands and on every 20th corpus text, each with no
+  recorded prompt and with two prompts that authorize some families. Its log lines differ in
+  content only where the 0.31.0 reader denies (2 real and 1,255 corpus decisions), and there
+  they no longer list the new reader's acts; elsewhere they differ at most in order, since
+  the 0.31.0 reader's acts are now logged first.
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in
