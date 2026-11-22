@@ -1281,8 +1281,10 @@ def _checkpoint() -> None:
     deciding one of the new reader's own acts. On 101 inputs of 1 MB built to stress each
     pass (2026-11-22, one laptop) the longest interval between two checks was 0.16 s (a
     program word of 1 MB of slashes, split in one step), against 0.50 s in the previous
-    draft; a wrapper's quoted argument of 8 MB gave 0.09 s in `_family_tokens` (3.2 s before),
-    and 500,000 `!` words before a program 0.01 s in `_program_index` (0.49 s before).
+    draft, and 0.46 s for a word that expands a home path of about 100 characters many
+    times; at 10 MB the longest was 1.47 s. A wrapper's quoted argument of 8 MB gave under
+    0.1 s in `_family_tokens` (over 3 s before), and 500,000 `!` words before a program
+    0.01 s in `_program_index` (about 0.5 s before).
     `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass, and under
     0.3 s in `_family_tokens` on three quoted arguments of 8 MB and in four passes over a
     command of 500,000 words.

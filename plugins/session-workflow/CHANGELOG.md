@@ -110,8 +110,10 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   resolve a word longer than 1,024 characters once expanded and normalized
   (`MAX_SHELL_PATH`; an editing tool's path has no limit). On 101 inputs of 1 MB built to
   stress each pass, the longest interval between two deadline checks is now 0.16 s (a
-  program word of 1 MB of slashes, split in one step); a first count, 0.19 s at 1 MB,
-  missed passes that the next entry adds checks to. `test_owner_acts_gate.py` holds
+  program word of 1 MB of slashes, split in one step), and 0.46 s for a word that expands a
+  home path of about 100 characters many times; at 10 MB the longest is 1.47 s. A first
+  count, 0.19 s at 1 MB, missed passes that the next entry adds checks to.
+  `test_owner_acts_gate.py` holds
   the interval under 0.5 s at 256 KB for each pass. Through the hook,
   four interleaved rounds on one laptop, as the median paired ratio to the 0.31.0 hook (an
   A/A control of that hook against itself gave 0.99 to 1.01), before this fix and after:
@@ -135,11 +137,13 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   decided within its deadline; when the deadline passes or the reader raises, that allow
   stands and the log says why. `shell_acts`, which harness-kit's owner-acts pack calls,
   still returns both readers' acts. The log is written in one append per step instead of one
-  per act. The shell-write arm compares a UNC or device path (`//server/share`, `\\?\`,
-  `\\.\`) by its text and never resolves one on disk. And the passes the verification found
+  per act. The new reader's shell-write arm compares a UNC or device path (`//server/share`,
+  `\\?\`, `\\.\`) by its text and never resolves one on disk; the 0.31.0 copy still resolves
+  such a path, as 0.31.0 did (`ls` of a UNC path at an unrouted address took about 21 s
+  through the 0.31.0 hook and through this release's). And the passes the verification found
   without a check now check the deadline: every 4,096 words of a pass over one command
   (finding the program, its arguments, an act, a wrapper's argument; 500,000 `!` words took
-  0.49 s in one pass), every 4,096 matches while a quoted argument's lists are built (3.2 s
+  about 0.5 s in one pass), every 4,096 matches while a quoted argument's lists are built (over 3 s
   at 8 MB), and every 1 MiB of a regular-expression search over a quoted argument. Through
   the hook run as a subprocess on one laptop, four interleaved rounds, median seconds for
   the 0.31.0 hook, the previous draft and this release, and the median paired ratio of this
@@ -157,8 +161,10 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   and the 44,749 real commands, the acts that `shell_acts` returns and the new reader's own
   acts (family, arm, key) did not change, and neither did the hook's decision on the real
   commands and on every 20th corpus text, each with no recorded prompt and with two prompts
-  that authorize some families. Its log lines differ only where the 0.31.0 reader denies
-  (2 real and 1,255 corpus decisions), and there they no longer list the new reader's acts.
+  that authorize some families. Its log lines differ in content only where the 0.31.0
+  reader denies (2 real and 1,255 corpus decisions), and there they no longer list the new
+  reader's acts; elsewhere they differ at most in order, since the 0.31.0 reader's acts are
+  now logged first.
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in
