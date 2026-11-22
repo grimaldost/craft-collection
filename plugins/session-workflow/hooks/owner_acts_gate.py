@@ -19,7 +19,8 @@ finds four families of act:
 
 1. a write to the governed `CLAUDE.md`, `settings.json` or `settings.local.json`
    (`governed_home.py`): by an editing tool's resolved path, or by a shell command
-   that writes the file (this shell-write arm is observed, never denied);
+   that writes the file (this shell-write arm is observed, never denied, and compares a
+   UNC or device path by its text, never resolving one on disk);
 2. `claude plugin` install, update, uninstall, enable, disable, or marketplace
    add, remove, update;
 3. setting a user or machine environment variable (`setx`,
@@ -38,17 +39,23 @@ git key) are read with their quotes removed. Read-only forms (`--get`, `--list`,
 `powershell`/`pwsh` `-Command`, `cmd /c` (or `//c`), `eval` or `Start-Process`
 wrapper has its argument read as a command, and a wrapper whose quoted
 argument contains a family's program token is matched as that family even when
-the inner command cannot be read (over-matching on the deny side). A command's acts
-also include those that the 0.31.0 reader finds in it: `owner_acts_gate_0_31_0.py`, a
-byte-for-byte copy of the 0.31.0 hook loaded from this folder, so the gate denies what
-the 0.31.0 reader would deny. That reader runs first, as 0.31.0 ran it, with no new
-limit; this reader runs in the time left, NEW_READER_BUDGET seconds and never past
-HOOK_CEILING seconds from this module's load. It checks that deadline between its units of
-work and at least every CHECK_EVERY characters of any pass over a text, a call or a word, and
-none of its passes takes time that grows faster than the length it reads, so it stops within
-one such unit of the deadline (`shell_acts`, `_checkpoint`). When this reader
-raises or does not finish, the failure is logged and the copy's acts stand alone. If the
-copy is missing or does not load, this reader goes on alone and the log says so.
+the inner command cannot be read (over-matching on the deny side).
+
+Two readers. The gate also counts the acts that the 0.31.0 reader finds in a command:
+`owner_acts_gate_0_31_0.py`, a byte-for-byte copy of the 0.31.0 hook loaded from this
+folder, so the gate denies what the 0.31.0 reader would deny. The hook decides in two steps
+(`_decide_shell`). First the 0.31.0 reader's acts, read and decided as 0.31.0 did, with no
+new limit: if one of them is denied, the gate denies at once and this module's reader does
+not run, since nothing it finds could change that verdict. Only when the 0.31.0 reader's
+verdict is allow (no act, or every act authorized or only logged) does this reader run,
+for NEW_READER_BUDGET seconds and never past HOOK_CEILING seconds from this module's load,
+and its acts that the 0.31.0 reader did not find are decided within the same deadline. It
+checks the deadline between units of work (`_checkpoint` says what a unit is and the longest
+one measured). When it raises, or the deadline passes before its acts are decided, the
+failure is logged and the 0.31.0 reader's allow stands: the time this reader takes can only
+end in the verdict 0.31.0 gives. `shell_acts`, which harness-kit's owner-acts pack calls,
+returns the acts of both readers. If the copy is missing or does not load, this reader goes
+on alone, under the same deadline, and the log says so.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -113,11 +120,11 @@ TOOLS = ('Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 MAX_PROMPT_CHARS = 20000
 MAX_DEPTH = 4
 # Seconds. hooks.json gives the PreToolUse entry 10 s, and a hook that runs out of time
-# decides nothing. The 0.31.0 reader runs first with no limit of its own; the new reader
-# then gets NEW_READER_BUDGET, cut to what is left before HOOK_CEILING (counted from this
-# module's load), and nothing once the ceiling has passed (`shell_acts`). The 3 s left
-# cover the start before the module and the output: 0.07 s and 0.22 s in all, medians of
-# ten runs of the hooks.json command on one laptop (2026-11-21).
+# decides nothing. The 0.31.0 reader runs and decides first with no limit of its own; where
+# its verdict is allow, the new reader then gets NEW_READER_BUDGET, cut to what is left before
+# HOOK_CEILING (counted from this module's load), and nothing once the ceiling has passed
+# (`_decide_shell`). The 3 s left cover the start before the module and the output: 0.07 s
+# and 0.22 s in all, medians of ten runs of the hooks.json command on one laptop (2026-11-21).
 HOOK_CEILING = 7.0
 NEW_READER_BUDGET = 2.0
 
@@ -417,7 +424,8 @@ _FD_MAX = 2147483647
 _WORD_END = frozenset(' \t\r\n;|&()<>')
 _HERE_STRING_OPEN = re.compile(r'[ \t]*\r?\n')
 _NOT_NEWLINE = re.compile(r'[^\n]')
-# Characters a pass over a text, a command or a word reads between two deadline checks.
+# Characters of a pass over a text, or words or matches of a pass over a command or a search,
+# between two deadline checks.
 CHECK_EVERY = 4096
 
 
@@ -730,6 +738,15 @@ def _tick(at: int) -> int:
     return at + CHECK_EVERY
 
 
+def _paced(items):
+    """`items` in order, with a deadline check (`_checkpoint`) before the first and then before
+    every CHECK_EVERY-th one: a pass over one command's words or one text's matches."""
+    for count, item in enumerate(items):
+        if not count % CHECK_EVERY:
+            _checkpoint()
+        yield item
+
+
 _DESCRIPTOR_COPY = re.compile(r'&(?:\d+|-)$')  # `2>&1`, `<&0`, `>&-`: operand in the operator
 
 
@@ -748,7 +765,7 @@ def _program_index(tokens: list[Token]) -> int | None:
     target = False
     value_opts: frozenset[str] = frozenset()
     operands = 0
-    for index, token in enumerate(tokens):
+    for index, token in enumerate(_paced(tokens)):
         if target:
             target = False
             continue
@@ -785,7 +802,7 @@ def _args(tokens: list[Token], index: int) -> list[Token]:
     """The argument tokens after the program, redirections and their targets dropped."""
     out: list[Token] = []
     skip_next = False
-    for token in tokens[index + 1 :]:
+    for token in _paced(tokens[index + 1 :]):
         if skip_next:
             skip_next = False
             continue
@@ -810,14 +827,14 @@ _GIT_CONFIG_VALUE_OPTS = frozenset({'--type', '--default', '--file', '-f', '--bl
 
 
 def _positionals(args: list[Token]) -> list[str]:
-    return [t.value for t in args if not t.value.startswith('-')]
+    return [t.value for t in _paced(args) if not t.value.startswith('-')]
 
 
 def _claude_act(args: list[Token], text: str) -> Act | None:
     words = _positionals(args)
     if len(words) < 2 or words[0].lower() not in ('plugin', 'plugins'):
         return None
-    if any(t.value in ('--help', '-h') for t in args):
+    if any(t.value in ('--help', '-h') for t in _paced(args)):
         return None  # a help page changes nothing
     sub = words[1].lower()
     if sub in _PLUGIN_ACTS:
@@ -832,30 +849,32 @@ def _claude_act(args: list[Token], text: str) -> Act | None:
 
 
 def _setx_act(args: list[Token]) -> Act | None:
-    values = [t.value for t in args]
-    if any(v in ('/?', '-?') for v in values):
+    values = [t.value for t in _paced(args)]
+    if any(v in ('/?', '-?') for v in _paced(values)):
         return None
-    names = [v for v in values if not v.startswith(('/', '-'))]
+    names = [v for v in _paced(values) if not v.startswith(('/', '-'))]
     if not names:
         return None
     return Act(3, 'shell', names[0], f'setx {names[0]}')
 
 
 def _git_act(args: list[Token]) -> Act | None:
-    values = [t.value for t in args]
+    values = [t.value for t in _paced(args)]
     k = 0
     while k < len(values) and values[k].startswith('-'):
+        if not k % CHECK_EVERY:
+            _checkpoint()
         k += 2 if values[k] in _GIT_VALUE_OPTS else 1
     if k >= len(values) or values[k] != 'config':
         return None
     rest = values[k + 1 :]
     if '--global' not in rest:
         return None
-    if any(v in _GIT_CONFIG_READS or v.startswith('--get') for v in rest):
+    if any(v in _GIT_CONFIG_READS or v.startswith('--get') for v in _paced(rest)):
         return None
     positional: list[str] = []
     skip = False
-    for v in rest:
+    for v in _paced(rest):
         if skip:
             skip = False
         elif v in _GIT_CONFIG_VALUE_OPTS:
@@ -864,7 +883,7 @@ def _git_act(args: list[Token]) -> Act | None:
             positional.append(v)
     if positional and positional[0] in ('get', 'list'):
         return None
-    writes = any(v in _GIT_CONFIG_WRITES for v in rest)
+    writes = any(v in _GIT_CONFIG_WRITES for v in _paced(rest))
     if positional and positional[0] in ('set', 'unset', 'edit', 'rename-section', 'remove-section'):
         key = positional[1] if len(positional) > 1 else None
         return Act(4, 'shell', key, f'git config --global {positional[0]} {key or ""}'.strip())
@@ -877,21 +896,21 @@ def _git_act(args: list[Token]) -> Act | None:
 def _wrapper_inner(name: str, args: list[Token]) -> tuple[str, str] | None:
     """The command text a wrapper runs, and its shell, or None when it is not a wrapper call."""
     if name in _POSIX_SHELLS:
-        for k, token in enumerate(args):
+        for k, token in enumerate(_paced(args)):
             v = token.value
             # `-[a-zA-Z]*c[a-zA-Z]*` read in one pass: that pattern backtracked over every `c`
             # of a long option and took time in the square of its length
             if not token.quoted and _POSIX_OPTIONS.fullmatch(v) and 'c' in v:
-                rest = [t for t in args[k + 1 :] if not t.value.startswith('-')]
+                rest = [t for t in _paced(args[k + 1 :]) if not t.value.startswith('-')]
                 return (rest[0].value, 'bash') if rest else None
         return None
     if name in _PS_SHELLS:
-        for k, token in enumerate(args):
+        for k, token in enumerate(_paced(args)):
             if re.fullmatch(r'[-/]c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?', token.value, re.I):
                 return ' '.join(t.value for t in args[k + 1 :]), 'powershell'
         return None
     if name == 'cmd':
-        for k, token in enumerate(args):
+        for k, token in enumerate(_paced(args)):
             # `//c` is how Git Bash passes `/c` without turning it into a drive path
             if token.value.lower() in ('/c', '/k', '//c', '//k'):
                 return ' '.join(t.value for t in args[k + 1 :]), 'powershell'
@@ -901,7 +920,11 @@ def _wrapper_inner(name: str, args: list[Token]) -> tuple[str, str] | None:
     if name in _START_PROCESS:
         # The started program and its arguments; `-ArgumentList 'a','b'` lists them with
         # commas, and the parameter names (unquoted, with a dash) are left out.
-        words = [t.value.replace(',', ' ') for t in args if t.quoted or not t.value.startswith('-')]
+        words = [
+            t.value.replace(',', ' ')
+            for t in _paced(args)
+            if t.quoted or not t.value.startswith('-')
+        ]
         return (' '.join(words), 'powershell') if words else None
     return None
 
@@ -939,8 +962,8 @@ _ITEMPROPERTY_WRITES = frozenset(
 
 def _registry_env_act(name: str, args: list[Token]) -> Act | None:
     """A write to the registry key that holds the user or machine environment."""
-    values = [t.value for t in args]
-    if not any(_ENV_KEY.match(v.strip()) for v in values):
+    values = [t.value for t in _paced(args)]
+    if not any(_ENV_KEY.match(v.strip()) for v in _paced(values)):
         return None
     if name == 'reg':
         if not values or values[0].lower() not in _REG_WRITES:
@@ -951,7 +974,7 @@ def _registry_env_act(name: str, args: list[Token]) -> Act | None:
     else:
         return None
     key = None
-    for k, v in enumerate(values[:-1]):
+    for k, v in enumerate(_paced(values[:-1])):
         if v.lower() in flags:
             key = values[k + 1]
             break
@@ -965,6 +988,11 @@ def _registry_env_act(name: str, args: list[Token]) -> Act | None:
 _RUN = re.compile(r'\S+')
 _CLAUDE_RUN = re.compile(r'\bclaude(?:\.exe)?\Z', re.I)
 _GIT_RUN = re.compile(r'\bgit(?:\.exe)?\Z', re.I)
+# The longest match of `_CLAUDE_RUN` and of `_GIT_RUN`: `re` matches case folded one character
+# for one, so a match is as long as the text its pattern spells.
+_CLAUDE_REACH = len('claude.exe')
+_GIT_REACH = len('git.exe')
+_NEWLINE = re.compile('\n')
 _PLUGIN_WORD = re.compile(r'plugins?\b', re.I)
 _CONFIG_WORD = re.compile(r'config\b', re.I)
 _GLOBAL_WORD = re.compile(r'--global\b', re.I)
@@ -1038,13 +1066,22 @@ def _expand(value: str, cwd: str | None) -> list[Path]:
     return [path]
 
 
-def _path_key(p: Path) -> str:
-    """`p` resolved on disk when it can be, normalized and case folded as the system folds it."""
-    try:
-        p = p.resolve(strict=False)
-    except (OSError, RuntimeError):
-        pass
+def _path_key(p: Path, resolve: bool = True) -> str:
+    """`p` resolved on disk when it can be (and `resolve`), normalized and case folded as the
+    system folds it."""
+    if resolve:
+        try:
+            p = p.resolve(strict=False)
+        except (OSError, RuntimeError):
+            pass
     return os.path.normcase(os.path.normpath(str(p)))
+
+
+def _remote_or_device(p: Path) -> bool:
+    r"""Whether `p` is a UNC path (`//server/share`, `\\server\share`) or a device path
+    (`\\?\...`, `\\.\...`): resolving one on disk may open a network connection, which took
+    21 s for an address that does not answer (2026-11-22 verification)."""
+    return str(p)[:2] in ('//', '\\\\', '/\\', '\\/')
 
 
 # Characters, once expanded and normalized, past which a shell word is not resolved on disk
@@ -1053,11 +1090,16 @@ def _path_key(p: Path) -> str:
 MAX_SHELL_PATH = 1024
 
 
-def governed_target(value: str, cwd: str | None, max_chars: int | None = None) -> str | None:
+def governed_target(
+    value: str, cwd: str | None, max_chars: int | None = None, remote_as_text: bool = False
+) -> str | None:
     """The governed file name `value` resolves to, or None.
 
     With `max_chars`, a path longer than that once expanded and normalized is not resolved and
-    names no governed file: the shell-write arm passes MAX_SHELL_PATH, and it only logs."""
+    names no governed file. With `remote_as_text`, a UNC or device path (`_remote_or_device`),
+    whether the word's or the governed file's, is compared by its normalized text and never
+    resolved on disk. The shell-write arm, which only logs, passes both (MAX_SHELL_PATH); an
+    editing tool's path is resolved as it always was."""
     if not isinstance(value, str) or not value.strip():
         return None
     home = governed_home()
@@ -1065,11 +1107,13 @@ def governed_target(value: str, cwd: str | None, max_chars: int | None = None) -
     for candidate in _expand(value.strip(), cwd):
         if max_chars is not None and len(os.path.normpath(str(candidate))) > max_chars:
             continue
-        keys.append(_path_key(candidate))  # once, not once per governed file
+        resolve = not (remote_as_text and _remote_or_device(candidate))
+        keys.append(_path_key(candidate, resolve))  # once, not once per governed file
     if not keys:
         return None
     for name in GOVERNED_FILES:
-        if _path_key(home / name) in keys:
+        target = home / name
+        if _path_key(target, not (remote_as_text and _remote_or_device(target))) in keys:
             return name
     return None
 
@@ -1109,7 +1153,7 @@ def _shell_write(tokens: list[Token], index: int | None, cwd: str | None) -> Act
         _checkpoint()
         for candidate in _path_candidates(token.value):
             _checkpoint()  # each candidate is resolved on disk: a fraction of a millisecond
-            name = governed_target(candidate, cwd, MAX_SHELL_PATH)
+            name = governed_target(candidate, cwd, MAX_SHELL_PATH, remote_as_text=True)
             if name and (after_redirect or program not in _READ_ONLY):
                 return Act(1, 'shell-write', name, f'shell write to {name}')
         after_redirect = False
@@ -1186,17 +1230,17 @@ def shell_acts(
 ) -> list[Act]:
     """Every owner-only act a Bash ('bash') or PowerShell ('powershell') command performs.
 
-    At the top level two readers run, one after the other. First the 0.31.0 reader
-    (`_frozen_acts`), as 0.31.0 ran it, with no limit of its own. Then this module's reader,
-    in the time left (`_read_in_time`): NEW_READER_BUDGET seconds, cut to what is left
-    before `ceiling` (a `_clock()` time; the hook passes its start plus HOOK_CEILING), and
-    not at all once `ceiling` has passed. The acts are this reader's, then those of the
-    0.31.0 reader's that are not among them. When this reader raises or runs out of time,
-    the failure is logged and the 0.31.0 reader's acts stand alone, so the gate denies what
-    0.31.0 would deny. This reader reads for at most NEW_READER_BUDGET seconds plus one unit
-    of work (`_checkpoint`); deciding on the acts and writing the log come after, as in 0.31.0.
-    When the frozen copy is missing or does not load, this reader goes on alone and the
-    log says so (`_frozen_reader`).
+    At the top level two readers run, one after the other: the 0.31.0 reader
+    (`_frozen_acts`), with no limit of its own, then this module's reader under its deadline
+    (`_read_in_time`): NEW_READER_BUDGET seconds, cut to what is left before `ceiling` (a
+    `_clock()` time), and not at all once `ceiling` has passed. The acts are this reader's,
+    then those of the 0.31.0 reader's that are not among them (by family and key). When this
+    reader raises or runs out of time, the failure is logged and the 0.31.0 reader's acts
+    stand alone. When the frozen copy is missing or does not load, this reader goes on alone
+    and the log says so (`_frozen_reader`). harness-kit's owner-acts pack calls this and
+    authorizes the acts itself; the hook does not call it for a shell command, but decides
+    in two steps with the same two readers (`_decide_shell`), running this reader only where
+    the 0.31.0 reader's verdict is allow.
     """
     if depth != 0 or not isinstance(command, str):
         return read_shell_acts(command, shell, cwd, depth)
@@ -1222,39 +1266,52 @@ _deadline: float | None = None  # while the new reader runs at the top level: wh
 
 
 def _checkpoint() -> None:
-    """Raise ReaderTimeoutError once the deadline has passed; outside `_read_in_time` there is
-    no deadline.
+    """Raise ReaderTimeoutError once the deadline has passed; with no deadline set (outside
+    `_new_reader_deadline`, as while the 0.31.0 reader's acts are decided) it does nothing.
 
-    The reader calls this between its units of work, so it stops within one unit of the
+    The new reader calls this between its units of work, so it stops within one unit of the
     deadline. A unit is one of: CHECK_EVERY characters of a pass over the text, a quoted
-    string, a heredoc body or a `SetEnvironmentVariable(` call's arguments (`_tick`); a word,
+    string, a heredoc body or a `SetEnvironmentVariable(` call's arguments (`_tick`);
+    CHECK_EVERY words of a pass over one command's words (finding the program, its arguments,
+    an act, a wrapper) or matches of a search (`_paced`); SEARCH_WINDOW characters of a
+    regular-expression search over a wrapper's quoted argument (`_search_in_windows`); a word,
     a command, a heredoc, a call, a read of a text with its backslash-newlines removed; one
-    pass over one command's words (finding the program, its arguments, an act, a wrapper);
-    CHECK_EVERY runs of a wrapper's quoted argument (`_family_tokens`); one quoted argument's
-    search for a governed name; one path word, resolved on disk only up to MAX_SHELL_PATH
-    characters; one regular-expression pass over the text or a word, in C. Each takes time
-    linear in what it reads. On the 2026-11-21 audit inputs (one laptop) the longest interval
-    between two checks was 0.018 s at 100 KB and 0.19 s at 1 MB (one pass over a command of
-    200,000 words), and resolving one path word of MAX_SHELL_PATH characters about 0.05 s;
-    `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass.
+    path word, resolved on disk only up to MAX_SHELL_PATH characters and never when it is a
+    UNC or device path; one other regular-expression pass over the text or a word, in C;
+    deciding one of the new reader's own acts. On 101 inputs of 1 MB built to stress each
+    pass (2026-11-22, one laptop) the longest interval between two checks was 0.16 s (a
+    program word of 1 MB of slashes, split in one step), against 0.50 s in the previous
+    draft; a wrapper's quoted argument of 8 MB gave 0.09 s in `_family_tokens` (3.2 s before),
+    and 500,000 `!` words before a program 0.01 s in `_program_index` (0.49 s before).
+    `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass, and under
+    0.3 s in `_family_tokens` on three quoted arguments of 8 MB and in four passes over a
+    command of 500,000 words.
     """
     if _deadline is not None and _clock() >= _deadline:
         raise ReaderTimeoutError
 
 
-def _read_in_time(command: str, shell: str, cwd: str | None, ceiling: float | None) -> list[Act]:
-    """`read_shell_acts` with a deadline: NEW_READER_BUDGET from now, or `ceiling` if earlier.
-    A deadline already passed raises ReaderTimeoutError before any reading."""
+@contextlib.contextmanager
+def _new_reader_deadline(ceiling: float | None):
+    """The new reader's deadline for the block: NEW_READER_BUDGET from now, or `ceiling` (a
+    `_clock()` time) if earlier; `_checkpoint` raises once it has passed."""
     global _deadline
     deadline = _clock() + NEW_READER_BUDGET
     if ceiling is not None:
         deadline = min(deadline, ceiling)
     saved, _deadline = _deadline, deadline
     try:
-        _checkpoint()
-        return read_shell_acts(command, shell, cwd)
+        yield
     finally:
         _deadline = saved
+
+
+def _read_in_time(command: str, shell: str, cwd: str | None, ceiling: float | None) -> list[Act]:
+    """`read_shell_acts` under `_new_reader_deadline(ceiling)`. A deadline already passed
+    raises ReaderTimeoutError before any reading."""
+    with _new_reader_deadline(ceiling):
+        _checkpoint()
+        return read_shell_acts(command, shell, cwd)
 
 
 _FROZEN_NAME = 'owner_acts_gate_0_31_0'
@@ -1367,11 +1424,40 @@ def _wrapper_acts(inner, args, cwd, depth) -> list[Act]:
             if family not in families and family in hits:
                 found.append(Act(family, 'shell', None, 'wrapped ' + FAMILY_NAMES[family]))
                 families.add(family)
-        if 1 not in families and _GOVERNED_NAME.search(token.value):
-            name = _GOVERNED_NAME.search(token.value).group(0)
+        governed = None if 1 in families else _search_in_windows(_GOVERNED_NAME, token.value)
+        if governed is not None:
+            name = governed.group(0)
             found.append(Act(1, 'shell-write', name, f'wrapped shell write naming {name}'))
             families.add(1)
     return found
+
+
+# Characters one regular-expression search reads between two deadline checks
+# (`_search_in_windows`): about 0.04 s for the slowest pattern searched that way, on one laptop.
+SEARCH_WINDOW = 1 << 20
+
+
+def _search_in_windows(pattern: re.Pattern, value: str, reach: int = 64) -> re.Match | None:
+    """`pattern.search(value)`, read SEARCH_WINDOW characters at a time with a deadline check
+    before each window, for a pattern whose match and what its lookarounds read span fewer
+    than `reach` characters.
+
+    Each window reaches `reach` characters past its end, and a match is taken only when it
+    starts inside the window proper: such a match lies whole inside what was searched, and a
+    word boundary at the window's start reads the character before it (Python's `re` reads the
+    real text before `pos`), so it is the match a search of the whole text finds first. One that
+    starts later is found again in the next window, where its true end is in view."""
+    n = len(value)
+    pos = 0
+    while True:
+        _checkpoint()
+        end = min(n, pos + SEARCH_WINDOW + reach)
+        m = pattern.search(value, pos, end)
+        if m is not None and (m.start() < pos + SEARCH_WINDOW or end == n):
+            return m
+        if end == n:
+            return None
+        pos += SEARCH_WINDOW
 
 
 def _family_tokens(value: str) -> set[int]:
@@ -1391,11 +1477,11 @@ def _family_tokens(value: str) -> set[int]:
     holds the two forms equal.
     """
     found: set[int] = set()
-    if _SETX_TOKEN.search(value):
+    if _search_in_windows(_SETX_TOKEN, value) is not None:
         found.add(3)
-    runs = [m.span() for m in _RUN.finditer(value)]
-    starts = [m.start() for m in _GLOBAL_WORD.finditer(value)]
-    newlines = [m.start() for m in re.finditer('\n', value)]
+    runs = [m.span() for m in _paced(_RUN.finditer(value))]
+    starts = [m.start() for m in _paced(_GLOBAL_WORD.finditer(value))]
+    newlines = [m.start() for m in _paced(_NEWLINE.finditer(value))]
 
     def global_after(end: int) -> bool:
         k = bisect.bisect_left(starts, end)
@@ -1410,12 +1496,13 @@ def _family_tokens(value: str) -> set[int]:
         if not k % CHECK_EVERY:
             _checkpoint()
         a, b = runs[k]
-        if plugin_end is not None and _CLAUDE_RUN.search(value, a, b):
+        # a match ends the run and is as long as its pattern: the run's tail is searched alone
+        if plugin_end is not None and _CLAUDE_RUN.search(value, max(a, b - _CLAUDE_REACH), b):
             found.add(2)
         if (
             4 not in found
             and config_end is not None
-            and _GIT_RUN.search(value, a, b)
+            and _GIT_RUN.search(value, max(a, b - _GIT_REACH), b)
             and global_after(config_end)
         ):
             found.add(4)
@@ -1524,11 +1611,19 @@ def _json_text(value: object) -> str:
 
 
 def append_log(entry: dict) -> None:
+    append_logs([entry])
+
+
+def append_logs(entries: list[dict]) -> None:
+    """Append one line per entry to the log, in one write: opening the file once per act took
+    about half of 0.5 ms per act, 18,000 acts and more in one command (2026-11-22)."""
+    if not entries:
+        return
     with contextlib.suppress(Exception):
         path = _state_dir() / 'log.ndjson'
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('a', encoding='utf-8') as fh:
-            fh.write(_json_text(entry) + '\n')
+            fh.write(''.join(_json_text(entry) + '\n' for entry in entries))
 
 
 # ------------------------------------------------------------------ handlers
@@ -1585,7 +1680,100 @@ def deny_reason(denied: list[Act]) -> str:
     return ' '.join(lines)
 
 
+class _Decisions:
+    """Decides acts against the recorded prompt, read once and only when an act needs it, and
+    gathers one log line per act for `flush` to append in one write."""
+
+    def __init__(self, payload: dict, tool_name: str, current: str):
+        self.session_id = payload.get('session_id')
+        self.tool_name = tool_name
+        self.mode = current
+        self.lines: list[dict] = []
+        self._prompt: list = []
+
+    def prompt(self) -> str | None:
+        if not self._prompt:
+            sid = self.session_id
+            self._prompt.append(recorded_prompt(sid) if sid else None)
+        return self._prompt[0]
+
+    def decide(self, acts: list[Act]) -> list[Act]:
+        """The acts denied; a deadline check (`_checkpoint`) before each act, which counts only
+        while the new reader's deadline is set."""
+        denied: list[Act] = []
+        now = time.strftime('%Y-%m-%dT%H:%M:%S')
+        for act in acts:
+            _checkpoint()
+            prompt = self.prompt()
+            sentence = authorizing_sentence(prompt, act)
+            would = 'allow' if sentence else 'deny'
+            if would == 'allow':
+                decision = 'allow'
+            elif act.arm == 'shell-write' or self.mode == 'observe':
+                decision = 'observe'
+            else:
+                decision = 'deny'
+                denied.append(act)
+            self.lines.append(
+                {
+                    'ts': now,
+                    'session_id': str(self.session_id or ''),
+                    'tool': self.tool_name,
+                    'family': act.family,
+                    'arm': act.arm,
+                    'key': act.key,
+                    'decision': decision,
+                    'would': would,
+                    'mode': self.mode,
+                    'sentence': sentence,
+                    'recorded_prompt': prompt is not None,
+                }
+            )
+        return denied
+
+    def flush(self) -> None:
+        append_logs(self.lines)
+        self.lines = []
+
+
+def _decide_shell(
+    decisions: _Decisions, command: str, shell: str, cwd: str | None, ceiling: float | None
+) -> list[Act]:
+    """The acts of a Bash or PowerShell command that the gate denies, decided in two steps.
+
+    First the 0.31.0 reader's acts (`_frozen_acts`), read and decided as 0.31.0 did, with no
+    new limit. If one of them is denied, the verdict is deny whatever else the command holds,
+    so the gate denies at once and the new reader does not run: in a case 0.31.0 denies, the
+    gate does 0.31.0's work plus loading the copy. Otherwise (no act, or every act authorized
+    or only logged) the new reader runs under its deadline (`_new_reader_deadline`), and its
+    acts that the 0.31.0 reader did not find (by family and key) are decided under the same
+    deadline. When the deadline passes or the new reader raises, before or while those acts are
+    decided, the failure is logged, their decisions are dropped, and the 0.31.0 reader's
+    verdict, allow, stands. Where both steps run to the end, the acts decided are those
+    `shell_acts` returns (the same families and keys), in another order.
+    """
+    frozen = _frozen_acts(command, shell, cwd)
+    denied = decisions.decide(frozen)
+    decisions.flush()
+    if denied:
+        return denied
+    try:
+        with _new_reader_deadline(ceiling):
+            _checkpoint()
+            known = {(a.family, a.key) for a in frozen}
+            acts = read_shell_acts(command, shell, cwd)
+            denied = decisions.decide([a for a in acts if (a.family, a.key) not in known])
+    except Exception as exc:
+        decisions.lines = []
+        _log_reader_failure('new', exc)
+        return []
+    decisions.flush()
+    return denied
+
+
 def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | None:
+    """The PreToolUse decision: a deny payload, or None to allow. `ceiling` is the `_clock()`
+    time past which the new reader does not read (`_decide_shell`)."""
     current = mode()
     if current == 'off':
         return None
@@ -1594,38 +1782,16 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
     if tool_name not in TOOLS or not isinstance(tool_input, dict):
         return None
     cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else None
-    acts = tool_acts(tool_name, tool_input, cwd, ceiling)
-    if not acts:
-        return None
-    session_id = payload.get('session_id')
-    prompt = recorded_prompt(session_id) if session_id else None
-    denied: list[Act] = []
-    now = time.strftime('%Y-%m-%dT%H:%M:%S')
-    for act in acts:
-        sentence = authorizing_sentence(prompt, act)
-        would = 'allow' if sentence else 'deny'
-        if would == 'allow':
-            decision = 'allow'
-        elif act.arm == 'shell-write' or current == 'observe':
-            decision = 'observe'
-        else:
-            decision = 'deny'
-            denied.append(act)
-        append_log(
-            {
-                'ts': now,
-                'session_id': str(session_id or ''),
-                'tool': tool_name,
-                'family': act.family,
-                'arm': act.arm,
-                'key': act.key,
-                'decision': decision,
-                'would': would,
-                'mode': current,
-                'sentence': sentence,
-                'recorded_prompt': prompt is not None,
-            }
-        )
+    decisions = _Decisions(payload, tool_name, current)
+    if tool_name in ('Bash', 'PowerShell'):
+        command = tool_input.get('command')
+        if not isinstance(command, str):
+            return None
+        shell = 'bash' if tool_name == 'Bash' else 'powershell'
+        denied = _decide_shell(decisions, command, shell, cwd, ceiling)
+    else:
+        denied = decisions.decide(tool_acts(tool_name, tool_input, cwd))
+        decisions.flush()
     if not denied:
         return None
     return {

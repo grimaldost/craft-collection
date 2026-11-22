@@ -1525,17 +1525,18 @@ def test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands():
     (2026-11-21 verification). The new reader now stops at its deadline between units of
     work, the stop is logged, and the gate decides with the 0.31.0 reader's acts.
     """
+    # the git config act is authorized, so the 0.31.0 reader's verdict is allow and the new
+    # reader runs (where that verdict is deny, it does not run at all)
     slow = _SlowReader()
     tmp, box = _sandbox(inproc=True)
     with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
-        box.prompt(GO_ON)
+        box.prompt(_GIT_CONFIG_OK)
         proc, elapsed = _pre_tool_use_inproc(box, 'git config --global user.name foo')
-        reason = _denied(proc)
+        _allowed_silently(proc)
         log = box.log()
-    assert 'user.name' in reason and 'late@reader' not in reason, reason
     assert elapsed < 0.3 + 0.7, elapsed
     assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
-    assert _decisions(log) == [(4, 'deny')], log
+    assert _decisions(log) == [(4, 'allow')], log
     assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
     assert _reader_failures(log, 'new') == [], log
     # the real reader stops between its units of work: 5000 words, and the deadline passes
@@ -1549,8 +1550,9 @@ def test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands():
 
 
 def test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves():
-    """The 0.31.0 reader runs first, as 0.31.0 ran it; the new reader gets what is left of the
-    hook's ceiling, and none when the ceiling has passed (2026-11-21 verification)."""
+    """The 0.31.0 reader runs first, as 0.31.0 ran it; where its verdict is allow (here its one
+    act is authorized), the new reader gets what is left of the hook's ceiling, and none when
+    the ceiling has passed (2026-11-21 verification); the allow stands."""
     git = gate.Act(4, 'shell', 'user.name', 'git config --global user.name')
     for delay, runs in ((0.7, True), (1.3, False)):
         order: list[str] = []
@@ -1562,17 +1564,317 @@ def test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves():
             _new_reader(slow),
             _frozen_reader(_FakeReader([git], delay=delay, order=order)),
         ):
-            box.prompt(GO_ON)
+            box.prompt(_GIT_CONFIG_OK)
             proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
-            reason = _denied(proc)
+            _allowed_silently(proc)
             log = box.log()
         assert order == (['0.31.0', 'new'] if runs else ['0.31.0']), (delay, order)
         assert elapsed < max(delay, 1.0) + 0.4, (delay, elapsed)
         if runs:
             assert slow.runs[0] < 1.0 - delay + 0.3, (delay, slow.runs)
-        assert 'git config --global user.name' in reason and 'late@reader' not in reason, reason
-        assert _decisions(log) == [(4, 'deny')], log
+        assert _decisions(log) == [(4, 'allow')], log
         assert _timeouts(log) == [('new', 'ReaderTimeoutError')], (delay, log)
+
+
+# --------------------------------- the decision: the 0.31.0 reader decides first
+
+_REAL_NEW_READER = gate.read_shell_acts
+_LOOP = 'for p in a b; do claude plugin update "$p"; done'  # only the new reader reads it
+_GIT_CONFIG_OK = 'pode alterar o git config global.'
+_PLUGIN_OK = 'pode atualizar o claude plugin.'
+
+
+def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
+    """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
+    harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
+    reading, which runs the new reader again and decides without the hook's deadline."""
+    return _pre_tool_use_inproc(box, command)[0]
+
+
+class _CountingReader:
+    """The new reader with each command it reads recorded in `calls`; it returns `acts`
+    when given, else what the real new reader finds."""
+
+    def __init__(self, acts=None):
+        self.calls: list[str] = []
+        self.acts = acts
+
+    def __call__(self, command, shell, cwd, depth=0):
+        self.calls.append(command)
+        if self.acts is not None:
+            return list(self.acts)
+        return _REAL_NEW_READER(command, shell, cwd, depth)
+
+
+def test_a_command_the_0_31_0_reader_denies_is_denied_without_the_new_reader():
+    """When an act of the 0.31.0 reader is not authorized the verdict is deny whatever the new
+    reader finds, so the hook denies at once, with the 0.31.0 reader's acts, and never runs the
+    new reader. Running it anyway added its time to a deny that 0.31.0 gave in time: the hook
+    then outran its 10 s (2026-11-22 verification, 18,000 `setx` acts and a UNC path word)."""
+    commands = (
+        'git config --global user.name foo',
+        'setx FOO bar; ' + _LOOP,  # the loop's act is the new reader's alone
+        '2147483648>f setx FOO bar',  # the 0.31.0 reader's alone
+    )
+    frozen = gate._frozen_reader()
+    counting = _CountingReader()
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _new_reader(counting):
+        box.prompt(GO_ON)
+        expected = []
+        for command in commands:
+            acts = frozen.shell_acts(command, 'bash', str(box.repo))
+            assert acts, command
+            reason = _denied(_hook(box, command))
+            for act in acts:
+                assert act.summary in reason, (command, reason)
+            assert 'claude plugin update $p' not in reason, reason
+            expected += [(a.family, a.arm, a.key, 'deny') for a in acts]
+        log = box.log()
+    assert counting.calls == [], counting.calls
+    assert [(e['family'], e['arm'], e['key'], e['decision']) for e in log] == expected, log
+
+
+def test_a_command_the_0_31_0_reader_allows_is_read_by_the_new_reader_too():
+    """With no act of the 0.31.0 reader, or all of them authorized, the new reader runs and an
+    act only it finds is denied; in observe mode nothing is denied and it runs as well."""
+    for prompt, command, decisions in (
+        (GO_ON, _LOOP, [(2, 'deny')]),
+        (
+            _GIT_CONFIG_OK,
+            'git config --global user.name foo; ' + _LOOP,
+            [(4, 'allow'), (2, 'deny')],
+        ),
+    ):
+        counting = _CountingReader()
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _new_reader(counting):
+            box.prompt(prompt)
+            reason = _denied(_hook(box, command))
+            log = box.log()
+        assert counting.calls == [command], counting.calls
+        assert 'claude plugin update $p' in reason and 'git config' not in reason, reason
+        assert _decisions(log) == decisions, log
+    command = 'git config --global user.name foo; ' + _LOOP
+    for mode, prompt, decisions in (
+        (None, _GIT_CONFIG_OK + ' ' + _PLUGIN_OK, [(4, 'allow'), (2, 'allow')]),
+        ('observe', GO_ON, [(4, 'observe'), (2, 'observe')]),
+    ):
+        counting = _CountingReader()
+        tmp, box = _sandbox(inproc=True, mode=mode)
+        with tmp, _new_reader(counting):
+            box.prompt(prompt)
+            _allowed_silently(_hook(box, command))
+            log = box.log()
+        assert counting.calls == [command], (mode, counting.calls)
+        assert _decisions(log) == decisions, (mode, log)
+
+
+def test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why():
+    """Where the 0.31.0 reader would allow, a new reader that runs out of time or raises leaves
+    that allow, and the log says which (`reader-timeout`, `reader-failed`). Deciding on the new
+    reader's own acts is part of its time: a deadline that passes while they are authorized
+    and logged leaves the allow too, where 68e650c decided them after the deadline."""
+    for prompt, command, decisions in (
+        (GO_ON, 'echo ok', []),
+        (_GIT_CONFIG_OK, 'git config --global user.name foo', [(4, 'allow')]),
+    ):
+        slow = _SlowReader()
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+            box.prompt(prompt)
+            proc, elapsed = _pre_tool_use_inproc(box, command)
+            _allowed_silently(proc)
+            log = box.log()
+        assert elapsed < 0.3 + 0.7, elapsed
+        assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+        assert _decisions(log) == decisions, log
+        assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _new_reader_raises(ValueError('new reader failed')):
+            box.prompt(prompt)
+            _allowed_silently(_hook(box, command))
+            log = box.log()
+        assert _decisions(log) == decisions, log
+        assert [(e['reader'], e['error']) for e in _reader_failures(log, 'new')] == [
+            ('new', 'ValueError')
+        ], log
+    # six acts of the new reader alone, each taking 0.15 s to authorize, against 0.3 s
+    many = [gate.Act(3, 'shell', f'V{k}', f'setx V{k}') for k in range(6)]
+    real = gate.authorizing_sentence
+
+    def slow_authorizing(prompt, act):
+        if act.key and act.key.startswith('V'):
+            time.sleep(0.15)
+            return None
+        return real(prompt, act)
+
+    tmp, box = _sandbox(inproc=True)
+    gate.authorizing_sentence = slow_authorizing
+    try:
+        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(_CountingReader(many)):
+            box.prompt(GO_ON)
+            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            _allowed_silently(proc)
+            log = box.log()
+    finally:
+        gate.authorizing_sentence = real
+    assert elapsed < 0.3 + 0.15 + 0.4, elapsed
+    assert _decisions(log) == [], log
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+
+
+@contextlib.contextmanager
+def _no_remote_resolve():
+    """`Path.resolve` and `os.path.realpath` replaced, for the block, by stand-ins that record a
+    UNC or device path (`//`, `\\\\`, `\\\\?\\`, `\\\\.\\`) and return it unresolved, so nothing
+    reaches the network; every other path is resolved as before. Yields the recorded paths."""
+    remote: list[str] = []
+    real_resolve, real_realpath = Path.resolve, os.path.realpath
+
+    def is_remote(path) -> bool:
+        return os.fspath(path).startswith(('//', '\\\\', '/\\', '\\/'))
+
+    def resolve(self, strict=False):
+        if is_remote(self):
+            remote.append(os.fspath(self))
+            return self
+        return real_resolve(self, strict=strict)
+
+    def realpath(path, *args, **kwargs):
+        if is_remote(path):
+            remote.append(os.fspath(path))
+            return os.fspath(path)
+        return real_realpath(path, *args, **kwargs)
+
+    Path.resolve, os.path.realpath = resolve, realpath
+    try:
+        yield remote
+    finally:
+        Path.resolve, os.path.realpath = real_resolve, real_realpath
+
+
+@contextlib.contextmanager
+def _governed_home_at(value: str):
+    saved = os.environ.get('SESSION_WORKFLOW_GOVERNED_HOME')
+    os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = value
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop('SESSION_WORKFLOW_GOVERNED_HOME', None)
+        else:
+            os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = saved
+
+
+def test_the_shell_write_arm_compares_unc_and_device_paths_as_text():
+    """The new reader's shell-write arm, which only logs, never resolves a UNC or device path on
+    disk: resolving `//192.0.2.1/x/CLAUDE.md` opens an SMB connection, 21 s in one unit of work
+    with no deadline check (2026-11-22 verification). It compares such a path by its text."""
+    here_string = 'cat <<<x\nls //192.0.2.1/x/CLAUDE.md'
+    with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
+        with _governed_home_at(folder):
+            for command, cwd in (
+                ('touch //192.0.2.1/x/CLAUDE.md', None),
+                (here_string, None),
+                ("touch '\\\\192.0.2.2\\x\\settings.json'", None),
+                ("touch '\\\\?\\C:\\x\\CLAUDE.md'", None),
+                ("touch '\\\\.\\C:\\x\\CLAUDE.md'", None),
+                ('touch CLAUDE.md', '\\\\192.0.2.3\\s\\repo'),
+            ):
+                assert gate.read_shell_acts(command, 'bash', cwd) == [], command
+            # a local path is still resolved and found
+            local = Path(folder).as_posix() + '/CLAUDE.md'
+            found = gate.read_shell_acts(f'touch {local}', 'bash', None)
+            assert [(a.family, a.arm) for a in found] == [(1, 'shell-write')], found
+        with _governed_home_at('//192.0.2.4/share/home'):
+            found = gate.read_shell_acts('touch //192.0.2.4/share/home/CLAUDE.md', 'bash', None)
+            assert [(a.family, a.arm, a.key) for a in found] == [(1, 'shell-write', 'CLAUDE.md')], (
+                found
+            )
+        # through the hook: denied for the git config act; allowed with no act at all
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(_hook(box, 'git config --global user.name foo; ' + here_string))
+            assert 'user.name' in reason, reason
+            _allowed_silently(_hook(box, here_string))
+        assert remote == [], remote
+
+
+def _hook_rounds(command: str, env: dict) -> dict[str, list[float]]:
+    """The 0.31.0 hook and this hook on `command`, run as subprocesses in the order 0.31.0,
+    new, new, 0.31.0; each run must deny. Their wall times by version."""
+    seconds: dict[str, list[float]] = {'0.31.0': [], 'new': []}
+    for version in ('0.31.0', 'new', 'new', '0.31.0'):
+        decision, took = _hook_run(FROZEN_FILE if version == '0.31.0' else SCRIPT, env, command)
+        assert decision == 'deny', (version, decision)
+        seconds[version].append(took)
+    return seconds
+
+
+def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook():
+    """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
+    68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
+    (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
+    now decides first, so the new reader does not run here; compared by ratio, in one run."""
+    command = (
+        ''.join(f'setx A{k} 1;' for k in range(18000))
+        + '\n'
+        + '! ' * 370000
+        + 'git config --global user.name foo'
+    )
+    tmp, box = _sandbox()
+    with tmp:
+        seconds = _hook_rounds(command, box.env())
+    assert sum(seconds['new']) <= 1.1 * sum(seconds['0.31.0']), seconds
+
+
+def _largest_check_interval(call) -> float:
+    """The largest interval, in seconds, between two deadline checks while `call()` runs under
+    a deadline that does not pass (its start and its end count)."""
+    perf = time.perf_counter
+    reads: list[float] = []
+
+    def clock() -> float:
+        now = perf()
+        reads.append(now)
+        return now
+
+    saved = gate._clock, gate._deadline
+    gate._clock, gate._deadline = clock, perf() + 10_000.0
+    try:
+        start = perf()
+        call()
+        end = perf()
+    finally:
+        gate._clock, gate._deadline = saved
+    points = [start, *reads, end]
+    return max(b - a for a, b in itertools.pairwise(points))
+
+
+def test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second():
+    """A wrapper's quoted argument of 8 MB kept `_family_tokens` 3.1 s without a check while it
+    built its lists, and `! ` repeated 500,000 times kept `_program_index` 0.43 s on one command
+    (2026-11-22 verification). Each now checks the deadline as it goes."""
+    mb = 1024 * 1024
+    program = 'git config --global user.name foo'
+    bang = gate.scan('! ' * 500_000 + program, 'bash').commands[0]
+    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * 500_000, 'bash').commands[0], 0)
+    slow = []
+    for name, call in (
+        ('runs', lambda: gate._family_tokens('a ' * (4 * mb))),
+        ('lines', lambda: gate._family_tokens('--global\n' * (8 * mb // 9))),
+        ('one run', lambda: gate._family_tokens('a' * (8 * mb) + ' plugin config')),
+        ('program index', lambda: gate._program_index(bang)),
+        ('arguments', lambda: gate._args(bang, 0)),
+        ('powershell wrapper', lambda: gate._wrapper_inner('pwsh', pwsh)),
+        ('registry', lambda: gate._registry_env_act('reg', pwsh)),
+    ):
+        interval = _largest_check_interval(call)
+        if interval >= 0.3:
+            slow.append((name, round(interval, 3)))
+    assert slow == [], slow
 
 
 def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
@@ -2009,6 +2311,12 @@ if __name__ == '__main__':
     test_ordinary_commands_have_no_act_in_either_reader()
     test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands()
     test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves()
+    test_a_command_the_0_31_0_reader_denies_is_denied_without_the_new_reader()
+    test_a_command_the_0_31_0_reader_allows_is_read_by_the_new_reader_too()
+    test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why()
+    test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
+    test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
+    test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
     test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()

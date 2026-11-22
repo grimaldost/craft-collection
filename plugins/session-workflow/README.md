@@ -279,15 +279,18 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `powershell`/`pwsh -Command`, `cmd /c` (or `//c`), `eval` or `Start-Process` wrapper is
   read as the command it runs. The gate also counts every act that the 0.31.0 reader
   finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so it denies
-  what 0.31.0 would deny. The 0.31.0 reader runs first, as 0.31.0 ran it, with no new
-  limit; the new reader runs in the time left: 2 s, and only until 7 s after the hook
-  started, each plus at most one unit of work, since it checks its deadline between units
-  of work and at least every 4,096 characters of any pass, and no pass of it takes time that
-  grows faster than the text it reads (hooks.json gives the hook 10 s, and a hook that runs
-  out of time decides nothing). When the new reader fails or does not finish, the gate decides with the 0.31.0
-  reader's acts alone and logs it; if the copy is missing or does not load, the gate goes
-  on with the new reader alone and logs that. The act is allowed only when one sentence
-  of the recorded prompt names its object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
+  what 0.31.0 would deny. It decides in that order. The 0.31.0 reader's acts come first,
+  read and decided as 0.31.0 did, with no new limit; if one of them is denied, the gate
+  denies at once and the new reader does not run. Only when the 0.31.0 reader would allow
+  does the new reader run, for 2 s and only until 7 s after the hook started, and its own
+  acts are decided within that time. It checks that deadline between units of work (on
+  inputs of 1 MB built to stress each pass, the longest interval between two checks was
+  0.16 s), and when it fails or does not finish in time the gate keeps the 0.31.0 reader's
+  allow and logs why. So the new reader's time can only end in the verdict 0.31.0 gives
+  (hooks.json gives the hook 10 s, and a hook that runs out of time decides nothing). If
+  the copy is missing or does not load, the gate goes on with the new reader alone and
+  logs that. The act is allowed only when one sentence of the recorded prompt names its
+  object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
   ambiente", "environment variable", "env var" or the variable's name; `git config`)
   with an act verb from that family's closed list (edit, update, install, set, editar,
   atualizar, instalar, definir and their kin), with no negation and no conditional or
@@ -296,7 +299,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   Otherwise it denies, and the reason tells the agent to put the act to the owner in
   the final block, framed, with its side effects. A shell command that writes a
   governed file (a redirect, `Set-Content`, `sed -i`) is logged as `observe` and never
-  denied: telling a write from a read in arbitrary shell text is a guess. Every
+  denied: telling a write from a read in arbitrary shell text is a guess. In it a UNC or
+  device path (`//server/share/...`, `\\?\...`) is compared by its text and never resolved
+  on disk, which can open a network connection. Every
   decision appends one line (family, key, decision; never a value) to
   `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or
   runs out of time (`reader-failed` or `reader-timeout`: the reader and the exception's

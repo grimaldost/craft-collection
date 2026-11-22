@@ -14,12 +14,13 @@ of a `for` loop), a prefix word's option value (`env -u X`, `sudo -u u`, `timeou
 redirection anywhere in the command, `eval`, `cmd //c`, `Start-Process`, a write to the
 environment's registry key, or a key holding a lone surrogate. It denies what the 0.31.0
 reader would deny, through a frozen copy of that reader that ships beside the hook
-(`hooks/owner_acts_gate_0_31_0.py`), which runs first with no new limit; the new reader
-runs in the time left (2 s, and none past 7 s from the hook's start, each plus at most one
-unit of work, and every pass of it is linear and checks that deadline), and when it
-fails or does not finish the gate keeps the 0.31.0 reader's verdict and logs it. If the
-copy is missing or does not load, the gate goes on with the new reader alone and logs it.
-A deny may now name an act twice when the two readers take a different key for it.
+(`hooks/owner_acts_gate_0_31_0.py`), which reads and decides first, with no new limit:
+where it denies, the gate denies at once, and only where it would allow does the new
+reader run, in the time left (2 s, and none past 7 s from the hook's start, each plus at
+most one unit of work, and every pass of it checks that deadline); when the new reader
+fails or does not finish, the gate keeps that allow and logs it. If the copy is missing or
+does not load, the gate goes on with the new reader alone and logs it. A deny names the
+0.31.0 reader's acts where that reader denies, and the new reader's own acts otherwise.
 Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
 
 ### Fixed
@@ -99,17 +100,19 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   (12.5 s at 100 KB), one deep path word resolved on disk (2 s at 10 KB, 16 s at 32 KB),
   a run of heredocs that read the command before them again each time (22 s at 100 KB), and
   a PowerShell `@'` that copied the rest of the text (6 s at 1 MB). Each pass now takes time
-  linear in what it reads and checks the deadline at least every 4,096 characters or per
-  unit of work: a call's arguments are read up to the next call at most (a call that a `)`
-  closes before the next, or the last call, gives the act it gave; one that runs into the
+  linear in what it reads and checks the deadline every 4,096 characters, words or matches,
+  or per unit of work: a call's arguments are read up to the next call at most (a call that
+  a `)` closes before the next, or the last call, gives the act it gave; one that runs into the
   next is an act keyed by its first argument, which over-matches on the deny side); the
   option and the wrapper search are read in one pass (`test_owner_acts_gate.py` holds the
   new search equal to the old patterns); a path word is checked per candidate and resolved
   once instead of once per governed file, and the shell-write arm, which only logs, does not
   resolve a word longer than 1,024 characters once expanded and normalized
-  (`MAX_SHELL_PATH`; an editing tool's path has no limit). On those inputs the longest
-  interval between two deadline checks is now 0.018 s at 100 KB and 0.19 s at 1 MB, and
-  `test_owner_acts_gate.py` holds it under 0.5 s at 256 KB for each pass. Through the hook,
+  (`MAX_SHELL_PATH`; an editing tool's path has no limit). On 101 inputs of 1 MB built to
+  stress each pass, the longest interval between two deadline checks is now 0.16 s (a
+  program word of 1 MB of slashes, split in one step); a first count, 0.19 s at 1 MB,
+  missed passes that the next entry adds checks to. `test_owner_acts_gate.py` holds
+  the interval under 0.5 s at 256 KB for each pass. Through the hook,
   four interleaved rounds on one laptop, as the median paired ratio to the 0.31.0 hook (an
   A/A control of that hook against itself gave 0.99 to 1.01), before this fix and after:
   the 1,400 unclosed calls, 2.03 and 1.02 (5.54 s against 5.44 s); a wrapper's quoted argument
@@ -117,6 +120,45 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   1.94 and 1.06; every run denied. Over the
   1,651,793 distinct cases and 50,134 plain texts of the earlier verification rounds and
   44,749 real commands, the new reader's acts (family, arm, key) did not change.
+- **The 0.31.0 reader decides first, and the new reader runs only where it would allow**
+  (2026-11-22 verification). Two checks of the draft found commands that the 0.31.0 hook
+  denied in time and that the gate did not decide within its 10 s, because the new
+  reader's time came on top of a deny that was already certain:
+  `git config --global user.name foo; cat <<<x`, a newline and `ls //192.0.2.1/x/CLAUDE.md`
+  (the 0.31.0 reader takes `<<<x` for a heredoc and skips the next line; the new reader
+  resolved the UNC path on disk, an SMB connection of 21 s within one unit of work); 18,000
+  `setx A<i> 1;` and a long tail (981 KB), where deciding and logging each act took about
+  0.5 ms after the reading; and a wrapper's quoted argument of 7 to 10 MB after a governed
+  act. The hook now decides the 0.31.0 reader's acts first and, if one is denied, denies at
+  once without running the new reader. Only where the 0.31.0 reader would allow (no act, or
+  every act authorized or only logged) does the new reader run, and its own acts are
+  decided within its deadline; when the deadline passes or the reader raises, that allow
+  stands and the log says why. `shell_acts`, which harness-kit's owner-acts pack calls,
+  still returns both readers' acts. The log is written in one append per step instead of one
+  per act. The shell-write arm compares a UNC or device path (`//server/share`, `\\?\`,
+  `\\.\`) by its text and never resolves one on disk. And the passes the verification found
+  without a check now check the deadline: every 4,096 words of a pass over one command
+  (finding the program, its arguments, an act, a wrapper's argument; 500,000 `!` words took
+  0.49 s in one pass), every 4,096 matches while a quoted argument's lists are built (3.2 s
+  at 8 MB), and every 1 MiB of a regular-expression search over a quoted argument. Through
+  the hook run as a subprocess on one laptop, four interleaved rounds, median seconds for
+  the 0.31.0 hook, the previous draft and this release, and the median paired ratio of this
+  release to the 0.31.0 hook (an A/A control of that hook against itself gave 0.95 to 1.04):
+  the UNC case, 0.17, 21.24 and 0.18 s (1.07), denied by all three, with a new unrouted
+  address each run; the `setx` flood, 6.32, 7.57 and 0.87 s (0.14); the quoted argument
+  after a governed act, at 8 MB 2.08, 6.87 and 2.09 s (1.01), at 10 MB 2.53, 9.19 and
+  2.55 s (1.01); the 20 real commands that took the previous draft longest, 0.16 to 0.18,
+  0.18 to 0.21 and 0.18 to 0.21 s (1.08 to 1.17, about 0.02 s to load the module and the
+  copy). Where the 0.31.0 reader allows, the new reader still adds at most its 2 s plus one
+  unit of work: the quoted argument with no governed act, 2.09 and 4.15 s at 8 MB, allowed
+  by both, the new reader out of time; `! ` repeated 500,000 times before
+  `git config --global user.name foo`, which only the new reader denies, 0.70 s (allow)
+  and 1.80 s (deny). Over the 1,700,627 distinct texts of the earlier verification rounds
+  and the 44,749 real commands, the acts that `shell_acts` returns and the new reader's own
+  acts (family, arm, key) did not change, and neither did the hook's decision on the real
+  commands and on every 20th corpus text, each with no recorded prompt and with two prompts
+  that authorize some families. Its log lines differ only where the 0.31.0 reader denies
+  (2 real and 1,255 corpus decisions), and there they no longer list the new reader's acts.
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in
