@@ -1854,9 +1854,10 @@ def _largest_check_interval(call) -> float:
 
 
 def test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second():
-    """A wrapper's quoted argument of 8 MB kept `_family_tokens` over 3 s without a check while
-    it built its lists, and `! ` repeated 500,000 times kept `_program_index` about 0.5 s on one
-    command (2026-11-22 verification). Each now checks the deadline as it goes."""
+    """A wrapper's quoted argument of several MB kept `_family_tokens` from checking the
+    deadline for seconds while it built its lists, and `! ` repeated 500,000 times kept
+    `_program_index` from checking it for 0.45 to 0.92 s on one command (2026-11-22
+    verification). Each now checks the deadline as it goes."""
     mb = 1024 * 1024
     program = 'git config --global user.name foo'
     bang = gate.scan('! ' * 500_000 + program, 'bash').commands[0]

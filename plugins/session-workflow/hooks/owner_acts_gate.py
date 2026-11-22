@@ -19,8 +19,9 @@ finds four families of act:
 
 1. a write to the governed `CLAUDE.md`, `settings.json` or `settings.local.json`
    (`governed_home.py`): by an editing tool's resolved path, or by a shell command
-   that writes the file (this shell-write arm is observed, never denied, and compares a
-   UNC or device path by its text, never resolving one on disk);
+   that writes the file (this shell-write arm is observed, never denied; this module's
+   reader compares a UNC or device path by its text, never resolving one on disk, while
+   the 0.31.0 copy still resolves one, as 0.31.0 did);
 2. `claude plugin` install, update, uninstall, enable, disable, or marketplace
    add, remove, update;
 3. setting a user or machine environment variable (`setx`,
@@ -1278,13 +1279,9 @@ def _checkpoint() -> None:
     a command, a heredoc, a call, a read of a text with its backslash-newlines removed; one
     path word, resolved on disk only up to MAX_SHELL_PATH characters and never when it is a
     UNC or device path; one other regular-expression pass over the text or a word, in C;
-    deciding one of the new reader's own acts. On 101 inputs of 1 MB built to stress each
-    pass (2026-11-22, one laptop) the longest interval between two checks was 0.16 s (a
-    program word of 1 MB of slashes, split in one step), against 0.50 s in the previous
-    draft, and 0.46 s for a word that expands a home path of about 100 characters many
-    times; at 10 MB the longest was 1.47 s. A wrapper's quoted argument of 8 MB gave under
-    0.1 s in `_family_tokens` (over 3 s before), and 500,000 `!` words before a program
-    0.01 s in `_program_index` (about 0.5 s before).
+    deciding one of the new reader's own acts. A unit's time grows with the input and, for
+    a word that expands the home path many times, with that path's length; the intervals
+    measured on one laptop are in the 0.31.2 entry of the CHANGELOG.
     `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass, and under
     0.3 s in `_family_tokens` on three quoted arguments of 8 MB and in four passes over a
     command of 500,000 words.

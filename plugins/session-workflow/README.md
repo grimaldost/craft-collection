@@ -284,34 +284,31 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   denies at once and the new reader does not run. Only when the 0.31.0 reader would allow
   does the new reader run, for 2 s and only until 7 s after the hook started, and its own
   acts are decided within that time. It checks that deadline between units of work, so it
-  can run past it by one unit, which grows with the input: on one laptop the longest
-  interval measured between two checks was under 0.5 s on inputs of 1 MB built to stress
-  each pass, and about 1.5 s at 10 MB. When it fails or does not finish in time, the gate
-  keeps the 0.31.0 reader's allow and logs why. So the new reader's time can only end in
-  the verdict 0.31.0 gives
-  (hooks.json gives the hook 10 s, and a hook that runs out of time decides nothing). If
-  the copy is missing or does not load, the gate goes on with the new reader alone and
-  logs that. The act is allowed only when one sentence of the recorded prompt names its
-  object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de
-  ambiente", "environment variable", "env var" or the variable's name; `git config`)
-  with an act verb from that family's closed list (edit, update, install, set, editar,
-  atualizar, instalar, definir and their kin), with no negation and no conditional or
-  purpose marker before the verb, and the sentence not a question: "pode seguir com as
-  recomendacoes" allows none of them, "pode editar o CLAUDE.md" allows that edit.
-  Otherwise it denies, and the reason tells the agent to put the act to the owner in
-  the final block, framed, with its side effects. A shell command that writes a
-  governed file (a redirect, `Set-Content`, `sed -i`) is logged as `observe` and never
-  denied: telling a write from a read in arbitrary shell text is a guess. The new reader
-  compares a UNC or device path (`//server/share/...`, `\\?\...`) in such a command by its
-  text and never resolves it on disk, which can open a network connection; the 0.31.0 copy
-  still resolves it, as 0.31.0 did, so a command that names such a path on a server that
-  does not answer can still keep the hook past its 10 s (about 21 s measured), where it
-  decides nothing, as with 0.31.0. Every
-  decision appends one line (family, key, decision; never a value) to
-  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or
-  runs out of time (`reader-failed` or `reader-timeout`: the reader and the exception's
-  type). **On by default** (an exact
-  trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off, and
-  `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
-  (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin
-  update` run and a user environment variable set on a generic go-on.
+  can run past it by one unit, whose time grows with the input and, for a word that
+  expands the home path many times, with that path's length. When it fails or does not
+  finish in time, the gate keeps the 0.31.0 reader's allow and logs why. So the new
+  reader's time can only end in the verdict 0.31.0 gives (hooks.json gives the hook 10 s,
+  and a hook that runs out of time decides nothing). If the copy is missing or does not
+  load, the gate goes on with the new reader alone and logs that. The act is allowed only
+  when one sentence of the recorded prompt names its object (the file's name; `claude
+  plugin` or the `plugin@marketplace` id; "variavel de ambiente", "environment variable",
+  "env var" or the variable's name; `git config`) with an act verb from that family's
+  closed list (edit, update, install, set, editar, atualizar, instalar, definir and their
+  kin), with no negation and no conditional or purpose marker before the verb, and the
+  sentence not a question: "pode seguir com as recomendacoes" allows none of them, "pode
+  editar o CLAUDE.md" allows that edit. Otherwise it denies, and the reason tells the
+  agent to put the act to the owner in the final block, framed, with its side effects. A
+  shell command that writes a governed file (a redirect, `Set-Content`, `sed -i`) is
+  logged as `observe` and never denied: telling a write from a read in arbitrary shell
+  text is a guess. The new reader compares a UNC or device path (`//server/share/...`,
+  `\\?\...`) in such a command by its text and never resolves it on disk, which can open a
+  network connection; the 0.31.0 copy still resolves it, as 0.31.0 did, so a command that
+  names such a path on a server that does not answer can still keep the hook past its 10 s
+  (about 21 s measured), where it decides nothing, as with 0.31.0. Every decision appends
+  one line (family, key, decision; never a value) to
+  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or runs
+  out of time (`reader-failed` or `reader-timeout`: the reader and the exception's type).
+  **On by default** (an exact trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off,
+  and `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
+  (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin update`
+  run and a user environment variable set on a generic go-on.
