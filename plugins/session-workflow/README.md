@@ -281,9 +281,10 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   finds, through a frozen copy of it (`hooks/owner_acts_gate_0_31_0.py`), so it denies
   what 0.31.0 would deny. The 0.31.0 reader runs first, as 0.31.0 ran it, with no new
   limit; the new reader runs in the time left: 2 s, and only until 7 s after the hook
-  started, each plus the unit of work under way, since it checks its deadline between units
-  of work (hooks.json gives the hook 10 s, and a hook that runs out of time decides
-  nothing). When the new reader fails or does not finish, the gate decides with the 0.31.0
+  started, each plus at most one unit of work, since it checks its deadline between units
+  of work and at least every 4,096 characters of any pass, and no pass of it takes time that
+  grows faster than the text it reads (hooks.json gives the hook 10 s, and a hook that runs
+  out of time decides nothing). When the new reader fails or does not finish, the gate decides with the 0.31.0
   reader's acts alone and logs it; if the copy is missing or does not load, the gate goes
   on with the new reader alone and logs that. The act is allowed only when one sentence
   of the recorded prompt names its object (the file's name; `claude plugin` or the `plugin@marketplace` id; "variavel de

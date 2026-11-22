@@ -43,8 +43,10 @@ also include those that the 0.31.0 reader finds in it: `owner_acts_gate_0_31_0.p
 byte-for-byte copy of the 0.31.0 hook loaded from this folder, so the gate denies what
 the 0.31.0 reader would deny. That reader runs first, as 0.31.0 ran it, with no new
 limit; this reader runs in the time left, NEW_READER_BUDGET seconds and never past
-HOOK_CEILING seconds from this module's load, each plus the unit of work under way when
-the deadline passes (`shell_acts`, `_checkpoint`). When this reader
+HOOK_CEILING seconds from this module's load. It checks that deadline between its units of
+work and at least every CHECK_EVERY characters of any pass over a text, a call or a word, and
+none of its passes takes time that grows faster than the length it reads, so it stops within
+one such unit of the deadline (`shell_acts`, `_checkpoint`). When this reader
 raises or does not finish, the failure is logged and the copy's acts stand alone. If the
 copy is missing or does not load, this reader goes on alone and the log says so.
 
@@ -75,6 +77,7 @@ hook must not break a session.
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import importlib.util
 import json
@@ -412,6 +415,10 @@ _ASCII_DIGITS = re.compile(r'[0-9]+')
 _BRACE_HEAD = re.compile(r'\{[A-Za-z_][A-Za-z0-9_]*(\[.*\])?\}', re.S)
 _FD_MAX = 2147483647
 _WORD_END = frozenset(' \t\r\n;|&()<>')
+_HERE_STRING_OPEN = re.compile(r'[ \t]*\r?\n')
+_NOT_NEWLINE = re.compile(r'[^\n]')
+# Characters a pass over a text, a command or a word reads between two deadline checks.
+CHECK_EVERY = 4096
 
 
 def _bash_descriptor_head(raw: str) -> bool:
@@ -470,11 +477,20 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
     quoted = False
     pending: list[tuple[str, bool]] = []
     joins: list[int] = []  # where a backslash-newline that bash deletes starts
+    check_at = CHECK_EVERY  # the position at which the next deadline check falls due
+    last_program: list = [-1, None]  # (len(commands), the last command's program)
 
     def blank(a: int, b: int) -> None:
-        for k in range(a, min(b, n)):
-            if masked[k] != '\n':
-                masked[k] = ' '
+        # every character but a newline becomes a blank (a blanked one stays one)
+        b = min(b, n)
+        if a < b:
+            masked[a:b] = _NOT_NEWLINE.sub(' ', text[a:b])
+
+    def program_of_last() -> str | None:
+        # one reading per command: a long run of heredocs after it read it again each time
+        if last_program[0] != len(commands):
+            last_program[:] = [len(commands), _program_of(commands[-1]) if commands else None]
+        return last_program[1]
 
     def grow(chars: list[str], at: int) -> None:
         nonlocal value, start
@@ -499,7 +515,8 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
 
     def take_heredocs(i: int) -> int:
         """Consume the bodies of the pending heredocs after the newline at `i`."""
-        program = _program_of(commands[-1]) if commands else None
+        nonlocal check_at
+        program = program_of_last()
         runs = program in _POSIX_SHELLS or program in _PS_SHELLS
         pos = i + 1
         for word, dash in pending:
@@ -507,6 +524,8 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
             body: list[str] = []
             start = pos
             while pos < n:
+                if pos >= check_at:
+                    check_at = _tick(pos)
                 nl = text.find('\n', pos)
                 line_end = n if nl < 0 else nl
                 line = text[pos:line_end].rstrip('\r')
@@ -522,6 +541,8 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
 
     i = 0
     while i < n:
+        if i >= check_at:
+            check_at = _tick(i)
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ''
         if ch == '\n':
@@ -548,13 +569,13 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
             i = stop
             continue
         if not posix and value is None and ch == '@' and nxt in '\'"':
-            rest = text[i + 2 :]
-            m = re.match(r'[ \t]*\r?\n', rest)
+            # matched in place: a copy of the rest of the text per `@'` took time in its square
+            m = _HERE_STRING_OPEN.match(text, i + 2)
             if m:
                 close = '\n' + nxt + '@'
                 stop = text.find(close, i + 2)
                 stop = n if stop < 0 else stop + len(close)
-                body = text[i + 2 + m.end() : max(i + 2 + m.end(), stop - len(close))]
+                body = text[m.end() : max(m.end(), stop - len(close))]
                 end_token()
                 current.append(Token(body, True))
                 blank(i, stop)
@@ -564,6 +585,8 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
             stop = i + 1
             chunk: list[str] = []
             while stop < n:
+                if stop >= check_at:
+                    check_at = _tick(stop)
                 if text[stop] == "'":
                     if not posix and stop + 1 < n and text[stop + 1] == "'":
                         chunk.append("'")
@@ -581,6 +604,8 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
             stop = i + 1
             chunk = []
             while stop < n and text[stop] != '"':
+                if stop >= check_at:
+                    check_at = _tick(stop)
                 c = text[stop]
                 if posix and c == '\\' and stop + 1 < n and text[stop + 1] in '"\\$`\n':
                     if text[stop + 1] != '\n':
@@ -688,9 +713,21 @@ def scan(text: str, shell: str, _pass: int = 0) -> Scan:
         i += 1
     end_command()
     if joins and _pass < 4:
-        gone = {k for j in joins for k in (j, j + 1)}
-        return scan(''.join(c for k, c in enumerate(text) if k not in gone), shell, _pass + 1)
+        # the text between the pairs, which stand in order and never overlap
+        _checkpoint()
+        before = [-2, *joins[:-1]]  # where the pair before each pair starts
+        kept = (
+            ''.join(text[a + 2 : b] for a, b in zip(before, joins, strict=True))
+            + text[joins[-1] + 2 :]
+        )
+        return scan(kept, shell, _pass + 1)
     return Scan(commands, ''.join(masked), scripts, text)
+
+
+def _tick(at: int) -> int:
+    """Check the deadline (`_checkpoint`) and return the position of the next check."""
+    _checkpoint()
+    return at + CHECK_EVERY
 
 
 _DESCRIPTOR_COPY = re.compile(r'&(?:\d+|-)$')  # `2>&1`, `<&0`, `>&-`: operand in the operator
@@ -842,7 +879,9 @@ def _wrapper_inner(name: str, args: list[Token]) -> tuple[str, str] | None:
     if name in _POSIX_SHELLS:
         for k, token in enumerate(args):
             v = token.value
-            if re.fullmatch(r'-[a-zA-Z]*c[a-zA-Z]*', v) and not token.quoted:
+            # `-[a-zA-Z]*c[a-zA-Z]*` read in one pass: that pattern backtracked over every `c`
+            # of a long option and took time in the square of its length
+            if not token.quoted and _POSIX_OPTIONS.fullmatch(v) and 'c' in v:
                 rest = [t for t in args[k + 1 :] if not t.value.startswith('-')]
                 return (rest[0].value, 'bash') if rest else None
         return None
@@ -867,6 +906,7 @@ def _wrapper_inner(name: str, args: list[Token]) -> tuple[str, str] | None:
     return None
 
 
+_POSIX_OPTIONS = re.compile(r'-[a-zA-Z]+')
 _START_PROCESS = frozenset({'start-process', 'saps', 'start'})
 _WRAPPERS = _POSIX_SHELLS | _PS_SHELLS | {'cmd', 'eval'} | _START_PROCESS
 # The registry key behind the user and the machine environment, `\` or `/`, any or no
@@ -918,16 +958,23 @@ def _registry_env_act(name: str, args: list[Token]) -> Act | None:
     return Act(3, 'shell', key, f'{name} environment {key or ""}'.strip())
 
 
-_FAMILY_TOKENS = (
-    (2, re.compile(r'\bclaude(?:\.exe)?\s+(?:-\S+\s+)*plugins?\b', re.I)),
-    (3, re.compile(r'\bsetx\b|setenvironmentvariable', re.I)),
-    (4, re.compile(r'\bgit(?:\.exe)?\s+(?:-\S+\s+)*config\b[^\n]*--global\b', re.I)),
-)
+# A wrapper's quoted argument is matched as a family when it holds that family's program token
+# (`_family_tokens`): `claude` and then `plugin` (family 2), `setx` or `SetEnvironmentVariable`
+# (3), `git` and then `config`, with `--global` later on the line where `config` ends (4).
+# Between the program and the word after it, any number of words that start with `-`.
+_RUN = re.compile(r'\S+')
+_CLAUDE_RUN = re.compile(r'\bclaude(?:\.exe)?\Z', re.I)
+_GIT_RUN = re.compile(r'\bgit(?:\.exe)?\Z', re.I)
+_PLUGIN_WORD = re.compile(r'plugins?\b', re.I)
+_CONFIG_WORD = re.compile(r'config\b', re.I)
+_GLOBAL_WORD = re.compile(r'--global\b', re.I)
+_SETX_TOKEN = re.compile(r'\bsetx\b|setenvironmentvariable', re.I)
 _GOVERNED_NAME = re.compile(r'claude\.md|settings\.json|settings\.local\.json', re.I)
 # A path word that may name a governed file: the separator-free text before a governed name,
 # up to the name's end (`_path_candidates`).
 _PATH_NAME = re.compile(r'(?:CLAUDE\.md|settings\.local\.json|settings\.json)(?![\w.])', re.I)
 _PATH_SEPARATOR = re.compile(r'[\s\'"=(),;<>|]')
+_UP_TO_LAST_SEPARATOR = re.compile(r'.*' + _PATH_SEPARATOR.pattern, re.S)
 _READ_ONLY = frozenset(
     {
         'cat',
@@ -991,27 +1038,39 @@ def _expand(value: str, cwd: str | None) -> list[Path]:
     return [path]
 
 
-def _same_path(a: Path, b: Path) -> bool:
-    def norm(p: Path) -> str:
-        try:
-            p = p.resolve(strict=False)
-        except (OSError, RuntimeError):
-            pass
-        return os.path.normcase(os.path.normpath(str(p)))
-
-    return norm(a) == norm(b)
+def _path_key(p: Path) -> str:
+    """`p` resolved on disk when it can be, normalized and case folded as the system folds it."""
+    try:
+        p = p.resolve(strict=False)
+    except (OSError, RuntimeError):
+        pass
+    return os.path.normcase(os.path.normpath(str(p)))
 
 
-def governed_target(value: str, cwd: str | None) -> str | None:
-    """The governed file name `value` resolves to, or None."""
+# Characters, once expanded and normalized, past which a shell word is not resolved on disk
+# (`governed_target`): resolving a path that does not exist takes time in the square of its
+# depth on Windows (a word of 2,057 characters took 0.3 s, one of 32,009 took 22 s).
+MAX_SHELL_PATH = 1024
+
+
+def governed_target(value: str, cwd: str | None, max_chars: int | None = None) -> str | None:
+    """The governed file name `value` resolves to, or None.
+
+    With `max_chars`, a path longer than that once expanded and normalized is not resolved and
+    names no governed file: the shell-write arm passes MAX_SHELL_PATH, and it only logs."""
     if not isinstance(value, str) or not value.strip():
         return None
     home = governed_home()
+    keys = []
+    for candidate in _expand(value.strip(), cwd):
+        if max_chars is not None and len(os.path.normpath(str(candidate))) > max_chars:
+            continue
+        keys.append(_path_key(candidate))  # once, not once per governed file
+    if not keys:
+        return None
     for name in GOVERNED_FILES:
-        target = home / name
-        for candidate in _expand(value.strip(), cwd):
-            if _same_path(candidate, target):
-                return name
+        if _path_key(home / name) in keys:
+            return name
     return None
 
 
@@ -1029,9 +1088,9 @@ def _path_candidates(value: str) -> list[str]:
     found: list[str] = []
     resume = 0
     for name in _PATH_NAME.finditer(value):
-        begin = resume
-        for separator in _PATH_SEPARATOR.finditer(value, resume, name.start()):
-            begin = separator.end()
+        _checkpoint()
+        last = _UP_TO_LAST_SEPARATOR.match(value, resume, name.start())
+        begin = last.end() if last else resume
         found.append(value[begin : name.end()])
         resume = name.end()
     return found
@@ -1049,7 +1108,8 @@ def _shell_write(tokens: list[Token], index: int | None, cwd: str | None) -> Act
             continue
         _checkpoint()
         for candidate in _path_candidates(token.value):
-            name = governed_target(candidate, cwd)
+            _checkpoint()  # each candidate is resolved on disk: a fraction of a millisecond
+            name = governed_target(candidate, cwd, MAX_SHELL_PATH)
             if name and (after_redirect or program not in _READ_ONLY):
                 return Act(1, 'shell-write', name, f'shell write to {name}')
         after_redirect = False
@@ -1057,25 +1117,43 @@ def _shell_write(tokens: list[Token], index: int | None, cwd: str | None) -> Act
 
 
 def _setenv_acts(text: str, masked: str) -> list[Act]:
+    """The `[Environment]::SetEnvironmentVariable(` calls in `masked` (outside quotes) with a
+    scope other than the process, read from `text`.
+
+    A call's arguments are read up to the next such call at most (`_call_args`): until 0.31.2
+    they were read to the end of the text when no `)` closed the call, in time that grew with
+    the square of the text (1,400 unclosed calls, 61.6 KB, took about 5 s with no deadline
+    check). A call that a `)` closes before the
+    next one, or the last call, gives the act it gave before; a call that runs into the next
+    one, which only a call nested in another's arguments or an unclosed call does, is an act
+    keyed by its first argument, whatever its scope (over-matching on the deny side).
+    """
     acts = []
-    for m in _SETENV.finditer(masked):
-        args = _call_args(text, m.end())
-        if len(args) < 3:
-            continue  # the process scope: gone when the process ends
-        scope = re.sub(r'\s+', '', args[2]).lower().strip('\'"')
-        if scope == 'process' or scope.endswith('::process'):
-            continue
+    matches = list(_SETENV.finditer(masked))
+    for index, m in enumerate(matches):
+        _checkpoint()
+        stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        args, closed = _call_args(text, m.end(), stop)
         name = args[0].strip().strip('\'"')
+        if closed or stop == len(text):
+            if len(args) < 3:
+                continue  # the process scope: gone when the process ends
+            scope = re.sub(r'\s+', '', args[2]).lower().strip('\'"')
+            if scope == 'process' or scope.endswith('::process'):
+                continue
         acts.append(Act(3, 'shell', name or None, f'SetEnvironmentVariable {name}'))
     return acts
 
 
-def _call_args(text: str, start: int) -> list[str]:
-    """The comma-separated arguments of a call whose `(` ends just before `start`."""
+def _call_args(text: str, start: int, stop: int) -> tuple[list[str], bool]:
+    """The comma-separated arguments of a call whose `(` ends just before `start`, read up to
+    `stop` at most, and whether a `)` closed the call before `stop`."""
     args: list[str] = []
     buf: list[str] = []
     depth, quote, k = 0, '', start
-    while k < len(text):
+    while k < stop:
+        if not (k - start + 1) % CHECK_EVERY:
+            _checkpoint()
         c = text[k]
         if quote:
             buf.append(c)
@@ -1090,7 +1168,7 @@ def _call_args(text: str, start: int) -> list[str]:
         elif c in ')]}':
             if depth == 0 and c == ')':
                 args.append(''.join(buf).strip())
-                return args
+                return args, True
             depth -= 1
             buf.append(c)
         elif c == ',' and depth == 0:
@@ -1100,7 +1178,7 @@ def _call_args(text: str, start: int) -> list[str]:
             buf.append(c)
         k += 1
     args.append(''.join(buf).strip())
-    return args
+    return args, False
 
 
 def shell_acts(
@@ -1115,8 +1193,8 @@ def shell_acts(
     not at all once `ceiling` has passed. The acts are this reader's, then those of the
     0.31.0 reader's that are not among them. When this reader raises or runs out of time,
     the failure is logged and the 0.31.0 reader's acts stand alone, so the gate denies what
-    0.31.0 would deny and takes at most NEW_READER_BUDGET plus one unit of work longer than
-    0.31.0 to decide (`_checkpoint`).
+    0.31.0 would deny. This reader reads for at most NEW_READER_BUDGET seconds plus one unit
+    of work (`_checkpoint`); deciding on the acts and writing the log come after, as in 0.31.0.
     When the frozen copy is missing or does not load, this reader goes on alone and the
     log says so (`_frozen_reader`).
     """
@@ -1144,9 +1222,22 @@ _deadline: float | None = None  # while the new reader runs at the top level: wh
 
 
 def _checkpoint() -> None:
-    """Raise ReaderTimeoutError once the deadline has passed. The reader calls this between its
-    units of work (a word, a command, a heredoc, a pass over the text, a path word), so it
-    stops within one unit of its deadline; outside `_read_in_time` there is no deadline."""
+    """Raise ReaderTimeoutError once the deadline has passed; outside `_read_in_time` there is
+    no deadline.
+
+    The reader calls this between its units of work, so it stops within one unit of the
+    deadline. A unit is one of: CHECK_EVERY characters of a pass over the text, a quoted
+    string, a heredoc body or a `SetEnvironmentVariable(` call's arguments (`_tick`); a word,
+    a command, a heredoc, a call, a read of a text with its backslash-newlines removed; one
+    pass over one command's words (finding the program, its arguments, an act, a wrapper);
+    CHECK_EVERY runs of a wrapper's quoted argument (`_family_tokens`); one quoted argument's
+    search for a governed name; one path word, resolved on disk only up to MAX_SHELL_PATH
+    characters; one regular-expression pass over the text or a word, in C. Each takes time
+    linear in what it reads. On the 2026-11-21 audit inputs (one laptop) the longest interval
+    between two checks was 0.018 s at 100 KB and 0.19 s at 1 MB (one pass over a command of
+    200,000 words), and resolving one path word of MAX_SHELL_PATH characters about 0.05 s;
+    `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass.
+    """
     if _deadline is not None and _clock() >= _deadline:
         raise ReaderTimeoutError
 
@@ -1230,12 +1321,15 @@ def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -
         return []
     result = scan(command, shell)
     acts: list[Act] = list(_setenv_acts(result.text, result.masked))
+    # A deadline check before each pass over one command's words: each pass is linear in them.
     for tokens in result.commands:
         _checkpoint()
         index = _program_index(tokens)
         if index is not None:
             name = program_name(tokens[index].value)
+            _checkpoint()
             args = _args(tokens, index)
+            _checkpoint()
             act = None
             if name == 'claude':
                 act = _claude_act(args, command)
@@ -1247,10 +1341,12 @@ def read_shell_acts(command: str, shell: str, cwd: str | None, depth: int = 0) -
                 act = _registry_env_act(name, args)
             if act is not None:
                 acts.append(act)
+            _checkpoint()
             inner = _wrapper_inner(name, args)
             if inner is not None or name in _WRAPPERS:
                 acts.extend(_wrapper_acts(inner, args, cwd, depth))
                 continue
+        _checkpoint()
         write = _shell_write(tokens, index, cwd)
         if write is not None:
             acts.append(write)
@@ -1263,16 +1359,71 @@ def _wrapper_acts(inner, args, cwd, depth) -> list[Act]:
     found = read_shell_acts(inner[0], inner[1], cwd, depth + 1) if inner else []
     families = {a.family for a in found}
     for token in args:
+        _checkpoint()
         if not token.quoted:
             continue
-        for family, pattern in _FAMILY_TOKENS:
-            if family not in families and pattern.search(token.value):
+        hits = _family_tokens(token.value) if not {2, 3, 4} <= families else set()
+        for family in (2, 3, 4):
+            if family not in families and family in hits:
                 found.append(Act(family, 'shell', None, 'wrapped ' + FAMILY_NAMES[family]))
                 families.add(family)
         if 1 not in families and _GOVERNED_NAME.search(token.value):
             name = _GOVERNED_NAME.search(token.value).group(0)
             found.append(Act(1, 'shell-write', name, f'wrapped shell write naming {name}'))
             families.add(1)
+    return found
+
+
+def _family_tokens(value: str) -> set[int]:
+    """The families whose program token `value` holds (`_RUN` and the patterns after it), in
+    time linear in its length.
+
+    Until 0.31.2 three patterns, case folded, decided it:
+    `\\bclaude(?:\\.exe)?\\s+(?:-\\S+\\s+)*plugins?\\b` (family 2),
+    `\\bsetx\\b|setenvironmentvariable` (3) and
+    `\\bgit(?:\\.exe)?\\s+(?:-\\S+\\s+)*config\\b[^\\n]*--global\\b` (4). From each `git` or
+    `claude` they tried every run of options and the rest of the line, in time that grew with
+    the square of the word (0.84 s for 55 KB of `git config ` repeated). Here the word is cut
+    once into runs of non-blanks, read from the last: a run that ends in `claude` or `git` at
+    a word boundary counts when the runs after it are options (`-` and more) up to one that starts
+    with `plugin` or `config` at a word boundary; for family 4, a `--global` must then start at
+    or after the end of that `config`, with no newline between. `test_owner_acts_gate.py`
+    holds the two forms equal.
+    """
+    found: set[int] = set()
+    if _SETX_TOKEN.search(value):
+        found.add(3)
+    runs = [m.span() for m in _RUN.finditer(value)]
+    starts = [m.start() for m in _GLOBAL_WORD.finditer(value)]
+    newlines = [m.start() for m in re.finditer('\n', value)]
+
+    def global_after(end: int) -> bool:
+        k = bisect.bisect_left(starts, end)
+        if k == len(starts):
+            return False
+        line = bisect.bisect_left(newlines, end)
+        return line == len(newlines) or newlines[line] >= starts[k]
+
+    plugin_end: int | None = None  # where the plugin word that the runs after this one reach ends
+    config_end: int | None = None
+    for k in range(len(runs) - 1, -1, -1):
+        if not k % CHECK_EVERY:
+            _checkpoint()
+        a, b = runs[k]
+        if plugin_end is not None and _CLAUDE_RUN.search(value, a, b):
+            found.add(2)
+        if (
+            4 not in found
+            and config_end is not None
+            and _GIT_RUN.search(value, a, b)
+            and global_after(config_end)
+        ):
+            found.add(4)
+        if value[a] != '-' or b - a < 2:  # an option (`-` and more) passes the word after it on
+            m = _PLUGIN_WORD.match(value, a, b)
+            plugin_end = m.end() if m else None
+            m = _CONFIG_WORD.match(value, a, b)
+            config_end = m.end() if m else None
     return found
 
 
@@ -1363,7 +1514,10 @@ def _json_text(value: object) -> str:
     A payload's JSON may carry a lone surrogate (`\\ud800`), which reaches a key and the
     deny reason as a code point that UTF-8 cannot encode: the write raised, main()
     swallowed it, and the act ran. A surrogate can only stand inside a JSON string, so it
-    is written back as its `\\uXXXX` escape, which a JSON reader takes as the same string.
+    is written back as its `\\uXXXX` escape. A JSON reader reads a lone one back as the same
+    code point, but a high surrogate written just before a low one comes back as the single
+    character the pair encodes (`\\ud83d` then `\\ude00` is read as U+1F600), so the text read
+    back is not always the string written.
     """
     text = json.dumps(value, ensure_ascii=False)
     return _SURROGATE.sub(lambda m: f'\\u{ord(m.group(0)):04x}', text)

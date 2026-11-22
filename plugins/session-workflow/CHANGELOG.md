@@ -15,8 +15,8 @@ redirection anywhere in the command, `eval`, `cmd //c`, `Start-Process`, a write
 environment's registry key, or a key holding a lone surrogate. It denies what the 0.31.0
 reader would deny, through a frozen copy of that reader that ships beside the hook
 (`hooks/owner_acts_gate_0_31_0.py`), which runs first with no new limit; the new reader
-runs in the time left (2 s, and none past 7 s from the hook's start, each plus the unit
-of work under way), and when it
+runs in the time left (2 s, and none past 7 s from the hook's start, each plus at most one
+unit of work, and every pass of it is linear and checks that deadline), and when it
 fails or does not finish the gate keeps the 0.31.0 reader's verdict and logs it. If the
 copy is missing or does not load, the gate goes on with the new reader alone and logs it.
 A deny may now name an act twice when the two readers take a different key for it.
@@ -71,11 +71,11 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   0.31.0 ran it, with no new limit. The new reader then runs until the earlier of 2 s after
   it starts (`NEW_READER_BUDGET`) and 7 s after the hook module was loaded (`HOOK_CEILING`),
   and not at all once that ceiling has passed. It checks the deadline between units of work
-  (a word, a command, a heredoc, a path word), so it stops within one unit of work after
-  the deadline, and the gate then decides with the 0.31.0 reader's acts, logging
-  `"event": "reader-timeout"`. So the new reader adds at most 2 s plus one unit of work to
-  what 0.31.0 takes, and reads nothing past 7 s plus one unit of work after the module
-  loaded. The ceiling leaves 3 s of the 10 for what comes before the module and after the
+  (the next entry says what a unit is and how long one takes), so it stops within one unit
+  of work after the deadline, and the gate then decides with the 0.31.0 reader's acts,
+  logging `"event": "reader-timeout"`. So the new reader adds at most 2 s plus one unit of
+  work to what 0.31.0 takes, and reads nothing past 7 s plus one unit of work after the
+  module loaded. The ceiling leaves 3 s of the 10 for what comes before the module and after the
   reading: the hook as hooks.json runs it (`uv run --no-project -- python ...`, a `git
   status` payload) took 0.22 s median and 0.24 s at most over ten runs, 0.07 s of it before
   the module began. The new reader also reads
@@ -85,6 +85,38 @@ Ordinary commands stay allowed. Patch bump: corrections only, nothing added.
   every start of the word (the same words; `test_owner_acts_gate.py` holds the two forms
   equal). The 0.31.0 reader is unchanged and still takes time in the square of a long
   word's length, as it did in 0.31.0.
+- **Every pass of the new reader is linear and checks the deadline** (2026-11-21 review and
+  audit). The review found a pass with no deadline check: each
+  `[Environment]::SetEnvironmentVariable(` call's arguments were read to the end of the text
+  when no `)` closed the call, in time that grew with the square of the text. Through the
+  hook, 1,400 such calls (61.6 KB) took the 0.31.0 hook about 5 s and the gate 9.7 to 10.2 s,
+  once past its 10 s. An audit of every pass of the new reader over a text, a command or a
+  word (each regular-expression search, loop over characters or matches, and recursion),
+  timed alone on inputs built to stress it at 1 KB, 10 KB, 100 KB and 1 MB, found six more
+  without a bound: a `bash -<letters>` option read by a backtracking pattern (26 s at
+  100 KB), a wrapper's quoted argument searched for `git ... config ... --global` (40 s at
+  1 MB), every path word naming a governed file resolved on disk within one step per word
+  (12.5 s at 100 KB), one deep path word resolved on disk (2 s at 10 KB, 16 s at 32 KB),
+  a run of heredocs that read the command before them again each time (22 s at 100 KB), and
+  a PowerShell `@'` that copied the rest of the text (6 s at 1 MB). Each pass now takes time
+  linear in what it reads and checks the deadline at least every 4,096 characters or per
+  unit of work: a call's arguments are read up to the next call at most (a call that a `)`
+  closes before the next, or the last call, gives the act it gave; one that runs into the
+  next is an act keyed by its first argument, which over-matches on the deny side); the
+  option and the wrapper search are read in one pass (`test_owner_acts_gate.py` holds the
+  new search equal to the old patterns); a path word is checked per candidate and resolved
+  once instead of once per governed file, and the shell-write arm, which only logs, does not
+  resolve a word longer than 1,024 characters once expanded and normalized
+  (`MAX_SHELL_PATH`; an editing tool's path has no limit). On those inputs the longest
+  interval between two deadline checks is now 0.018 s at 100 KB and 0.19 s at 1 MB, and
+  `test_owner_acts_gate.py` holds it under 0.5 s at 256 KB for each pass. Through the hook,
+  four interleaved rounds on one laptop, as the median paired ratio to the 0.31.0 hook (an
+  A/A control of that hook against itself gave 0.99 to 1.01), before this fix and after:
+  the 1,400 unclosed calls, 2.03 and 1.02 (5.54 s against 5.44 s); a wrapper's quoted argument
+  of 220 KB of `git config ` repeated, 1.91 and 1.09; a path word of 8 KB naming `CLAUDE.md`,
+  1.94 and 1.06; every run denied. Over the
+  1,651,793 distinct cases and 50,134 plain texts of the earlier verification rounds and
+  44,749 real commands, the new reader's acts (family, arm, key) did not change.
 - **The new reader reads descriptor heads, backslash-newlines and `&&` as bash does**
   (2026-11-21 measurement; each form checked with `declare -f`). A word glued before `>`
   or `<` is a descriptor only when its text as written is ASCII digits that fit in

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import os
 import random
@@ -1643,6 +1644,264 @@ def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
             assert new_seconds <= 1.5 * base_seconds, (len(command), new_seconds, base_seconds)
 
 
+_SETENV_CALL = '[Environment]::SetEnvironmentVariable('
+
+
+def test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook():
+    """1,400 calls that no `)` closes cost the gate about what they cost the 0.31.0 hook alone.
+
+    2026-11-21 review, through the hook, interleaved: the 0.31.0 hook denied the 61.6 KB command
+    in about 5 s and the gate took 9.7 to 10.2 s, once past its deadline. Each call's arguments
+    were read to the end of the text, a pass with no deadline check (`_setenv_acts`).
+    """
+    command = (_SETENV_CALL + 'a,b,c ') * 1400
+    tmp, box = _sandbox()
+    with tmp:
+        env = box.env()
+        base, base_seconds = _hook_run(FROZEN_FILE, env, command)
+        new, new_seconds = _hook_run(SCRIPT, env, command)
+    assert (base, new) == ('deny', 'deny'), (base, new)
+    assert new_seconds <= 1.5 * base_seconds, (new_seconds, base_seconds)
+
+
+def _rep(segment: str, size: int, head: str = '', tail: str = '') -> str:
+    return head + segment * max(1, (size - len(head) - len(tail)) // len(segment)) + tail
+
+
+# One input per pass of the new reader over a text, a command or a word, each built to make
+# that pass do the most work: an unclosed quote, call or heredoc, a name repeated without the
+# word that completes it (`_owner_acts_gate` pass audit, 2026-11-21).
+_ADVERSARIAL = {
+    'word': lambda n: ('bash', _rep('a', n, 'git config --global user.name ')),
+    'words': lambda n: ('bash', _rep('a ', n, 'echo ')),
+    'single quote': lambda n: ('bash', _rep('a', n, "echo '")),
+    'double quote': lambda n: ('bash', _rep('\\"', n, 'echo "', '"')),
+    'comment': lambda n: ('bash', _rep('a', n, '#')),
+    'here-string start': lambda n: ('powershell', _rep("@'' ", n)),
+    'heredoc start': lambda n: ('bash', _rep("<<'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", n)),
+    'heredoc bodies': lambda n: ('bash', _rep('<<A ', n // 2, 'cat ', '\n') + _rep('A\n', n // 2)),
+    'heredoc program': lambda n: (
+        'bash',
+        _rep('A=1 ', n // 2, '', '\n') + _rep('<<B\nB\n', n // 2),
+    ),
+    'descriptor head': lambda n: ('bash', _rep('[', n, 'echo {a', ']}>f')),
+    'backslash-newlines': lambda n: ('bash', _rep('a\\\n', n, 'echo ')),
+    'prefix words': lambda n: ('bash', _rep('sudo ', n)),
+    'registry key': lambda n: ('bash', _rep('hkcu' + '/' * 40 + 'x ', n, 'reg add ')),
+    'wrapper option': lambda n: ('bash', _rep('c', n, 'bash -', '1')),
+    'path names': lambda n: ('bash', _rep('CLAUDE.md/', n, 'touch ')),
+    'deep path': lambda n: ('bash', _rep('a/', min(n, 16 * 1024), 'touch ', 'CLAUDE.md')),
+    'setenv unclosed': lambda n: ('bash', _rep(_SETENV_CALL + 'a,b,c ', n)),
+    'setenv nested': lambda n: ('powershell', _rep(_SETENV_CALL + 'a,(', n)),
+    'wrapped git config': lambda n: ('bash', _rep('git config ', n, "bash -c '", "'")),
+    'wrapped git options': lambda n: ('bash', _rep('git -git ', n, "bash -c '", "'")),
+    'wrapped claude options': lambda n: ('bash', _rep('claude -claude ', n, "bash -c '", "'")),
+    'eval': lambda n: ('bash', _rep('a ', n, 'eval eval eval eval eval eval ')),
+}
+_GAP_LIMIT = 0.5  # seconds between two deadline checks of the new reader
+_READ_LIMIT = 5.0  # seconds for the new reader to read 256 KB
+# Linear, but each governed name in a word is a path resolved on disk, about 1 ms: 256 KB of
+# `CLAUDE.md/` is 26,000 of them, past the budget, so only the interval is held there.
+_PAST_THE_BUDGET = frozenset({'path names'})
+
+
+def _checkpoint_gaps(command: str, shell: str, budget: float) -> tuple[float, bool, list]:
+    """The new reader on `command` with a deadline of `budget` seconds: the largest interval
+    between two of its deadline checks (its start and its end count), whether it finished
+    before the deadline, and its acts."""
+    perf = time.perf_counter
+    reads: list[float] = []
+
+    def clock() -> float:
+        now = perf()
+        reads.append(now)
+        return now
+
+    acts: list = []
+    with _reader_timing(budget=budget, ceiling=10_000.0, clock=clock), _gate_state():
+        start = perf()
+        try:
+            acts = gate._read_in_time(command, shell, None, None)
+            finished = True
+        except gate.ReaderTimeoutError:
+            finished = False
+        points = [start, *reads, perf()]
+    return max(b - a for a, b in itertools.pairwise(points)), finished, acts
+
+
+def test_every_pass_of_the_new_reader_checks_its_deadline_often():
+    """No pass of the new reader runs for long between two checks of its deadline.
+
+    2026-11-21 review: `_setenv_acts` read each `SetEnvironmentVariable(` call's arguments to the
+    end of the text when no `)` closed it, with no deadline check, in time that grew with the
+    square of the text, so the new reader ran 5 s past its deadline on 61.6 KB. Each pass now
+    checks the deadline at least every few thousand characters or per unit of work, and reads
+    these 256 KB inputs within `_READ_LIMIT` (all but `_PAST_THE_BUDGET`).
+    """
+    slow = []
+    for name, build in _ADVERSARIAL.items():
+        shell, command = build(256 * 1024)
+        gap, finished, _acts = _checkpoint_gaps(command, shell, _READ_LIMIT)
+        if gap > _GAP_LIMIT or not (finished or name in _PAST_THE_BUDGET):
+            slow.append((name, round(gap, 3), finished))
+    assert slow == [], slow
+
+
+def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
+    """A wrapper's quoted argument of 55 KB, `git config ` repeated, is searched for a family's
+    program token without a long pass: the 0.31.1 pattern backtracked over the rest of the line
+    from each `git`, 0.84 s with no deadline check (2026-11-21 review), and four times the text
+    took about sixteen times as long. Without `--global` it is no act; with it, family 4."""
+    for inner, wrapper in (
+        ('git config ' * 5000, 'bash -c'),
+        ('git config ' * 20000, 'bash -c'),
+        ('git -git ' * 6000 + 'config ', 'eval'),
+    ):
+        for tail, family_4 in (('', False), ('--global x y', True)):
+            command = f"{wrapper} '{inner}{tail}'"
+            gap, finished, acts = _checkpoint_gaps(command, 'bash', _READ_LIMIT)
+            assert finished and gap < _GAP_LIMIT, (wrapper, tail, gap, finished)
+            assert any(a.family == 4 for a in acts) is family_4, (wrapper, tail, acts)
+
+
+def test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normalized():
+    """Resolving a path that does not exist took time in the square of its depth on Windows
+    (2026-11-21: a word of 2,057 characters, 0.3 s; of 32,009, 22 s, in one step with no deadline
+    check). The shell-write arm, which only logs, resolves a word only when it is at most
+    MAX_SHELL_PATH characters once expanded and normalized; an editing tool's path has no
+    limit, and a long detour that normalizes short is still read."""
+    saved = os.environ.get('SESSION_WORKFLOW_GOVERNED_HOME')
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = folder
+        try:
+            base = Path(folder).as_posix()  # a backslash outside quotes is an escape in bash
+            detour = base + '/' + 'a/../' * 400 + 'CLAUDE.md'
+            assert len(detour) > gate.MAX_SHELL_PATH
+            assert gate.governed_target(detour, None, gate.MAX_SHELL_PATH) == 'CLAUDE.md'
+            assert gate.governed_target(detour, None) == 'CLAUDE.md'
+            deep = base + '/' + 'a/' * 600 + 'CLAUDE.md'
+            start = time.perf_counter()
+            assert gate.governed_target(deep, None, gate.MAX_SHELL_PATH) is None
+            assert time.perf_counter() - start < 0.05
+            assert gate.governed_target(base + '/CLAUDE.md', None, gate.MAX_SHELL_PATH)
+            assert [
+                (a.family, a.arm) for a in gate.read_shell_acts(f'touch {deep}', 'bash', None)
+            ] == []
+            assert [
+                (a.family, a.arm) for a in gate.read_shell_acts(f'touch {detour}', 'bash', None)
+            ] == [(1, 'shell-write')]
+        finally:
+            if saved is None:
+                os.environ.pop('SESSION_WORKFLOW_GOVERNED_HOME', None)
+            else:
+                os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = saved
+
+
+# The patterns that matched a wrapper's quoted argument as a family until 0.31.2: from each
+# `git` or `claude` they tried every run of options, and family 4 the rest of the line.
+_FAMILY_TOKENS_0_31_1 = (
+    (2, re.compile(r'\bclaude(?:\.exe)?\s+(?:-\S+\s+)*plugins?\b', re.I)),
+    (3, re.compile(r'\bsetx\b|setenvironmentvariable', re.I)),
+    (4, re.compile(r'\bgit(?:\.exe)?\s+(?:-\S+\s+)*config\b[^\n]*--global\b', re.I)),
+)
+
+
+def test_the_family_token_search_finds_what_the_0_31_1_patterns_found():
+    """`_family_tokens` finds, in linear time, the families `_FAMILY_TOKENS_0_31_1` found."""
+    pieces = (
+        'git', 'GIT', 'Git.EXE', 'git.exe', 'xgit', '-git', 'claude', 'CLAUDE.exe', 'aclaude',
+        'config', 'CONFIG', 'configx', 'config.', 'config--global', 'plugin', 'Plugins',
+        'pluginsx', 'plugin.', '--global', '--GLOBAL', '--globalx', '--global.', 'setx',
+        'SetEnvironmentVariable', '-x', '-', '--', '-c', ' ', '  ', '\t', '\n', '\r', '\u00a0',
+        '\u2028', '\u0130', '\u0131', '\u017f', '\u212a', 'a', '.', '/', "'", '=',
+    )  # fmt: skip
+    rng = random.Random(20261122)  # noqa: S311 - fixed test inputs, not secrets
+    texts = ['', 'git config --global', 'git -c a config x --global', 'claude -x plugins']
+    for _ in range(30000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 12))))
+    for text in texts:
+        expected = {f for f, pattern in _FAMILY_TOKENS_0_31_1 if pattern.search(text)}
+        assert gate._family_tokens(text) == expected, text
+
+
+def _call_args_0_31_1(text: str, start: int, end: int | None = None) -> tuple[list[str], bool]:
+    """`_call_args` until 0.31.2, which read a call's arguments to the end of the text when no
+    `)` closed the call; here it stops at `end`, and says whether a `)` closed the call."""
+    args: list[str] = []
+    buf: list[str] = []
+    depth, quote, k = 0, '', start
+    end = len(text) if end is None else end
+    while k < end:
+        c = text[k]
+        if quote:
+            buf.append(c)
+            if c == quote:
+                quote = ''
+        elif c in '\'"':
+            quote = c
+            buf.append(c)
+        elif c in '([{':
+            depth += 1
+            buf.append(c)
+        elif c in ')]}':
+            if depth == 0 and c == ')':
+                args.append(''.join(buf).strip())
+                return args, True
+            depth -= 1
+            buf.append(c)
+        elif c == ',' and depth == 0:
+            args.append(''.join(buf).strip())
+            buf = []
+        else:
+            buf.append(c)
+        k += 1
+    args.append(''.join(buf).strip())
+    return args, False
+
+
+def _setenv_act_0_31_1(args: list[str]) -> tuple[bool, str | None]:
+    """Whether the 0.31.1 reader took a call with these arguments as an act, and its key."""
+    if len(args) < 3:
+        return False, None
+    scope = re.sub(r'\s+', '', args[2]).lower().strip('\'"')
+    if scope == 'process' or scope.endswith('::process'):
+        return False, None
+    name = args[0].strip().strip('\'"')
+    return True, name or None
+
+
+def test_a_setenvironmentvariable_call_is_read_as_before_and_an_open_one_as_an_act():
+    """A call that a `)` closes before the next `SetEnvironmentVariable(`, or the last call,
+    gives the act the 0.31.1 reader gave; a call that runs into the next one is an act keyed by
+    its first argument, whatever the 0.31.1 reader made of it, which read on to the end."""
+    pieces = (
+        _SETENV_CALL, _SETENV_CALL, 'a', "'A'", '"B"', ',', ',', ' ', '(', ')', ')', '[', ']',
+        '{', '}', "'", '"', 'User', "'User'", 'Process', "'Process'", '::Process', '::Machine',
+        '[EnvironmentVariableTarget]', '$(', '\n', '\u0130', '\u03a3',
+    )  # fmt: skip
+    rng = random.Random(20261123)  # noqa: S311 - fixed test inputs, not secrets
+    texts = [
+        _SETENV_CALL + "'A', '1', 'User')",
+        _SETENV_CALL + "'A', $(" + _SETENV_CALL + "'B','1','User')), 'User')",
+        (_SETENV_CALL + 'a,b,c ') * 3,
+    ]
+    for _ in range(30000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 14))))
+    for text in texts:
+        matches = list(gate._SETENV.finditer(text))
+        expected = []
+        for k, m in enumerate(matches):
+            stop = matches[k + 1].start() if k + 1 < len(matches) else len(text)
+            args, closed = _call_args_0_31_1(text, m.end(), stop)
+            if closed or stop == len(text):
+                act, key = _setenv_act_0_31_1(_call_args_0_31_1(text, m.end())[0])
+                if act:
+                    expected.append((3, key))
+            else:
+                expected.append((3, args[0].strip().strip('\'"') or None))
+        assert [(a.family, a.key) for a in gate._setenv_acts(text, text)] == expected, text
+
+
 # The pattern the new reader matched path words with until 0.31.2: its lazy prefix tried
 # every start of a word, so a long word without a governed name took time in its square.
 _PATH_CANDIDATE_LAZY = re.compile(
@@ -1752,6 +2011,12 @@ if __name__ == '__main__':
     test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
     test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
+    test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()
+    test_every_pass_of_the_new_reader_checks_its_deadline_often()
+    test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time()
+    test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normalized()
+    test_the_family_token_search_finds_what_the_0_31_1_patterns_found()
+    test_a_setenvironmentvariable_call_is_read_as_before_and_an_open_one_as_an_act()
     test_the_path_candidates_are_the_words_the_lazy_pattern_found()
     test_authorizing_sentence_rule()
     test_the_deny_example_names_the_denied_file()
