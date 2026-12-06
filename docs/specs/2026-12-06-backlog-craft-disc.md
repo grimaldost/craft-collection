@@ -2,10 +2,10 @@
 
 - **Date:** 2026-12-06
 - **Kit:** 0.25.1
-- **Status:** draft (Part A of the Definition of Ready passes; the pre-mortem is the build phase's first step)
+- **Status:** draft (Part A of the Definition of Ready passes; round-1 pre-mortem folded, verdict NEEDS-REVISION; a round-2 pass on the folded spec is the next step)
 - **Audience:** the implementing agents of the series `backlog-2026-12-craft-disc` and their reviewers
-- **Rows:** T357a, T182a (engineering-discipline); T270a, T86w remainder (experiment-discipline); T530a, uv_enforce half (repository)
-- **Output artifact(s):** engineering-discipline 0.6.3; experiment-discipline 0.3.7; `evals/shell_hooks/uv_enforce_diff.py` and a CI step
+- **Rows:** T357a, T182a (engineering-discipline); T270a, T86w remainder (experiment-discipline)
+- **Output artifact(s):** engineering-discipline 0.6.3; experiment-discipline 0.3.7
 
 ## Context
 
@@ -24,18 +24,19 @@ ledger, and the hold is lifted for rows with three or more reports
 (`~/.claude/feedback/keel/2026-11-28-triage-keel-delta.md`, line 515). The supervising session applies
 the same rule to every tool, since D8 is one policy.
 
-Owner decision N3 of the 2026-11-28 craft-collection triage (preserve and version the differential
-oracles; recommendation (a): copy them to a durable place, then build one harness under `evals/` with a
-CI job) is a technical choice with a recorded recommendation. It is **adopted by the supervising session
-under the owner's yes of 2026-12-06, open to veto** (source: the 2026-11-28 triage, "Owner decisions",
-item N3). The 2026-10-25 craft-collection triage, decision 1, recommends one PR per plugin when several
-rows of one plugin ship together, because the release gate turns two PRs of one plugin into two
-versions (T370b); that recommendation is **adopted the same way, open to veto**.
+The 2026-10-25 craft-collection triage, decision 1, recommends one PR per plugin when several rows of one
+plugin ship together, because the release gate turns two PRs of one plugin into two versions (T370b);
+that recommendation is **adopted by the supervising session under the owner's yes of 2026-12-06, open to
+veto**.
+
+The first draft of this spec also carried a third section, the uv_enforce differential harness (T530a,
+uv_enforce half, under owner decision N3). The round-1 pre-mortem showed it was not ready (see
+Non-goals), and it was withdrawn from this series.
 
 ## Goal
 
 Ship two plugin patch releases that correct three shipped statements and add one rule that has three
-reports, and check in the uv_enforce differential oracle as a maintained harness that CI runs.
+reports.
 
 ## Gate commands
 
@@ -47,16 +48,16 @@ Run from the repository root, Python 3.14.3 (the series file pins it):
 - The held-out oracle of each section, in the out-of-tree series folder `craft-collection-series/backlog-2026-12-craft-disc/oracles/`, beside the clone, judged by `convoy_gate` with that folder's `series.toml`.
 
 Base gate, run once on `179981b` on 2026-12-06 (the oracles were also run by hand from the worktree,
-with the same counts):
+with the same counts), and the two oracles re-run by hand on the base after the pre-mortem folds:
 
 | Check | Result on the base | Expected after |
 |---|---|---|
 | repo-suite | green (exit 0) | green |
 | repo-structure | green (exit 0) | green |
 | repo-release-discipline | green (exit 0) | green |
-| oracle-pr01-engineering | red, exit 1, 23 FAIL lines (T357a 15, T182a 4, release 4) | green |
-| oracle-pr02-experiment | red, exit 1, 6 FAIL lines (T270a 1, T86w 1, release 4) | green |
-| oracle-pr03-uv-enforce-diff | red, exit 1, 2 FAIL lines (no harness, no CI step) | green |
+| oracle-pr01-engineering | red, exit 1, 23 FAIL lines (T357a 15, T182a 4, release 4); after the folds 24 (T357a 16: the `requirements.txt` audit example) | green |
+| oracle-pr02-experiment | red, exit 1, 6 FAIL lines (T270a 1, T86w 1, release 4); unchanged after the folds | green |
+| oracle-pr03-uv-enforce-diff | red, exit 1, 2 FAIL lines | withdrawn with the harness section |
 
 ### Base gate record
 
@@ -67,8 +68,23 @@ from the command line on 2026-12-06 19:52-20:29 (-0300): outcome `blocked`, exit
 was aborted by the client after 1800 s with no response (the full suite runs long while other series
 gate on the same laptop), so later gates run from the command line in the Bash tool's background mode.
 
+The pre-mortem folds added three oracle checks: a `release:` commit touches only the plugin's
+`plugin.json` and `CHANGELOG.md` (both oracles), no export target or audited file is a root
+`requirements*.txt`, and `scaffold.render_ci` never runs a bare `pip-audit` (PR01 oracle). The attribution
+pattern gained a word boundary, so `regenerated with` in a commit message is not read as attribution. The
+withdrawn PR03 check left `series.toml`.
+
 ## Non-goals
 
+- The uv_enforce differential harness (T530a, uv_enforce half; owner decision N3), withdrawn from this
+  series by the round-1 pre-mortem. Its judge needs a design decision no triage doc records a
+  recommendation for: whether a verified write-then-run case (a body written to a file, then run with
+  `bash <file>`) counts as a regression or as accepted, as the research harness's `analyze.py` treated it
+  (FM-5); that choice sets the rule T180b and T520a will later be judged by. Its acceptance also could not
+  see the bash layer, because the working-tree hook equals v0.6.2 and no divergent case runs (FM-6). The
+  series that takes it up starts from the prompt and oracle kept in the series folder and folds FM-5,
+  FM-6, FM-9 (copy the hook's sibling modules from the ref), FM-10 (run cases in a system temp folder) and
+  FM-11 (prefer the bash next to git on Windows) of `2026-12-06-backlog-craft-disc.premortem.md`.
 - T430a (the hook launch line that leaks kernel pool): it spans the hooks of session-workflow and
   humblepowers, which other series own, and its end-to-end acceptance needs a user environment variable
   on the owner's machine.
@@ -76,27 +92,28 @@ gate on the same laptop), so later gates run from the command line in the Bash t
   mechanism, and it changes the release model that the owner's auto-update depends on.
 - The owner-acts half of T530a (session-workflow) and preserving its scratchpad copy outside the repository.
 - T180b and T520a (narrowing the uv_enforce heredoc walk): owner decision N4 recommends leaving the false
-  block until this harness exists; this series only builds the harness.
+  block until the differential harness exists, and that harness left this series.
 - Every other open row of the three tables; the planning hand-back lists each with its reason.
 
 ## Invariants touched
 
 - **Release discipline:** a PR that touches `plugins/<p>/` bumps that plugin's version and puts it at the
   top of its CHANGELOG (CONTRIBUTING "Releasing"; `scripts/check_release_discipline.py`).
+- **Release commit holds only metadata:** a commit whose subject starts `release:` changes only the
+  plugin's `plugin.json` and `CHANGELOG.md`, or railform's release-check fails the tag for good
+  (CONTRIBUTING "Releasing"; `railform.toml` judges both plugins from their current tags on).
 - **Word budgets:** a SKILL.md body does not grow past its baseline in `scripts/word_budget.json`; the
   data-engineering references stay under the ceiling in `scripts/reference_budget.json`.
 - **Generated SCHEMA.md:** `templates/SCHEMA.md` equals `render.py --schema-md` output (sync test in the suite).
-- **Railform-owned CI block:** the lines between `# >>> railform` and `# <<< railform` in `ci.yml` are owned
-  by `railform adopt`, whose check fails on any edit.
 
 ## Enforcement status
 
 | Invariant | Status | Gate/mechanism |
 |---|---|---|
 | Release discipline | enforced | `scripts/check_release_discipline.py` in CI and in the series gate |
+| Release commit holds only metadata | enforced | railform release-check on every tag push and daily; before merge, both series oracles |
 | Word budgets | enforced | `scripts/word_budget.py` |
 | Generated SCHEMA.md | enforced | sync test under `scripts/run_tests.py`, and the PR02 oracle |
-| Railform-owned CI block | enforced | `railform adopt --check` in CI, and the PR03 oracle |
 
 ## Concept → module map
 
@@ -107,7 +124,6 @@ gate on the same laptop), so later gates run from the command line in the Bash t
 | Consumer-side check of a mirror | `plugins/engineering-discipline/skills/data-engineering-discipline/SKILL.md` |
 | Measurement template without results | `plugins/experiment-discipline/skills/experiment-rigor/templates/measurement.yaml` |
 | Extension threat key in the field guide | `plugins/experiment-discipline/skills/experiment-rigor/scripts/render.py` |
-| uv_enforce differential harness | `evals/shell_hooks/uv_enforce_diff.py` (to be created) |
 
 ## Numbered sections
 
@@ -117,11 +133,11 @@ One PR, which is also the release: two fix commits and one release commit.
 
 **T357a, a correction (1 report; the triage classes it "correction of a command's scope").** For a uv
 project the shipped CVE check audits the installed environment, not the lock: it misses packages in
-extras, groups and platform markers that are not installed, and it audits pip-audit's own dependencies.
-Grounded on the base:
+extras and dependency groups that are not installed. Grounded on the base:
 
 - `plugins/engineering-discipline/skills/python-engineering/SKILL.md:356` `uv run pip-audit`
 - `plugins/engineering-discipline/skills/python-engineering/references/security.md:16` `uv run pip-audit`
+- `plugins/engineering-discipline/skills/python-engineering/references/security.md:19` `uv run pip-audit -r requirements.txt`
 - `plugins/engineering-discipline/skills/python-engineering/references/security.md:22` `uv run pip-audit --format json`
 - `plugins/engineering-discipline/skills/python-engineering/references/security.md:29` `run: uv run pip-audit`
 - `plugins/engineering-discipline/skills/python-engineering/references/security.md:115` `run: uv run pip-audit`
@@ -130,10 +146,23 @@ Grounded on the base:
 
 The fix shape is the row's: export the lock, then audit the file,
 `uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project -o <file>` followed by
-`pip-audit -r <file> --no-deps --disable-pip`. Before writing it, the implementer checks both commands
-against the current uv and pip-audit documentation (Context7 first) and runs the pair once on a scratch
-uv project; if uv now ships its own lock audit, the PR says so and keeps the row's form. Line 356 of the
-python-engineering SKILL.md may point at `references/security.md` instead of carrying the full pair, since that body has no word
+`uv run pip-audit -r <file> --no-deps --disable-pip` (or `uvx pip-audit ...`). The audit always runs
+through uv: the scaffolded CI never activates the virtual environment, so a bare `pip-audit` step fails
+with "command not found". The exported file lives outside the project root and is not a root
+`requirements*.txt` (`$RUNNER_TEMP` in CI, a temporary path locally), because the plugin's own
+`check-uv-hygiene` flags any root `requirements*.txt` beside `uv.lock`
+(`scripts/check_uv_hygiene.py:74` `for req in sorted(root.glob('requirements*.txt')):`); the
+`security.md:19` example above is converted the same way.
+
+Before writing it, the implementer checks both commands against the current uv and pip-audit
+documentation (Context7 first) and runs the pair once on a scratch uv project, executing
+`scaffold.render_ci`'s audit lines verbatim, then runs `scripts/check_uv_hygiene.py` on the scratch
+project; the PR body records the commands, their exit codes and an output summary. If uv now ships its own
+lock audit, the PR says so and keeps the row's form. The rationale and the CHANGELOG claim only what that
+run shows: the export still includes the `security` group, so the audit still covers pip-audit's own
+dependencies, and whether `pip-audit -r` audits pins whose environment marker is false on the running
+platform is unverified, so neither is claimed as fixed. Line 356 of the python-engineering SKILL.md may
+point at `references/security.md` instead of carrying the full pair, since that body has no word
 headroom. `doctor.py` keeps its presence check unchanged.
 
 **T182a, unheld by the three-report rule.** The row extends non-negotiable 3: an emitted or frozen
@@ -147,17 +176,25 @@ displaces. The new text uses the words "mirror", "generated copy", "another repo
 change" (the oracle reads them).
 
 **Release.** `plugins/engineering-discipline/.claude-plugin/plugin.json:4` `"version": "0.6.2"` becomes
-0.6.3, with a `## [0.6.3] - <date>` CHANGELOG section naming both rows. The PR branch is
+0.6.3, with a `## [0.6.3] - <date>` CHANGELOG section naming both rows. The release commit (subject
+`release: engineering-discipline 0.6.3`) changes only `plugin.json` and `CHANGELOG.md`; any lowering of
+`scripts/word_budget.json` rides in a `fix:` or `docs:` commit. The PR branch is
 `fix/backlog-2026-12-craft-disc-engineering` and its title starts `release: engineering-discipline 0.6.3`,
 because a local, unpushed branch named `release/engineering-discipline-0.6.3` already holds another
-session's commits.
+session's commits, and that branch's own release commit also says 0.6.3. PR01 takes 0.6.3; the build
+session's hand-back tells the owner that the other branch renumbers to 0.6.4 once PR01 merges. Before
+opening PR01 the build session checks `origin` and `gh pr list` for a competing engineering-discipline
+bump; if one has merged first, it stops, and the oracle is re-pinned and the gate re-run before anything
+else.
 
 **Acceptance criterion:** `oracle_pr01_engineering.py` passes: no pip-audit invocation in the four
-files or in `scaffold.render_ci` output audits without `-r`, the lock export with `--frozen`,
-`--no-deps` and `--disable-pip` is shown in `security.md`, `project_templates.md` and `scaffold.py`,
-non-negotiable 3 carries the four phrases, neither SKILL.md baseline rises, the 0.6.3 metadata is in
-place, and the diff stays in scope with no private name; the repository gates stay green. The PR body
-records one measured run of the lock pair on a scratch project.
+files or in `scaffold.render_ci` output audits without `-r`, none exports to or audits a root
+`requirements*.txt`, `render_ci` runs pip-audit only through `uv run` or `uvx`, the lock export with
+`--frozen`, `--no-deps` and `--disable-pip` is shown in `security.md`, `project_templates.md` and
+`scaffold.py`, non-negotiable 3 carries the four phrases, neither SKILL.md baseline rises, the 0.6.3
+metadata is in place, every `release:` commit touches only the release metadata, and the diff stays in
+scope with no private name; the repository gates stay green. The PR body records the measured scratch run
+described above.
 
 ### §2 experiment-discipline 0.3.7: no result in the measurement skeleton (T270a), the extension threat key in the field guide (T86w)
 
@@ -167,9 +204,14 @@ One PR, which is also the release, from `release/experiment-discipline-0.3.7`.
 (`plugins/experiment-discipline/skills/experiment-rigor/templates/measurement.yaml:85` `results:`), so a
 freeze committed from the skeleton shows result-shaped numbers. The row made the removal ready once
 T261a put the results-entry shape into the schema; T261a shipped in 0.3.6. The block is removed (a
-commented pointer to SCHEMA.md's results shape may stay). The template still passes schema-only
-validation at its tier (`test_each_template_passes_schema_only_at_its_tier`). The probe and decision
-templates are out of this row's scope.
+commented pointer to SCHEMA.md's results shape may stay). The template's header comment is reconciled
+with the removal: it no longer promises a reported CI per arm in the skeleton
+(`plugins/experiment-discipline/skills/experiment-rigor/templates/measurement.yaml:2` `structured decision_rule) and a reported CI per arm`),
+and the passage that says to add two blocks under `results.footprint`
+(`plugins/experiment-discipline/skills/experiment-rigor/templates/measurement.yaml:19` `headline belongs on the clustered scale. Add the two blocks below under`)
+says those go in once results exist. The template still passes schema-only validation at its tier
+(`test_each_template_passes_schema_only_at_its_tier`). The probe and decision templates are out of this
+row's scope.
 
 **T86w remainder, a correction.** Two of its three clauses shipped in 0.3.6. The third: the validator
 accepts an extension threat key
@@ -179,51 +221,19 @@ while the field guide lists the threat enum under a heading that calls it closed
 generated by
 `plugins/experiment-discipline/skills/experiment-rigor/scripts/render.py:1003` `('Threat coverage (Q1, closed)', 'threat_enum'),`.
 `render.py --schema-md` gains one sentence in that section saying an extension threat is accepted as
-`custom_<slug>`, holds the same row shape, and never replaces a core key; `templates/SCHEMA.md` is
-regenerated from it. This change is independent of the open experiment-discipline path decision: it
-describes the validator as it ships.
+`custom_<slug>`, holds the same row shape, and never replaces a core key, and the heading becomes
+`Threat coverage (Q1, closed core set)` so it does not contradict that sentence (the oracle reads only the
+`### Threat coverage` prefix); `templates/SCHEMA.md` is regenerated from it. This change is independent
+of the open experiment-discipline path decision: it describes the validator as it ships.
 
 **Release.** 0.3.7 in `plugin.json` and a `## [0.3.7] - <date>` CHANGELOG section naming T270a and T86w;
-it also carries the comment-only `render.py` change merged after 0.3.6.
+it also carries the comment-only `render.py` change merged after 0.3.6. The release commit (subject
+`release: experiment-discipline 0.3.7`) changes only `plugin.json` and `CHANGELOG.md`.
 
 **Acceptance criterion:** `oracle_pr02_experiment.py` passes: `measurement.yaml` loads with no `results`
 key, the threat section of `render.py --schema-md` names `custom_<slug>`, `templates/SCHEMA.md` equals
-that output, the 0.3.7 metadata is in place, and the diff stays in scope with no private name; the
-repository gates stay green.
-
-### §3 The uv_enforce differential harness under evals/ (T530a, uv_enforce half)
-
-**Problem (3 reports, unheld; N3 adopted).** The only judge that held across the uv_enforce narrowing
-rounds is a research harness in a git-ignored folder of one working tree, with hard-coded local paths
-and a bare bash that resolved to WSL in one run. It is in no clone, so no later change to the hook can
-be judged by it, and T180b and T520a wait on it (N4).
-
-**Shape.** `evals/shell_hooks/uv_enforce_diff.py` (to be created), stdlib only, with this interface:
-
-- `--baseline-ref REF` (required): the hook at that git ref, read with `git show REF:plugins/engineering-discipline/hooks/uv_enforce.py` into a temporary folder.
-- `--hook PATH` (default: the working tree's hook): the candidate, loaded from the file; the harness calls its `verdict(command, cwd_has_uv, allow_env)`, the signature at `plugins/engineering-discipline/hooks/uv_enforce.py:274` `def verdict(command: str, cwd_has_uv: bool, allow_env: bool) -> str:`.
-- `--bash PATH` (default: located with `shutil.which`; on Windows the `bash.exe` of Git for Windows, found from `shutil.which('git')`, and a WSL bash under `System32` is refused).
-- A seeded, deterministic corpus that holds every blocked command bare, the research harness's heredoc families (delimiters, bodies, operator lines, wrappers, suffixes, terminator variants), and the family of one-line `$(...)` prefix lines; at least 1000 cases.
-- For each case where the baseline blocks and the candidate allows, the command runs under bash with stub executables and stub functions on `PATH`; a case where a blocked program ran is a regression.
-- Output: `cases: N`, `regressions: N`, then one line per regression. Exit 0 with no regression, 1 with any, 2 when it cannot judge (no usable bash, a refused bash, an unresolvable ref).
-
-The research harness in the main checkout's ignored `docs/research/2026-10-08-uv-enforce-differential/`
-is the source to port; nothing from it that names a local path or a user name enters the repository.
-`evals/README.md` gets a short entry. A test beside the harness (found by `scripts/run_tests.py`,
-`scripts/run_tests.py:30` `SEARCH_DIRS = ('plugins', 'evals', 'scripts', 'harness-kit')`) runs a small
-corpus slice so the suite exercises it.
-
-**CI.** A step in the kept `plugins` job of `.github/workflows/ci.yml` runs the harness against the
-latest `engineering-discipline--v*` tag, with the checkout at `fetch-depth: 0` so the tag resolves. The
-`gate` job's `needs` list sits inside the railform-owned block, so the step goes into a job already in it;
-the block itself is not edited.
-
-**Acceptance criterion:** `oracle_pr03_uv_enforce_diff.py` passes: the harness exits 0 with at least
-1000 cases and `regressions: 0` on the working tree's hook against `engineering-discipline--v0.6.2`;
-a seeded mutant that allows every `poetry` command exits 1 and names a poetry case; a missing bash and
-an unresolvable ref each exit 2; `ci.yml` runs the harness outside the railform block, which is
-byte-identical to the base; and the diff stays in scope with no private name. The repository gates stay
-green.
+that output, the 0.3.7 metadata is in place, every `release:` commit touches only the release metadata,
+and the diff stays in scope with no private name; the repository gates stay green.
 
 ## PR ↔ section manifest
 
@@ -231,31 +241,55 @@ green.
 |---|---|---|
 | PR01 | §1 | yes (one plugin release) |
 | PR02 | §2 | yes (one plugin release) |
-| PR03 | §3 | yes |
 
 ## Definition of Done (this spec)
 
-- Each PR's held-out oracle and the three repository gates are green under `convoy_gate`, run by a
-  session other than the implementer.
-- PR01 and PR02 are merged with the bare `gh pr merge` command, and each merge commit is tagged
-  (`engineering-discipline--v0.6.3`, `experiment-discipline--v0.3.7`, annotated) right after its merge.
-- Before merging PR01 or PR02, the build session checks that no other session is mid-task in work that
-  loads these plugins (the owner's rule on releases); neither PR changes a hook.
+- Each PR's held-out oracle and the three repository gates are green under `convoy_gate` (the command-line
+  form, in the Bash tool's background mode), run by a session other than the implementer.
+- Before merging PR01 or PR02, the build session applies the owner's rule on releases (no release while
+  another session is mid-task in work that loads the plugin; merging is the install, since the
+  marketplace auto-updates): it lists the live sessions with `ListAgents` and `list_sessions` and reads
+  what each is doing. If any session is working in a repository or task that loads engineering-discipline
+  or experiment-discipline, or the listing cannot tell, the merge waits and the hand-back asks the owner
+  for a go. Neither PR changes a hook.
+- Each PR is merged with `gh pr merge <N> -R grimaldost/craft-collection --merge`, alone in its own Bash
+  call (`main` has no branch protection, read on 2026-12-06, so no approving review is required), and the
+  merge is confirmed with `git fetch` and `git log origin/main`.
+- Right after each merge, the build session checks out `main` at the merge commit and runs
+  `claude plugin tag plugins/<p> --push`, which pushes the annotated `engineering-discipline--v0.6.3` or
+  `experiment-discipline--v0.3.7` on that commit.
+- This spec and its pre-mortem artifacts land on `main` in their own `docs(specs):` PR from
+  `fix/backlog-2026-12-craft-disc`, opened after PR01 and PR02 merge, so neither plugin PR's oracle scope
+  has to admit them.
 - Generated / mirrored / snapshot artifacts downstream of touched surfaces: `templates/SCHEMA.md`
   (regenerated by `render.py --schema-md`, gated by the suite's sync test); `AGENTS.md` (regenerated by
   `scripts/gen_agents_md.py`, gated by `--check`; no description changes, so it should not move);
-  `scripts/word_budget.json` (lowered only, never raised).
+  `scripts/word_budget.json` (lowered only, never raised, outside the release commit).
 
 ## Pre-mortem certification
 
-- **Reviewer:**
-- **Verdict:** not yet certified
-- **Certification artifact:**
-- **Date:**
-- **Post-fold coherence:**
-- **Failure modes considered & folded in:**
+- **Reviewer:** pre-mortem-review@0.25.0 (fresh subagent, non-author; round 1, a SERIES pass that read the spec and the generated series together)
+- **Verdict:** NEEDS-REVISION (round 1); every finding folded or withdrawn with its section below; a round-2 pass on the folded spec has not run
+- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-disc.premortem.md
+- **Date:** 2026-12-06
+- **Post-fold coherence:** the author re-read the folded spec against the series folder: the header rows and output artifacts, the goal, the gate table, the invariants, the enforcement table, the concept map, the manifest and the Definition of Done no longer name the withdrawn harness section; `series.toml` lists PR01 and PR02 and the five checks that judge them; both prompts carry the release-commit rule, and the PR01 prompt the export target, the `uv run` form and the claims rule; both oracles were re-run on the base after the folds (24 and 6 FAIL lines)
+- **Failure modes considered & folded in:** FM-1 release commit carried the word-budget lowering (BLOCKER; folded in §1, §2, both prompts and both oracles); FM-2 root `requirements*.txt` export target (§1 and PR01 oracle); FM-3 bare `pip-audit` in the scaffolded CI (§1 and PR01 oracle); FM-4 two unsupported claims dropped (§1); FM-5 and FM-6 not folded: they show the harness section was not ready, so it was withdrawn (Non-goals), and FM-9, FM-10, FM-11 go with it as inputs to the series that takes it up; FM-7 release-rule mechanism and tag pusher named (Definition of Done); FM-8 version collision with the other session's branch (§1 Release); FM-12 attribution pattern word boundary (series oracle, recorded in Gate commands); FM-13 heading and template header reconciled (§2 and PR02 prompt); FM-14 network allowance (series.toml header; §1 names the scratch run); FM-15 merge flag, PR03 merge moot, and how the spec lands (Definition of Done)
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
+| FM-1 release commit holds only plugin.json and CHANGELOG.md; word-budget lowering in a fix:/docs: commit (also §2, both prompts, both oracles) | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:180` `changes only` | yes |
+| FM-1 same rule for experiment-discipline | §2 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:230` `The release commit (subject` | yes |
+| FM-2 export target outside the root, never a root requirements*.txt; security.md:19 converted (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:151` `is not a root` | yes |
+| FM-3 audit always through `uv run` / `uvx`; render_ci lines run verbatim in the scratch run (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:149` `The audit always runs` | yes |
+| FM-4 self-audit and platform-marker claims dropped unless the run shows them | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:164` `so neither is claimed as fixed` | yes |
+| FM-5 not folded: the write-then-run class is a design choice with no recorded recommendation, so the harness section was withdrawn | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:80` `Its judge needs a design decision` | yes |
+| FM-6 not folded: acceptance blind to the bash layer; withdrawn with the harness | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:83` `Its acceptance also could not` | yes |
+| FM-7 release rule applied with ListAgents / list_sessions, owner go when unclear; tag pusher named; main unprotected (read 2026-12-06) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:251` `lists the live sessions with` | yes |
+| FM-8 PR01 takes 0.6.3, other branch renumbers, competing-bump check before opening | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:184` `PR01 takes 0.6.3` | yes |
+| FM-9, FM-10, FM-11 carried to the series that takes the harness up | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:86` `FM-9 (copy` | yes |
+| FM-12 attribution pattern given a word boundary in the series oracle | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:74` `pattern gained a word boundary` | yes |
+| FM-13 heading retitled `closed core set`; template header reconciled | §2 | `docs/specs/2026-12-06-backlog-craft-disc.md:207` `header comment is reconciled` | yes |
+| FM-14 documentation lookups and the scratch run's PyPI/OSV reads allowed (series.toml header) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:158` `runs the pair once on a scratch uv project` | yes |
+| FM-15 merge with `--merge`; PR03 withdrawn; spec lands in its own docs PR | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:261` `land on` | yes |
