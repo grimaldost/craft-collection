@@ -1,11 +1,11 @@
-# Spec — session-workflow 0.31.3: five corrections from the 2026-12-06 backlog review
+# Spec — session-workflow 0.31.3: four corrections from the 2026-12-06 backlog review
 
 - **Date:** 2026-12-06
-- **Status:** ready (DoR Part A)
+- **Status:** pre-mortem round 1 folded (DoR Part A passes; Part B awaits round 2)
 - **Kit:** 0.25.1
 - **Audience:** the implementing agents of series `backlog-2026-12-craft-sw`, their reviewers, the owner
-- **Rows:** T491a (time half, UNC and device paths), T495a, T418a, T434a, T325a part 1, T311b
-- **Output artifact(s):** `plugins/session-workflow/hooks/owner_acts_gate.py`, `plugins/session-workflow/hooks/test_owner_acts_gate.py`, `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py` and its tests, `plugins/session-workflow/commands/anchor.md`, `plugins/session-workflow/skills/compaction-survival/SKILL.md`, `plugins/session-workflow/skills/context-handoff/references/phase-briefs.md`, `scripts/test_phase_briefs_text.py`, `plugins/session-workflow/README.md`, `plugins/session-workflow/CHANGELOG.md`, `plugins/session-workflow/.claude-plugin/plugin.json`
+- **Rows:** T491a (time half, UNC and device paths), T495a, T434a, T325a part 1, T311b (T418a withdrawn after pre-mortem round 1, see Non-goals)
+- **Output artifact(s):** `plugins/session-workflow/hooks/owner_acts_gate.py`, `plugins/session-workflow/hooks/test_owner_acts_gate.py`, `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py` and its tests, `plugins/session-workflow/skills/compaction-survival/references/anchor-spec.md`, `plugins/session-workflow/skills/compaction-survival/SKILL.md`, `plugins/session-workflow/skills/context-handoff/references/phase-briefs.md`, `scripts/test_phase_briefs_text.py`, `plugins/session-workflow/README.md`, `plugins/session-workflow/CHANGELOG.md`, `plugins/session-workflow/.claude-plugin/plugin.json`
 
 ## Context
 
@@ -35,7 +35,9 @@ open to veto:
   option (a), replace the sentence as the row says, in the next session-workflow patch.
 - T418a, owner decision A2 (2026-11-17 triage, group A item 2): option (a), detect the linked
   worktree and name the main worktree's file; extended by the 2026-11-28 triage ("A2 (T418a).
-  Extend the fix to every close path.").
+  Extend the fix to every close path."). The decision stands, but its change is withdrawn from
+  this release (see Non-goals): the adopted option does not settle which file's state decides a
+  printed rename.
 - T325a, owner decision A1 (2026-11-17 triage, group A item 1): option (a), fix the two relative
   commands now and decide the disk-read base separately; the 2026-11-28 triage records the
   substitution premise as measured for a slash-command load ("A1 (T325a) ... its recommendation
@@ -45,12 +47,11 @@ open to veto:
 
 ## Goal
 
-Ship session-workflow 0.31.3 with five corrections: the frozen owner-acts reader no longer
+Ship session-workflow 0.31.3 with four corrections: the frozen owner-acts reader no longer
 resolves a UNC or device path on disk (a timeout there lets an owner-only act run); a session
-coming back to its own stale anchor gets its HEAD; a close from a linked worktree closes the real
-anchor; the phase briefs stop relaying approvals a receiver cannot act on; and the
-compaction-survival protocol gives runnable commands and names a background task's completion as
-an update moment.
+coming back to its own stale anchor gets its HEAD; the phase briefs stop relaying approvals a
+receiver cannot act on; and the compaction-survival protocol gives runnable commands and names a
+background task's completion as an update moment.
 
 ## Gate commands
 
@@ -74,9 +75,16 @@ through `convoy gate`.
   hook is launched.
 - T301a, T433a, T433b, T494a (the Cursor line shape and its write arm): decision B5 recommends
   settling one shape but no triage doc records which shape.
-- T530a (the differential oracle harness): step 1 rebuilds an oracle whose only copy was lost;
-  the series is at its five-change cap.
+- T530a (the differential oracle harness): step 1 rebuilds an oracle whose only copy was lost,
+  and its home is outside this repository; it is the first candidate for the next series.
 - T325a parts 2 and 3, and the bare command in `commands/anchor.md` step 1 of `close --stale`.
+- T418a (a close from a linked worktree names the main checkout's anchor), withdrawn after
+  pre-mortem round 1: the planned change read staleness and the terminal state from the
+  worktree's copy and then printed a rename of the main checkout's file, so a worktree older than
+  a day could rename another session's live anchor (FM-1); it also adds a `git` child to an
+  always-on hook that must scrub `GIT_*` and bound its time (FM-4, FM-5), and two of its five
+  rename sites had no check (FM-10). The predicate on the main file's own state is a design
+  choice no triage doc records; it goes back to triage before the next session-workflow patch.
 - Anything under `plugins/harness-kit` or `harness-kit/`: the portability session owns it.
 
 ## Invariants touched
@@ -90,8 +98,7 @@ through `convoy gate`.
   §1 keeps `shell_acts(command, shell, cwd)` and `_frozen_acts(command, shell, cwd)` with their
   names, signatures and return types.
 - **The anchor hook never fails a session start** (the module docstring of `anchor_inject.py`;
-  no ADR): §2 and §3 add no path that raises out of the SessionStart arm, and §3's `git` call
-  fails open to today's output.
+  no ADR): §2 adds no path that raises out of the SessionStart arm.
 
 ## Enforcement status
 
@@ -107,7 +114,6 @@ through `convoy gate`.
 |---|---|
 | frozen reader loaded with remote paths compared as text | `plugins/session-workflow/hooks/owner_acts_gate.py` (`_frozen_reader`) |
 | owned stale anchor gets its HEAD with its age | `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py` (SessionStart selection) |
-| linked-worktree close paths name the main checkout's anchor | `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py`; `plugins/session-workflow/commands/anchor.md` |
 | approvals in a phase brief confirmed by the receiver | `plugins/session-workflow/skills/context-handoff/references/phase-briefs.md`; `scripts/test_phase_briefs_text.py` |
 | runnable protocol commands and the completion update moment | `plugins/session-workflow/skills/compaction-survival/SKILL.md` |
 | the 0.31.3 release | `plugins/session-workflow/.claude-plugin/plugin.json`; `plugins/session-workflow/CHANGELOG.md` |
@@ -137,7 +143,10 @@ another exists, treat it the same way and say so in the commit. The copy's bytes
 pin do not change. That arm only logs, so no verdict loosens. Update the statements of the hole:
 the module docstring (`plugins/session-workflow/hooks/owner_acts_gate.py:24`), the README hooks
 paragraph (lines 303-307) and the `_frozen_reader` docstring; leave the 0.31.2 CHANGELOG entry
-as history. Add a test to `test_owner_acts_gate.py` beside
+as history. The new statements say what still remains open, so none reads as if the 10 s time
+hole were closed: the 1 MB double-quoted string the 0.31.0 copy does not finish (a non-goal
+here), and a path not in UNC or device form whose resolution still reaches a network, such as a
+mapped drive letter (inferred, not measured). Add a test to `test_owner_acts_gate.py` beside
 `test_the_shell_write_arm_compares_unc_and_device_paths_as_text`, reusing its
 `_no_remote_resolve` helper, that calls `shell_acts` and `_frozen_acts`, and watch it fail first.
 CHANGELOG: a `### Fixed` entry under `## [0.31.3]` that names UNC.
@@ -168,51 +177,22 @@ with no session id, a parked anchor, and the `startup` source's recency cut. The
 (`plugins/session-workflow/skills/compaction-survival/scripts/test_anchor_ownership.py:250`
 `def test_ownership_ranks_before_staleness():`) pins today's pointer for this exact case and is
 updated in the same commit, with the reason in the commit body. Telemetry keeps its fields; the
-outcome of this case is `full`. CHANGELOG: a `### Fixed` entry naming the stale anchor.
+record of this case reads `outcome: full`, `tier: full` and `stale: true` (the age fact, so a
+usage report can tell an owned stale injection from a fresh one); the existing records of every
+other case do not change. The documents that state the stale pointer change with the code, each
+gaining the owner exception: the README SessionStart paragraph
+(`plugins/session-workflow/README.md`, lines 116-151, the sentence "an anchor untouched for
+>24h degrades to a one-paragraph pointer"), `references/anchor-spec.md` under "What the injection
+does with all this" (the sentence "An anchor untouched for 24h injects as a short pointer"), and
+the POINTER tier paragraph of the `anchor_inject.py` module docstring. CHANGELOG: a `### Fixed`
+entry naming the stale anchor.
 
 **Acceptance criterion:** the oracle `t495a_owned_stale_head.py` passes: for `compact`, `resume`
 and `clear`, the owner of a 48-hour-old anchor gets its body and the text `~48h ago` (or `~49h`);
 another session and a payload without a session id get the `STALE` pointer and no body; an
-anchor with no owner record gets the pointer; the `[0.31.3]` section names the stale anchor.
-Red on `179981b` (four FAIL lines), green on a reference fix.
-
-### §3 T418a: in a linked worktree, every close path names the main checkout's anchor
-
-**Problem.** The desktop app copies `.claude/anchors/` into a new linked worktree (measured
-2026-11-28: every file carries the worktree's creation time). `anchor_inject.py` treats the copy
-as the anchor: the owner pointer shows the copy's cursor and
-`plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:906` `f'mv {anchor.name} {anchor.stem}.closed.md'`,
-the stale pointer prints the same `mv` (line 862), and `list_stale` prints
-`plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:331` `f'mv {f.name} {f.stem}.closed.md'`.
-Renaming the copy leaves the main checkout's file open; on 2026-11-21 it was then injected into
-another live session (`2026-11-21-vocabulary-supervision-session-workflow §Misses`). Row: T418a
-(2 reports on the residual, 3 on the worktree route; criterion C).
-
-**Change.** Detect a linked worktree by asking git, `git rev-parse --git-common-dir` and
-`--show-toplevel` from the anchors directory (a `.git` that is a file is the cheap pre-check, so a
-main checkout spawns no `git`). The main checkout's anchor is the same relative path under the
-main worktree's root. When that file exists and is open:
-
-- the owner pointer names the main checkout's anchor path, says the worktree file is a copy made
-  when the worktree was created, and carries neither the cursor line nor the `mv` command;
-- every `mv` the script prints (the stale pointer, the parked block, the concurrent-tracks
-  warning at line 670, and `--list-stale`) renames the main checkout's file, by absolute path in
-  forward slashes; the same command may also rename the copy;
-- `commands/anchor.md`, under `close` and `close --stale`, says that in a linked worktree the
-  file to rename is the main checkout's, found with `git rev-parse --git-common-dir`.
-
-When `git` is missing, fails or takes more than 2 s, or the main file is absent or closed, the
-output is today's. A main checkout's output is byte for byte today's. Tests in
-`test_anchor_inject.py` (or a new `test_anchor_worktree.py`) build a real repository and
-`git worktree add`, and each is watched fail first. CHANGELOG: a `### Fixed` entry naming the
-linked worktree.
-
-**Acceptance criterion:** the oracle `t418a_worktree_close.py` passes: in a linked worktree under
-`.claude/worktrees/` the owner pointer names the main checkout's anchor and has no cursor line and
-no `mv run.md run.closed.md`; the stale pointer's `mv` and `--list-stale`'s `mv` name the main
-checkout's file; the main checkout's owner pointer, stale pointer and `--list-stale` output are
-unchanged; `commands/anchor.md` names `git rev-parse --git-common-dir`; the `[0.31.3]` section
-names the linked worktree. Red on `179981b` (seven FAIL lines), green on a reference fix.
+anchor with no owner record gets the pointer; the `[0.31.3]` section names the stale anchor; and
+the README and `references/anchor-spec.md` stale-pointer sentences name the owner exception
+(review-only, not in the oracle). Red on `179981b` (four FAIL lines), green on a reference fix.
 
 ### §4 T434a: a phase brief names approvals and the receiver confirms once
 
@@ -241,9 +221,13 @@ the new one appears exactly once (whitespace normalized), the text test pins it,
 
 **Problem.** Protocol steps 1 and 5 give two bare relative commands,
 `plugins/session-workflow/skills/compaction-survival/SKILL.md:83` `` `scripts/anchor_inject.py --list-dormant <anchors dir>` `` and line 99
-(`--head-fit`), which fail from any directory but the skill's own, while every other copyable
-command in the plugin uses the `${CLAUDE_PLUGIN_ROOT}` form (row T325a, criterion C; the
-substitution was measured for a slash-command load on 2026-11-28). Protocol step 2 lists
+(`--head-fit`), which fail from any directory but the skill's own, while the plugin's hook launch lines
+(`hooks/hooks.json`) use the `${CLAUDE_PLUGIN_ROOT}` form (row T325a, criterion C). The
+substitution was measured for a slash-command load on 2026-11-28; a load through the Skill tool,
+the usual route for this skill, was not measured, so the fix is checked as text and a Skill-tool
+load that leaves the variable unsubstituted would keep the commands unrunnable. Other copyable
+commands in the plugin use a `<this-plugin>` placeholder instead (`commands/anchor.md`,
+`references/anchor-spec.md`) and are out of scope. Protocol step 2 lists
 `plugins/session-workflow/skills/compaction-survival/SKILL.md:87` `background launch, or write outside the repo. State only in the context window is`
 as an update moment but not the launch's completion, which arrives as a notification; a cursor
 then read "in progress" for a finished workflow at compaction
@@ -276,16 +260,23 @@ an update only when `plugin.json`'s version changes
 `release/session-workflow-0.31.3`: bump `plugin.json` to `0.31.3` and open
 `## [0.31.3] - <date>` above
 `plugins/session-workflow/CHANGELOG.md:9` `## [0.31.2] - 2026-11-21`
-with a `### Fixed` list that §1 to §5 fill. After §1 to §5 are integrated: write the section's
+with a `### Fixed` list that §1, §2, §4 and §5 fill. After those four are integrated: write the section's
 opening summary (what an installed copy notices), run the full gate on the integration branch,
 open one pull request from `release/session-workflow-0.31.3` to `main`, merge it with the bare
 `gh pr merge N -R grimaldost/craft-collection --merge` once checks are green, and tag the merge
 commit `session-workflow--v0.31.3` with `claude plugin tag plugins/session-workflow --push` on
-`main` at that commit (CONTRIBUTING, "Releasing").
+`main` at that commit (CONTRIBUTING, "Releasing"). The pull request, the merge and the tag are
+public acts the owner authorized on 2026-12-06, in the request that started this work: "As
+subsessoes então podem fazer a especificação, desenvolvimento, implementação, corte, abrir a pr
+e o merge, seguindo todos os nossos rigores de desenvolvimento" (the sub-sessions may write the
+spec, develop, implement, cut the release, open the PR and merge it, under the usual rigour).
 
 **Acceptance criterion:** the oracle `release_0_31_3.py` passes (version `0.31.3`, top heading
 `## [0.31.3] - <date>`), `scripts/check_release_discipline.py --base origin/main` exits 0 on the
-integration branch, the pull request's checks are green before the merge, and
+integration branch, before the pull request to `main` the `[0.31.3]` section no longer holds the
+placeholder sentence "the summary is written when the series closes" and its `### Fixed` list
+holds one entry per row (five: T491a, T495a, T434a, T325a, T311b), the pull request's checks
+are green before the merge, and
 `git ls-remote origin refs/tags/session-workflow--v0.31.3` names the merge commit.
 
 ## PR ↔ section manifest
@@ -295,22 +286,26 @@ integration branch, the pull request's checks are green before the merge, and
 | PR00 | §6 | yes |
 | PR01 | §1 | yes |
 | PR02 | §2 | yes |
-| PR03 | §3 | yes |
 | PR04 | §4 | yes |
 | PR05 | §5 | yes |
 
 PR00 runs first (every other PR needs the bumped version for the release-discipline check) and
-its closing steps (summary, pull request, merge, tag) run after PR05. PR02 and PR03 both edit
-`anchor_inject.py` and run in that order; PR05 runs after PR03.
+its closing steps (summary, pull request, merge, tag) run after PR05. The chain is PR00, PR01,
+PR02, PR04, PR05; PR03 was withdrawn with T418a (see Non-goals).
 
 ## Definition of Done (this spec)
 
-- Every oracle under the series folder's `oracles/` passes on the integration branch, and each
-  was red on `179981b` (recorded below).
+- Every oracle the series runs (the `[[checks]]` of `series.toml`; the withdrawn T418a oracle
+  sits in `oracles/withdrawn/` and is not run) passes on the integration branch, and each was red
+  on `179981b` (recorded below).
 - The suite, structure, lint and release-discipline checks pass on the integration branch.
 - Every section's CHANGELOG entry is in the `[0.31.3]` section, and the README hooks paragraph no
   longer says the 0.31.0 copy resolves a UNC path.
-- Each new repository test was watched fail before its fix (the commit body says how).
+- Each new repository test was watched fail before its fix (the commit body says how), and is
+  called from its module's `if __name__ == '__main__':` run list (every touched test module runs
+  from an explicit list, and a test no run list reaches is dead code, CONTRIBUTING); a new module
+  ships a `__main__` block that calls every test and prints `ok:`, and the commit body names the
+  `scripts/run_tests.py` output line that ran it.
 - Generated / mirrored / snapshot artifacts downstream of touched surfaces: `AGENTS.md` (generated
   by `scripts/gen_agents_md.py`, checked by `--check`; no skill description changes here, so it
   should not move) and `scripts/word_budget.json` (only if §5 raises the baseline).
@@ -332,25 +327,36 @@ other sessions running suites on the same laptop.
 | oracle-release (every PR) | red | red (exit 1; 2 FAIL lines: version, heading) |
 | oracle-t491a (PR01 on) | red | red (exit 1; 3 FAIL lines) |
 | oracle-t495a (PR02 on) | red | red (exit 1; 4 FAIL lines) |
-| oracle-t418a (PR03 on) | red | red (exit 1; 7 FAIL lines when run directly, the gate's detail is cut) |
+| oracle-t418a (withdrawn with T418a) | red | red (exit 1; 7 FAIL lines when run directly, the gate's detail is cut); removed from the series after the pre-mortem |
 | oracle-t434a (PR04 on) | red | red (exit 1; 4 FAIL lines) |
 | oracle-t325a-t311b (PR05) | red | red (exit 1; 7 FAIL lines) |
 
-The oracles of §1, §2 and §3 were also run green against throwaway reference fixes outside the
-repository, so each can pass; those fixes are not part of the series.
+The oracles of §1 and §2 (and the withdrawn T418a oracle) were also run green against throwaway
+reference fixes outside the repository, so each can pass; those fixes are not part of the series.
 
 ## Pre-mortem certification
 
-- **Reviewer:**
-- **Verdict:** not yet certified
-- **Operator:**
-- **Certification artifact:**
-- **Date:**
+- **Reviewer:** pre-mortem-review@0.25.0 (fresh subagent, non-author), round 1
+- **Verdict:** NEEDS-REVISION
+- **Operator:** none
+- **Certification artifact:** docs/specs/2026-12-06-session-workflow-backlog-0-31-3.premortem.md (round 1; its Spec-hash is the unfolded spec of commit 99fd3b0)
+- **Date:** 2026-12-06
 - **Reviewed against:** craft-collection `179981b`
-- **Post-fold coherence:**
-- **Failure modes considered & folded in:**
+- **Post-fold coherence:** the folding session re-read the whole spec after the folds. Withdrawing T418a was carried into the title, the header rows and artifacts, the Goal (four corrections), the adopted-decisions list (decision kept, change withdrawn), the Invariants (no `git` call left), the concept map, the manifest and its order paragraph (PR00, PR01, PR02, PR04, PR05), the DoD oracle line, the base-gate table and its note, and the release's Fixed count (five entries for five rows). Section numbers were kept, so section 3 is absent and no bare reference to it remains. The series folder was changed to match: PR03 and the `oracle-t418a` check were removed from `series.toml`, PR04 now depends on PR02, the prompt and oracle moved to `withdrawn/`, and the prompts carry the FM-2, FM-3, FM-8 and FM-9 folds. `keel check-ready --structure-only` passes. A round 2 pass is due: the round 1 verdict stands until a fresh reviewer reads the folded spec.
+- **Failure modes considered & folded in:** FM-2, FM-3, FM-6, FM-7, FM-8, FM-9, FM-11 folded into §1, §2, §5, §6 and the DoD. FM-1, FM-4, FM-5 and FM-10 not folded: all four concern the T418a change, which was withdrawn (Non-goals), because the safe rename predicate is a design choice no triage doc records. FM-2's T418a half (README owner-pointer text, `commands/anchor.md`) went with it. One ledger row per finding below.
 
 ### Fold ledger
 
-| Finding | Target section | artifact:line | Confirmed |
-|---|---|---|---|
+| Finding | Target section | artifact:line | Confirmed | Sibling sweep |
+|---|---|---|---|---|
+| FM-1 not folded, change withdrawn | Non-goals | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:84` `a day could rename another session's live anchor` | T418a moved to Non-goals; PR03 and `oracle-t418a` removed from `series.toml` | `grep -n "T418a" docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md`: title, Rows, adopted decision, base-gate table and note updated |
+| FM-4 not folded, change withdrawn | Non-goals | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:85` `always-on hook that must scrub` | no `git` child is added by this release; Invariants no longer name one | `grep -n "git rev-parse" docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md`: no hits left |
+| FM-5 not folded, change withdrawn | Non-goals | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:85` `bound its time (FM-4, FM-5)` | same withdrawal as FM-4 | none |
+| FM-10 not folded, change withdrawn | Non-goals | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:86` `rename sites had no check (FM-10)` | same withdrawal as FM-1 | none |
+| FM-2 | §2 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:183` `the README SessionStart paragraph` | §2 Change names the README sentence, the anchor-spec.md sentence and the module docstring; Output artifacts names anchor-spec.md; pr02.md Files names all three | `grep -n "untouched for" plugins/session-workflow/README.md plugins/session-workflow/skills/compaction-survival/references/anchor-spec.md`: README.md:145, anchor-spec.md:141, both named in §2 |
+| FM-3 | Definition of Done | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:305` `if __name__ == '__main__':` | DoD requires the run-list registration; every prompt's rules carry it | `grep -c "run list" prompts/pr0*.md` in the series folder: 1, 1, 1, 2, 1 (pr04 already had one) |
+| FM-6 | §2 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:180` `stale: true` | §2 states outcome, tier and stale for the owned stale case; pr02.md repeats it | none |
+| FM-7 | §6 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:277` `placeholder sentence` | §6 acceptance requires the placeholder gone and five Fixed entries before the PR to main | none |
+| FM-8 | §5 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:226` `a load through the Skill tool` | §5 Problem names the measured load path, the unmeasured Skill-tool load, and narrows the "every other" claim to hooks.json; pr05.md forbids claiming a Skill-tool check | `grep -rn "CLAUDE_PLUGIN_ROOT" plugins/session-workflow --include=*.md --include=*.json`: only hooks.json lines outside the CHANGELOG |
+| FM-9 | §1 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:146` `still remains open` | §1 Change and pr01.md require the README and docstrings to state the 1 MB string and non-UNC network paths as still open | none |
+| FM-11 | §6 | `docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md:269` `public acts the owner authorized on 2026-12-06` | §6 quotes the owner's 2026-12-06 request with its date | none |
