@@ -20,11 +20,15 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import os
+import random
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -578,7 +582,7 @@ def test_a_cli_call_without_a_flag_dispatches_on_the_event_name():
 
 def test_acts_found_in_commands():
     def families(command: str, shell: str = 'bash') -> list[tuple[int, str | None]]:
-        return [(a.family, a.key) for a in gate.shell_acts(command, shell, cwd=None)]
+        return [(a.family, a.key) for a in gate.read_shell_acts(command, shell, cwd=None)]
 
     assert families('claude plugin update x@y') == [(2, 'x@y')]
     assert families('cd /tmp && claude.exe plugin install "a@b"') == [(2, 'a@b')]
@@ -625,7 +629,7 @@ def test_a_redirect_before_the_program_does_not_hide_it():
     """
 
     def families(command: str) -> list[tuple[int, str | None]]:
-        return [(a.family, a.key) for a in gate.shell_acts(command, 'bash', cwd=None)]
+        return [(a.family, a.key) for a in gate.read_shell_acts(command, 'bash', cwd=None)]
 
     assert families('&>> /c/tmp/f git config --global user.name foo') == [(4, 'user.name')]
     assert families('&>> f setx FOO bar') == [(3, 'FOO')]
@@ -653,6 +657,170 @@ def test_a_redirect_before_the_program_does_not_hide_it():
     assert families('&>> log.txt git config --global --get user.name') == []
 
 
+def _bash_families(command: str) -> list[tuple[int, str | None]]:
+    """The acts the new reader alone finds in a bash command (no 0.31.0 union)."""
+    return [(a.family, a.key) for a in gate.read_shell_acts(command, 'bash', cwd=None)]
+
+
+def _ps_families(command: str) -> list[tuple[int, str | None]]:
+    """The acts the new reader alone finds in a PowerShell command (no 0.31.0 union)."""
+    return [(a.family, a.key) for a in gate.read_shell_acts(command, 'powershell', cwd=None)]
+
+
+def _gate_families(command: str, shell: str = 'bash') -> list[tuple[int, str | None]]:
+    """The acts the gate finds: the new reader's and the 0.31.0 reader's."""
+    return [(a.family, a.key) for a in gate.shell_acts(command, shell, cwd=None)]
+
+
+def test_a_redirect_after_the_program_does_not_shift_its_arguments():
+    """A redirection may sit anywhere in a simple command; its target is never an argument.
+
+    `_args` kept the old two-character rule after the leading-redirect fix, so
+    `git &>> f config ...` read `f` as git's subcommand and no act was found.
+    """
+    f = _bash_families
+    assert f('git &>> f config --global user.name foo') == [(4, 'user.name')]
+    assert f('claude &>> f plugin install x@y') == [(2, 'x@y')]
+    assert f('claude plugin &>> f install x@y') == [(2, 'x@y')]
+    assert f('claude plugin marketplace &>> f add o/r') == [(2, 'o/r')]
+    assert f('git >f &>> f config --global user.name foo') == [(4, 'user.name')]
+    assert f('git config --global &>>f user.name foo') == [(4, 'user.name')]
+
+
+def test_every_bash_redirection_form_is_read_as_a_redirection():
+    """The `{name}>`, `<<<`, `>&word` and digit-led `<` forms are redirections in bash."""
+    f = _bash_families
+    # a {varname} redirection, before or after the program
+    assert f('{v}>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{v}>> f setx FOO bar') == [(3, 'FOO')]
+    assert f('{v}<> f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('git {v}>f config --global user.name foo') == [(4, 'user.name')]
+    # a here-string takes the next word as its operand; a heredoc is read as before
+    assert f('<<< x git config --global user.name foo') == [(4, 'user.name')]
+    assert f('<<<"a b" setx FOO bar') == [(3, 'FOO')]
+    assert f('git <<< x config --global user.name foo') == [(4, 'user.name')]
+    assert f('bash <<EOF\nsetx FOO bar\nEOF') == [(3, 'FOO')]
+    # `>&word` with a word that is not all digits names a file: `2f` is the target
+    assert f('>&2f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('>&2f setx FOO bar') == [(3, 'FOO')]
+    assert f('>& f setx FOO bar') == [(3, 'FOO')]
+    assert f('>&2 setx FOO bar') == [(3, 'FOO')]
+    # a digit-led input redirection
+    assert f('0<f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('git 0< f config --global user.name foo') == [(4, 'user.name')]
+    assert f('setx<f FOO bar') == [(3, 'FOO')]
+    # ordinary uses stay allowed
+    assert f('cat <<< x') == []
+    assert f('0<f cat') == []
+    assert f('echo a {fd}>f') == []
+    assert f('echo ${v}>f') == []
+    assert f('echo x >&2f') == []
+
+
+def test_bash_command_prefixes_do_not_hide_the_program():
+    """Assignments, prefix words with option values, reserved words and eval run the command."""
+    f = _bash_families
+    assert f('VAR="a b" git config --global user.name foo') == [(4, 'user.name')]
+    assert f("VAR='x' setx FOO bar") == [(3, 'FOO')]
+    assert f('env -u X git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -C /tmp setx FOO bar') == [(3, 'FOO')]
+    assert f('exec -a n claude plugin install x@y') == [(2, 'x@y')]
+    assert f('sudo -u u git config --global user.name foo') == [(4, 'user.name')]
+    assert f('nice -n 5 setx FOO bar') == [(3, 'FOO')]
+    assert f('timeout 5 git config --global user.name foo') == [(4, 'user.name')]
+    assert f('timeout -s KILL 5 setx FOO bar') == [(3, 'FOO')]
+    assert f('stdbuf -o0 setx FOO bar') == [(3, 'FOO')]
+    assert f('xargs -n 1 setx FOO') == [(3, 'FOO')]
+    assert f('eval git config --global user.name foo') == [(4, 'user.name')]
+    assert f('eval "setx FOO bar"') == [(3, 'FOO')]
+    assert f('! git config --global user.name foo') == [(4, 'user.name')]
+    assert f('if git config --global user.name foo; then :; fi') == [(4, 'user.name')]
+    assert f('while setx FOO bar; do :; done') == [(3, 'FOO')]
+    assert f('until setx FOO bar; do :; done') == [(3, 'FOO')]
+    assert f('coproc claude plugin install x@y') == [(2, 'x@y')]
+    assert f('for i in 1; do git config --global user.name foo; done') == [(4, 'user.name')]
+    assert f('if true; then :; else setx FOO bar; fi') == [(3, 'FOO')]
+    assert f('case a in a) git config --global user.name foo;; esac') == [(4, 'user.name')]
+    # ordinary uses stay allowed
+    assert f('nice -n 5 uv run pytest') == []
+    assert f('timeout 5 uv run pytest') == []
+    assert f('if true; then echo ok; fi') == []
+    assert f('env -u X git config --global --get user.name') == []
+
+
+def test_powershell_stream_redirections_are_read_as_redirections():
+    """`*>`, `*>>` and `*>&1` redirect every PowerShell stream; `*` is not a word there."""
+    f = _ps_families
+    assert f('claude plugin *>> r.txt install x@y') == [(2, 'x@y')]
+    assert f('git *> r.txt config --global user.name foo') == [(4, 'user.name')]
+    assert f('claude plugin marketplace *>&1 add owner/repo') == [(2, 'owner/repo')]
+    assert f('*>> r.txt setx FOO bar') == [(3, 'FOO')]
+    assert f('cmd /c *>> r.txt setx FOO bar') == [(3, 'FOO')]
+    assert f('cmd /c claude plugin *> r.txt install x@y') == [(2, 'x@y')]
+    assert f('Get-ChildItem *> out.txt') == []
+    # in bash `*` is a glob word before a redirection, as before
+    assert _bash_families('ls *> f') == []
+
+
+def test_cmd_written_with_the_git_bash_double_slash_is_a_wrapper():
+    """Git Bash turns `/c` into a drive path, so cmd is called with `//c` from it."""
+    for f in (_bash_families, _ps_families):
+        assert f('cmd //c setx FOO bar') == [(3, 'FOO')]
+        assert f('cmd //c git config --global user.name foo') == [(4, 'user.name')]
+        assert f('cmd //c claude plugin install x@y') == [(2, 'x@y')]
+        assert f('cmd.exe //C setx FOO bar') == [(3, 'FOO')]
+        assert f('cmd //c dir') == []
+
+
+def test_a_user_environment_variable_set_through_the_registry_or_start_process():
+    """Family 3 covers the registry key behind the user environment and a started setx."""
+    f = _ps_families
+    assert f('reg add HKCU\\Environment /v FOO /d bar /f') == [(3, 'FOO')]
+    assert f('reg delete "HKCU\\Environment" /v FOO /f') == [(3, 'FOO')]
+    assert f(
+        'reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" '
+        '/v FOO /d bar'
+    ) == [(3, 'FOO')]
+    assert _bash_families("reg add 'HKCU\\Environment' //v FOO //d bar //f") == [(3, 'FOO')]
+    assert f('Set-ItemProperty -Path HKCU:\\Environment -Name FOO -Value bar') == [(3, 'FOO')]
+    assert f("New-ItemProperty 'HKCU:\\Environment' -Name FOO -Value bar") == [(3, 'FOO')]
+    assert f('Remove-ItemProperty -Path HKCU:\\Environment -Name FOO') == [(3, 'FOO')]
+    assert f("Start-Process setx -ArgumentList 'FOO','bar'") == [(3, 'FOO')]
+    assert f("Start-Process -FilePath git -ArgumentList 'config --global user.name foo'") == [
+        (4, 'user.name')
+    ]
+    # reads and other keys stay allowed
+    assert f('reg query HKCU\\Environment /v FOO') == []
+    assert f('Get-ItemProperty -Path HKCU:\\Environment -Name FOO') == []
+    assert f('reg add HKCU\\Software\\App /v FOO /d bar') == []
+    assert f('Set-ItemProperty -Path HKCU:\\Software\\App -Name FOO -Value bar') == []
+    assert f('Start-Process notepad') == []
+
+
+def test_the_verification_bypasses_are_denied_on_a_go_on():
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash('git &>> f config --global user.name foo'))
+        _denied(box.bash('{v}>f setx FOO bar'))
+        _denied(box.bash('<<< x claude plugin install x@y'))
+        _denied(box.bash('>&2f git config --global user.name foo'))
+        _denied(box.bash('cmd //c setx FOO bar'))
+        _denied(box.powershell('claude plugin *>> r.txt install x@y'))
+        _denied(box.powershell('reg add HKCU\\Environment /v FOO /d bar /f'))
+        _allowed_silently(box.bash('timeout 5 uv run pytest 2>&1 >&2'))
+        _allowed_silently(box.powershell('Get-ChildItem *> out.txt'))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (3, 'deny'),
+            (2, 'deny'),
+            (4, 'deny'),
+            (3, 'deny'),
+            (2, 'deny'),
+            (3, 'deny'),
+        ], box.log()
+
+
 def test_a_leading_redirect_before_a_governed_act_is_denied_on_a_go_on():
     tmp, box = _sandbox()
     with tmp:
@@ -666,6 +834,1399 @@ def test_a_leading_redirect_before_a_governed_act_is_denied_on_a_go_on():
             (3, 'deny'),
             (2, 'deny'),
         ], box.log()
+
+
+def test_a_descriptor_close_glued_to_the_next_word_ends_at_the_dash():
+    """Bash's lexer ends `>&-` and `<&-` at the dash: `>&-git` is `>&-` then the word `git`.
+
+    `scan` closed the operator at the dash only when the word ended there, so it read
+    `-git` as a file target and no deny arm ran (2026-11-17 verification, third round).
+    """
+    f = _bash_families
+    # before the program
+    assert f('>&-git config --global user.name foo') == [(4, 'user.name')]
+    assert f('2>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('<&-claude plugin install x@y') == [(2, 'x@y')]
+    assert f('10>&-git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{fd}>&-setx FOO bar') == [(3, 'FOO')]
+    # after a prefix word, an assignment and a separator
+    assert f('env >&-git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env 2>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('VAR=x >&-git config --global user.name foo') == [(4, 'user.name')]
+    assert f('VAR=x <&-claude plugin install x@y') == [(2, 'x@y')]
+    assert f('true; >&-setx FOO bar') == [(3, 'FOO')]
+    assert f('true; 2>&-claude plugin install x@y') == [(2, 'x@y')]
+    # between the program and its arguments
+    assert f('git >&-config --global user.name foo') == [(4, 'user.name')]
+    assert f('claude >&-plugin install x@y') == [(2, 'x@y')]
+    assert f('claude plugin >&-install x@y') == [(2, 'x@y')]
+    assert f('git config >&---global user.name foo') == [(4, 'user.name')]
+    # a digit after `>&` still makes a file target unless the word ends: bash writes
+    # to `1-git` or `2git` and runs `config`, which is no act
+    assert f('>&1-git config --global user.name foo') == []
+    assert f('>&2git config --global user.name foo') == []
+    assert f('2>&1-git config --global user.name foo') == []
+    # ordinary closes stay allowed
+    assert f('exec 3>&-') == []
+    assert f('ls >&-') == []
+
+
+def test_a_redirection_between_an_option_and_its_value_does_not_spend_the_value():
+    """Bash removes a redirection wherever it stands; the option still takes the next word.
+
+    `_program_index` let the option-value counter consume the operator, so the operator's
+    target read as the program (2026-11-17 verification, third round). The forms with
+    `<<<` and `env -C >f .` were denied at 065f5d6 and allowed at 3231ee4: a regression.
+    """
+    f = _bash_families
+    assert f('env -u >f X git config --global user.name foo') == [(4, 'user.name')]
+    assert f('exec -a >f n setx FOO bar') == [(3, 'FOO')]
+    assert f('timeout -s >f KILL 5 claude plugin install x@y') == [(2, 'x@y')]
+    assert f('nice -n 2>&1 5 git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env --unset >f X setx FOO bar') == [(3, 'FOO')]
+    assert f('stdbuf -o >f L git config --global user.name foo') == [(4, 'user.name')]
+    assert f('xargs -I >f {} git config --global user.name foo') == [(4, 'user.name')]
+    assert f('sudo -u >f root git config --global user.name foo') == [(4, 'user.name')]
+    assert f('if env -u >f X git config --global user.name foo; then :; fi') == [(4, 'user.name')]
+    assert f('true; env -u >f X git config --global user.name foo') == [(4, 'user.name')]
+    # a redirection target spends no operand either: the duration is still the next word
+    assert f('timeout >f 5 setx FOO bar') == [(3, 'FOO')]
+    # the regression from 3231ee4
+    assert f('env -C >f . git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -u <<< x X git config --global user.name foo') == [(4, 'user.name')]
+    assert f('exec -a <<< x n setx FOO bar') == [(3, 'FOO')]
+    assert f('sudo -u <<< x root claude plugin install x@y') == [(2, 'x@y')]
+    # ordinary commands stay allowed
+    assert f('env -u >f X uv run pytest') == []
+    assert f('timeout -s >f KILL 5 uv run pytest') == []
+
+
+def test_the_third_round_bypasses_are_denied_on_a_go_on():
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash('>&-git config --global user.name foo'))
+        _denied(box.bash('claude plugin >&-install x@y'))
+        _denied(box.bash('env -u >f X setx FOO bar'))
+        _denied(box.bash('sudo -u <<< x root claude plugin install x@y'))
+        _allowed_silently(box.bash('>&1-git config --global user.name foo'))
+        _allowed_silently(box.bash('timeout -s >f KILL 5 uv run pytest'))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (2, 'deny'),
+            (3, 'deny'),
+            (2, 'deny'),
+        ], box.log()
+
+
+_BLANKS = (' ', '\t', '  ')
+
+
+def test_a_descriptor_close_with_blanks_before_the_dash_ends_at_the_dash():
+    """After `>&` or `<&` bash's lexer skips blanks and returns a `-` as its own token.
+
+    `declare -f` prints `>& -PROG a b` as `PROG a b 1>&-`. `scan` closed the operator at the
+    dash only when the dash touched the `&`, so `>& -git` read `-git` as a file target and no
+    deny arm ran (2026-11-17 verification, fourth round). In an option-value slot this was a
+    regression: `env -u >& -X git ...` was denied at 065f5d6 and allowed at dad20b5.
+    """
+    f = _bash_families
+    for s in _BLANKS:
+        # before the program
+        assert f(f'>&{s}-git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'2>&{s}-setx FOO bar') == [(3, 'FOO')], s
+        assert f(f'<&{s}-claude plugin install x@y') == [(2, 'x@y')], s
+        assert f(f'{{fd}}>&{s}-git config --global user.name foo') == [(4, 'user.name')], s
+        # after an assignment, a prefix word and a separator
+        assert f(f'VAR=x >&{s}-git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'env 2>&{s}-setx FOO bar') == [(3, 'FOO')], s
+        assert f(f'true; <&{s}-claude plugin install x@y') == [(2, 'x@y')], s
+        # between the program and its arguments
+        assert f(f'git >&{s}-config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'git config >&{s}---global user.name foo') == [(4, 'user.name')], s
+        assert f(f'claude >&{s}-plugin install x@y') == [(2, 'x@y')], s
+        # the regression: in an option-value slot and between git's arguments
+        assert f(f'env -u >&{s}-X git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'exec -a >&{s}-n git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'sudo -u >&{s}-root git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'env -C >&{s}-. git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'timeout -s >&{s}-KILL 5 setx FOO bar') == [(3, 'FOO')], s
+        assert f(f'nice -n >&{s}-5 git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'stdbuf -o >&{s}-L claude plugin install x@y') == [(2, 'x@y')], s
+        assert f(f'xargs -I >&{s}-{{}} git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'ionice -c >&{s}-2 git config --global user.name foo') == [(4, 'user.name')], s
+        assert f(f'git config --global user.name {{fd}}>&{s}-foo') == [(4, 'user.name')], s
+        assert f(f'git -C {{fd}}>&{s}-. config --global user.name foo') == [(4, 'user.name')], s
+    # a digit after `>&` still makes a file target, and a spaced digit is still a copy
+    assert f('>& 2 setx FOO bar') == [(3, 'FOO')]
+    assert f('>&1-git config --global user.name foo') == []
+    assert f('2>&1-git config --global user.name foo') == []
+    assert f('>&2git config --global user.name foo') == []
+    # ordinary closes and copies stay allowed
+    assert f('ls >& -') == []
+    assert f('exec 3>& -') == []
+    assert f('cmd 2>& 1') == []
+    # the forms denied before stay denied
+    assert f('>&- git config --global user.name foo') == [(4, 'user.name')]
+    assert f('>&-git config --global user.name foo') == [(4, 'user.name')]
+    assert f('2>&1 git config --global user.name foo') == [(4, 'user.name')]
+
+
+def test_a_digit_or_name_glued_before_and_greater_is_a_word():
+    """Before `&>` and `&>>` a glued number or `{name}` is a word, not a descriptor.
+
+    `declare -f` prints `timeout 5&>f PROG a b` as `timeout 5 PROG a b &> f`. `scan` dropped
+    the number as a descriptor, so the governed program was spent as timeout's duration
+    (2026-11-17 verification, fourth round; present at 065f5d6 too).
+    """
+    f = _bash_families
+    assert f('timeout 5&>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('timeout -s KILL 5&>f setx FOO bar') == [(3, 'FOO')]
+    assert f('timeout --kill-after V 5&>> f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('nice -n 5&>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('xargs -n 1&>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -u 1&>>f git config --global user.name foo') == [(4, 'user.name')]
+    # bash runs `n` and `{v}` here, so there is no act
+    assert f('exec -a 2&>f n git config --global user.name foo') == []
+    assert f('{v}&>f git config --global user.name foo') == []
+    # before an operator that takes a descriptor the number is still a descriptor
+    assert f('5>f setx FOO bar') == [(3, 'FOO')]
+    assert f('5<&-setx FOO bar') == [(3, 'FOO')]
+    # ordinary commands stay allowed
+    assert f('timeout 5&>f uv run pytest') == []
+    assert f('nice -n 5&>f make') == []
+
+
+def test_the_fourth_round_bypasses_are_denied_on_a_go_on():
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash('>& -git config --global user.name foo'))
+        _denied(box.bash('2>&\t-setx FOO bar'))
+        _denied(box.bash('env -u >& -X git config --global user.name foo'))
+        _denied(box.bash('timeout 5&>f claude plugin install x@y'))
+        _allowed_silently(box.bash('ls >& -'))
+        _allowed_silently(box.bash('timeout 5&>f uv run pytest'))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (3, 'deny'),
+            (4, 'deny'),
+            (2, 'deny'),
+        ], box.log()
+
+
+def test_a_descriptor_head_is_read_only_from_its_literal_text_as_bash_reads_it():
+    """A word before `>` or `<` names a descriptor only as bash's lexer takes it.
+
+    Bash takes a number only when the word is ASCII digits, with no escape or quote, that
+    fit in 2147483647, and a `{name}` only when the word is `{`, an ASCII identifier or an
+    array reference, and `}`. `declare -f` prints `env -u \\5>f PROG a` as
+    `env -u \\5 PROG a > f` and `{a[0]}>f PROG a` as `PROG a {a[0]}> f`. `scan` took any
+    `str.isdigit()` text (`\\5`, `2`) and only a bare `{name}`, so a prefix option spent
+    the program as its value, or the program was read as `{a[0]}` (2026-11-21 measurement).
+    """
+    f = _bash_families
+    # an escaped, quoted, non-ASCII or too large number is a word: the option's value
+    assert f('env -u \\5>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -u "5">f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('env -C \u00b2>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('exec -a 2147483648>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('git config --global user.name \\{x}>f') == [(4, 'user.name')]
+    # and as the first word it is the program bash runs, so there is no act
+    assert f('2147483648>f setx FOO bar') == []
+    assert f('\\5>f setx FOO bar') == []
+    assert f('\\{ab}>f git config --global user.name foo') == []
+    # ASCII digits that fit are a descriptor, leading zeros and all
+    assert f('exec -a 2147483647>f n setx FOO bar') == [(3, 'FOO')]
+    assert f('0005>f setx FOO bar') == [(3, 'FOO')]
+    assert f('00000000002147483647>f setx FOO bar') == [(3, 'FOO')]
+    # an identifier or an array reference between braces is a descriptor variable
+    assert f('{a[0]}>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{a[i+1]}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[b[0]]}>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('{a["x"]}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[1]}<>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('{a[0]}>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('{_}>f setx FOO bar') == [(3, 'FOO')]
+    assert f('{A9}>f setx FOO bar') == [(3, 'FOO')]
+    # anything else between braces is a word, which bash runs
+    assert f('{9a}>f git config --global user.name foo') == []
+    assert f('{a[0]x}>f git config --global user.name foo') == []
+    assert f('{a[0][1]}>f git config --global user.name foo') == []
+    assert f('{a[]}>f git config --global user.name foo') == []
+    assert f('{a\\b}>f git config --global user.name foo') == []
+    assert f('{\u00e9}>f git config --global user.name foo') == []
+
+
+def test_a_backslash_newline_is_removed_before_the_words_are_read():
+    """Outside single quotes and heredoc bodies bash deletes a backslash-newline first.
+
+    `declare -f` prints `sudo -u >& \\<newline>-V PROG a` as `sudo -u V PROG a 1>&-`;
+    `scan` read the backslash-newline only inside a word, so an operator's look-ahead
+    stopped at it (2026-11-21 measurement).
+    """
+    f = _bash_families
+    assert f('sudo -u >& \\\n-V git config --global user.name foo') == [(4, 'user.name')]
+    assert f('>\\\n&2 setx FOO bar') == [(3, 'FOO')]
+    assert f('<\\\n<<x setx FOO bar') == [(3, 'FOO')]
+    assert f('{a[0]}\\\n>f git config --global user.name foo') == [(4, 'user.name')]
+    assert f('5>\\\nf setx FOO bar') == [(3, 'FOO')]
+    assert f('env -u \\\n>f X git config --global user.name foo') == [(4, 'user.name')]
+    assert f('git con\\\nfig --global user.name foo') == [(4, 'user.name')]
+    assert f('claude plugin "in\\\nstall" x@y') == [(2, 'x@y')]
+    # a comment ends at the newline even after a backslash, as bash reads it
+    assert f('true # c \\\nsetx FOO bar') == [(3, 'FOO')]
+    # inside single quotes and a quoted heredoc's body the pair stays
+    assert f("echo 'a\\\nsetx FOO bar'") == []
+    assert f("cat <<'EOF'\na\\\nsetx FOO bar\nEOF") == []
+
+
+def test_and_and_or_pipe_and_are_separators_before_a_redirection():
+    """`&&` and `|&` are control operators: their `&` does not start `&>` or `&>>`.
+
+    `declare -f` prints `true&&>& -PROG a` as `true && PROG a 1>&-` and `true|&>& -PROG a` as
+    `true 2>&1 | PROG a 1>&-`; `scan` read `&>&` as one operator (2026-11-21 measurement).
+    """
+    f = _bash_families
+    assert f('true&&>& -git config --global user.name foo') == [(4, 'user.name')]
+    assert f('true&&>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('true&&>&\t-claude plugin install x@y') == [(2, 'x@y')]
+    assert f('true|&>& -git config --global user.name foo') == [(4, 'user.name')]
+    assert f('true|&>&-setx FOO bar') == [(3, 'FOO')]
+    assert f('true&&>f claude plugin install x@y') == [(2, 'x@y')]
+    assert f('true && >& -setx FOO bar') == [(3, 'FOO')]
+    # ordinary commands stay allowed
+    assert f('make&&>&2 echo ok') == []
+    assert f('true&&ls >& -') == []
+    assert f('uv run pytest |& tail -5') == []
+
+
+def test_the_bash_reading_recipes_are_denied_on_a_go_on():
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash('{a[0]}>f git config --global user.name foo'))
+        _denied(box.bash('>\\\n&2 setx FOO bar'))
+        _denied(box.bash('true&&>& -git config --global user.name foo'))
+        _allowed_silently(box.bash('make&&>&2 echo ok'))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (3, 'deny'),
+            (4, 'deny'),
+        ], box.log()
+
+
+# ------------------------------------------------- the union with the 0.31.0 reader
+
+FROZEN_FILE = HERE / 'owner_acts_gate_0_31_0.py'
+# owner_acts_gate.py at 065f5d6, byte for byte the copy installed as session-workflow 0.31.0
+FROZEN_SHA256 = '3faddce7f54ad61908331318b06f59475127524ae69e99b9c630fe4894790af5'
+
+
+@contextlib.contextmanager
+def _frozen_reader(reader):
+    """The gate's loaded 0.31.0 reader replaced by `reader` for the block, then restored."""
+    real = gate._frozen_reader
+    gate._frozen_reader = lambda: reader
+    try:
+        yield
+    finally:
+        gate._frozen_reader = real
+
+
+class _FakeReader:
+    """A stand-in for the 0.31.0 module: `shell_acts` returns `acts` or raises `error`, after
+    `delay` seconds; each call appends '0.31.0' to `order` when one is given."""
+
+    def __init__(self, acts=(), error: Exception | None = None, delay: float = 0.0, order=None):
+        self.acts, self.error, self.calls = list(acts), error, []
+        self.delay, self.order = delay, order
+
+    def shell_acts(self, command, shell, cwd, depth=0):
+        self.calls.append((command, shell, depth))
+        if self.order is not None:
+            self.order.append('0.31.0')
+        time.sleep(self.delay)
+        if self.error is not None:
+            raise self.error
+        return list(self.acts)
+
+
+def test_the_frozen_copy_is_the_0_31_0_file_byte_for_byte():
+    import hashlib
+
+    assert hashlib.sha256(FROZEN_FILE.read_bytes()).hexdigest() == FROZEN_SHA256
+    reader = gate._frozen_reader()
+    assert reader is not None, 'the gate did not load the frozen reader'
+    assert Path(reader.__file__).resolve() == FROZEN_FILE.resolve(), reader.__file__
+    assert reader.Act is not gate.Act
+
+
+def test_what_only_the_0_31_0_reader_finds_is_denied():
+    """The gate denies what 0.31.0 denies, through a frozen copy of the 0.31.0 reader.
+
+    Each command here was allowed by the reader rewrite alone and denied by 0.31.0 (the
+    2026-11-21 measurement against bash's parser): a divergence of the new tokenizer from
+    bash must not make the gate weaker than the release it replaces.
+    """
+    frozen_only = (
+        ('env -u \\5>f git config --global user.name foo', [(4, 'user.name')]),
+        ('git config --global user.name \\{x}>f', [(4, 'user.name')]),
+        ('env -C \u00b2>f git config --global user.name foo', [(4, 'user.name')]),
+        ('exec -a 2147483648>f claude plugin install x@y', [(2, 'x@y')]),
+        ('sudo -u >& \\\n-V git config --global user.name foo', [(4, 'user.name')]),
+    )
+    for command, expected in frozen_only:
+        assert _gate_families(command) == expected, command
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command, _ in frozen_only:
+            _denied(box.bash(command))
+        assert [(e['family'], e['decision']) for e in box.log()] == [
+            (4, 'deny'),
+            (4, 'deny'),
+            (4, 'deny'),
+            (2, 'deny'),
+            (4, 'deny'),
+        ], box.log()
+    # bash runs `2147483648` and `5` here, so the new reader finds no act; 0.31.0 took the
+    # word for a descriptor and denied, and the gate still does, through the frozen copy
+    for command in ('2147483648>f setx FOO bar', '\\5>f setx FOO bar'):
+        assert _bash_families(command) == [], command
+        assert _gate_families(command) == [(3, 'FOO')], command
+
+
+def test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once():
+    plugin = gate.Act(2, 'shell', 'x@y', 'claude plugin update x@y')
+    other = gate.Act(3, 'shell', 'FOO', 'setx FOO')
+    write = gate.Act(1, 'shell-write', 'CLAUDE.md', 'shell write to CLAUDE.md')
+    fake = _FakeReader([plugin, other, write])
+    with _frozen_reader(fake):
+        found = gate.shell_acts('claude plugin update x@y; echo ok', 'bash', None)
+        # the same family and key is one act; the new reader's comes first
+        assert [(a.family, a.arm, a.key) for a in found] == [
+            (2, 'shell', 'x@y'),
+            (3, 'shell', 'FOO'),
+            (1, 'shell-write', 'CLAUDE.md'),
+        ], found
+        assert all(isinstance(a, gate.Act) for a in found), found
+        # the union runs once, at the top level: not again inside a wrapper or a script
+        fake.calls.clear()
+        gate.shell_acts('bash -c "echo a" && bash <<EOF\necho b\nEOF', 'bash', None)
+        assert fake.calls == [('bash -c "echo a" && bash <<EOF\necho b\nEOF', 'bash', 0)], (
+            fake.calls
+        )
+    # the frozen reader's family-1 shell write is observed, never denied
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _frozen_reader(_FakeReader([write])):
+        box.prompt(GO_ON)
+        _allowed_silently(box.bash('echo ok'))
+        assert [(e['family'], e['arm'], e['decision']) for e in box.log()] == [
+            (1, 'shell-write', 'observe')
+        ], box.log()
+
+
+def test_what_only_the_new_reader_finds_stays_denied():
+    """A reserved word hid the program from 0.31.0: a real command of the owner's sessions."""
+    commands = (
+        'for p in a b; do claude plugin update "$p"; done',
+        'for p in a b; do claude plugin update "$p" 2>&1 | tail -1; done',
+    )
+    frozen = gate._frozen_reader()
+    for command in commands:
+        assert frozen.shell_acts(command, 'bash', None) == [], command
+        assert _gate_families(command) == [(2, '$p')], command
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command in commands:
+            _denied(box.bash(command))
+
+
+@contextlib.contextmanager
+def _gate_state():
+    """The gate's state and log in a temporary folder for the block; yields the log's lines."""
+    saved = os.environ.get(gate.STATE_DIR_ENV)
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ[gate.STATE_DIR_ENV] = folder
+        lines: list[dict] = []
+        try:
+            yield lines
+        finally:
+            if saved is None:
+                os.environ.pop(gate.STATE_DIR_ENV, None)
+            else:
+                os.environ[gate.STATE_DIR_ENV] = saved
+            log = Path(folder) / 'log.ndjson'
+            if log.is_file():
+                lines.extend(json.loads(x) for x in log.read_text(encoding='utf-8').splitlines())
+
+
+def test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts():
+    fake = _FakeReader(error=RecursionError('frozen reader failed'))
+    with _frozen_reader(fake):
+        with _gate_state() as log:
+            assert _gate_families('claude plugin update x@y') == [(2, 'x@y')]
+            assert _gate_families('git status') == []
+        assert fake.calls, 'the frozen reader was not called'
+        assert [(e['reader'], e['error']) for e in log] == [('0.31.0', 'RecursionError')] * 2, log
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(box.bash('for p in a b; do claude plugin update "$p"; done'))
+            assert 'claude plugin update $p' in reason, reason
+    # a reader that cannot be loaded at all is the same as one that finds nothing
+    with _frozen_reader(None):
+        assert _gate_families('setx FOO bar') == [(3, 'FOO')]
+
+
+def _reader_failures(log: list[dict], reader: str) -> list[dict]:
+    return [e for e in log if e.get('event') == 'reader-failed' and e.get('reader') == reader]
+
+
+def _decisions(log: list[dict]) -> list[tuple[int, str]]:
+    return [(e['family'], e['decision']) for e in log if 'family' in e]
+
+
+def test_a_word_of_more_than_4300_digits_before_a_redirection_keeps_the_0_31_0_verdict():
+    """A run of ASCII digits glued before `>` is read as a descriptor only when it fits.
+
+    `_bash_descriptor_head` called `int()` on the digits, and Python 3.11+ refuses a
+    string of more than 4300 digits with ValueError. The exception left `shell_acts`
+    before the 0.31.0 reader ran, and `main()`, which swallows every exception, let the
+    command run: `git config --global user.name foo 1...1>f` (5000 digits) was denied by
+    0.31.0 and allowed by the union (2026-11-21 review, reproduced by the supervisor).
+    """
+    digits = '1' * 5000
+    after = 'git config --global user.name foo ' + digits + '>f'
+    before = digits + '>f git config --global user.name foo'
+    frozen = gate._frozen_reader()
+    assert [(a.family, a.key) for a in frozen.shell_acts(after, 'bash', None)] == [(4, 'user.name')]
+    # bash runs git here: the digits are too large for a descriptor, so they are an argument
+    assert _bash_families(after) == [(4, 'user.name')]
+    assert _gate_families(after) == [(4, 'user.name')]
+    # first, the digits are the program bash runs; 0.31.0 took them for a descriptor and
+    # denied, and the gate decides as 0.31.0 does
+    assert _bash_families(before) == []
+    expected = [(a.family, a.key) for a in frozen.shell_acts(before, 'bash', None)]
+    assert expected == [(4, 'user.name')]
+    assert _gate_families(before) == expected
+    # leading zeros do not count: bash reads `0...05>` as descriptor 5, however long
+    assert _bash_families('0' * 5000 + '5>f setx FOO bar') == [(3, 'FOO')]
+    assert _bash_families('0' * 5000 + '>f setx FOO bar') == [(3, 'FOO')]
+    assert _bash_families('0' * 5000 + '2147483648>f setx FOO bar') == []
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        _denied(box.bash(after))
+        _denied(box.bash(before))
+        assert _decisions(box.log()) == [(4, 'deny'), (4, 'deny')], box.log()
+
+
+@contextlib.contextmanager
+def _new_reader_raises(error: Exception):
+    """The gate's new reader replaced, for the block, by one that raises `error`."""
+    real = gate.read_shell_acts
+
+    def raising(*args, **kwargs):
+        raise error
+
+    gate.read_shell_acts = raising
+    try:
+        yield
+    finally:
+        gate.read_shell_acts = real
+
+
+def test_an_error_inside_the_new_reader_leaves_the_0_31_0_readers_acts():
+    """A failure of the new reader must not drop what the 0.31.0 reader finds.
+
+    `shell_acts` called the new reader first, so its exception left before the 0.31.0
+    reader ran, and `main()` let the command run (2026-11-21 review).
+    """
+    with _new_reader_raises(ValueError('new reader failed')):
+        with _gate_state() as failures:
+            assert _gate_families('git config --global user.name foo') == [(4, 'user.name')]
+            assert _gate_families('setx FOO bar') == [(3, 'FOO')]
+            assert _gate_families('git status') == []
+        assert len(failures) == 3, failures
+        assert all(e['event'] == 'reader-failed' and e['reader'] == 'new' for e in failures)
+        assert {e['error'] for e in failures} == {'ValueError'}, failures
+        # the line names no text of the call
+        assert 'new reader failed' not in json.dumps(failures), failures
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(box.bash('git config --global user.name foo'))
+            assert 'git config --global' in reason, reason
+            _allowed_silently(box.bash('git status'))
+            assert _decisions(box.log()) == [(4, 'deny')], box.log()
+            assert _reader_failures(box.log(), 'new'), box.log()
+
+
+@contextlib.contextmanager
+def _frozen_file(path: Path):
+    """The 0.31.0 reader loaded afresh from `path` for the block, then the real one back."""
+    real_file, real_cache = gate._FROZEN_FILE, list(gate._frozen_cache)
+    gate._FROZEN_FILE = path
+    gate._frozen_cache.clear()
+    try:
+        yield
+    finally:
+        gate._FROZEN_FILE = real_file
+        gate._frozen_cache[:] = real_cache
+
+
+def test_a_missing_or_broken_0_31_0_copy_is_logged_and_the_new_reader_goes_on():
+    """Without the frozen copy the gate reads with the new reader alone, and says so in its log."""
+    with tempfile.TemporaryDirectory() as folder:
+        broken = Path(folder) / 'broken.py'
+        broken.write_text("raise ImportError('broken copy')\n", encoding='utf-8')
+        for path in (Path(folder) / 'absent.py', broken):
+            tmp, box = _sandbox(inproc=True)
+            with tmp, _frozen_file(path):
+                box.prompt(GO_ON)
+                _allowed_silently(box.bash('git status'))
+                assert gate._frozen_cache == [None], gate._frozen_cache
+                assert _decisions(box.log()) == [], box.log()
+                failures = _reader_failures(box.log(), '0.31.0')
+                assert len(failures) == 1, box.log()
+                assert failures[0]['error'] in ('FileNotFoundError', 'ImportError'), failures
+                assert 'broken copy' not in json.dumps(box.log())
+                # loaded once per process: a second call logs nothing more about it
+                reason = _denied(box.bash('setx FOO bar'))
+                assert 'environment variable' in reason, reason
+                assert _decisions(box.log()) == [(3, 'deny')], box.log()
+                assert len(_reader_failures(box.log(), '0.31.0')) == 1, box.log()
+    assert gate._frozen_reader() is not None
+
+
+def test_ordinary_commands_have_no_act_in_either_reader():
+    commands = (
+        'git status',
+        'git log --oneline -5 2>&1 | head',
+        'uv run --no-project python -m pytest -q',
+        'timeout 5 uv run pytest &>> log.txt',
+        'cat <<< x',
+        'for f in *.py; do ruff check "$f"; done',
+        'git config --global --get user.name',
+        'claude plugin marketplace list',
+        'ls 2>&1 > out.txt',
+    )
+    frozen = gate._frozen_reader()
+    for command in commands:
+        for shell in ('bash', 'powershell'):
+            assert gate.shell_acts(command, shell, None) == [], (command, shell)
+            assert frozen.shell_acts(command, shell, None) == [], (command, shell)
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for command in commands:
+            _allowed_silently(box.bash(command))
+        assert box.log() == [], box.log()
+
+
+# ------------------------------------------------- time: the 0.31.0 reader first
+
+
+@contextlib.contextmanager
+def _reader_timing(budget: float, ceiling: float, clock=None):
+    """The new reader's budget and the hook's ceiling (seconds) for the block, and the gate's
+    clock when one is given; then the gate's own values back."""
+    values = {'NEW_READER_BUDGET': budget, 'HOOK_CEILING': ceiling}
+    if clock is not None:
+        values['_clock'] = clock
+    saved = {name: getattr(gate, name) for name in values if hasattr(gate, name)}
+    for name, value in values.items():
+        setattr(gate, name, value)
+    try:
+        yield
+    finally:
+        for name in values:
+            if name in saved:
+                setattr(gate, name, saved[name])
+            else:
+                delattr(gate, name)
+
+
+@contextlib.contextmanager
+def _new_reader(reader):
+    """The gate's new reader replaced by `reader` for the block, then restored."""
+    real = gate.read_shell_acts
+    gate.read_shell_acts = reader
+    try:
+        yield
+    finally:
+        gate.read_shell_acts = real
+
+
+class _SlowReader:
+    """A new reader that works for `cap` seconds, passing the gate's checkpoint between units
+    of work as the real reader does, then finds an act of its own (`late@reader`)."""
+
+    def __init__(self, cap: float = 3.0, order=None):
+        self.cap, self.order, self.runs = cap, order, []
+
+    def __call__(self, command, shell, cwd, depth=0):
+        if self.order is not None:
+            self.order.append('new')
+        start = time.perf_counter()
+        try:
+            while time.perf_counter() - start < self.cap:
+                checkpoint = getattr(gate, '_checkpoint', None)
+                if checkpoint is not None:
+                    checkpoint()
+                time.sleep(0.005)
+        finally:
+            self.runs.append(time.perf_counter() - start)
+        return [gate.Act(2, 'shell', 'late@reader', 'claude plugin install late@reader')]
+
+
+class _StepClock:
+    """A clock for the gate that moves `step` seconds each time it is read."""
+
+    def __init__(self, step: float):
+        self.step, self.now, self.reads = step, 1000.0, 0
+
+    def __call__(self) -> float:
+        self.reads += 1
+        self.now += self.step
+        return self.now
+
+
+def _pre_tool_use_inproc(box: Sandbox, command: str) -> tuple[subprocess.CompletedProcess, float]:
+    """The hook's PreToolUse arm on a Bash command, in this process (never the replayed
+    `Sandbox.run`), and its wall time in seconds."""
+    raw = json.dumps(
+        {
+            'session_id': SESSION,
+            'transcript_path': str(box.root / 't.jsonl'),
+            'cwd': str(box.repo),
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Bash',
+            'tool_input': {'command': command},
+        }
+    ).encode('utf-8')
+    start = time.perf_counter()
+    proc = box._run_inproc(raw, ['--pre-tool-use'])
+    return proc, time.perf_counter() - start
+
+
+def _timeouts(log: list[dict]) -> list[tuple[str, str]]:
+    return [(e['reader'], e['error']) for e in log if e.get('event') == 'reader-timeout']
+
+
+def test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands():
+    """The new reader runs within a budget of its own; past it, the 0.31.0 reader's acts stand.
+
+    A word of 24,000 digits glued before `>` took the new reader 10.4 s and the 0.31.0 reader
+    0.3 s, so the hook outran its 10-second limit, and a hook that times out decides nothing
+    (2026-11-21 verification). The new reader now stops at its deadline between units of
+    work, the stop is logged, and the gate decides with the 0.31.0 reader's acts.
+    """
+    # the git config act is authorized, so the 0.31.0 reader's verdict is allow and the new
+    # reader runs (where that verdict is deny, it does not run at all)
+    slow = _SlowReader()
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+        box.prompt(_GIT_CONFIG_OK)
+        proc, elapsed = _pre_tool_use_inproc(box, 'git config --global user.name foo')
+        _allowed_silently(proc)
+        log = box.log()
+    assert elapsed < 0.3 + 0.7, elapsed
+    assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+    assert _decisions(log) == [(4, 'allow')], log
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+    assert _reader_failures(log, 'new') == [], log
+    # the real reader stops between its units of work: 5000 words, and the deadline passes
+    # after about 50 reads of a clock that moves 10 ms each time it is read
+    clock = _StepClock(0.01)
+    command = 'git config --global user.name foo ' + 'a ' * 5000
+    with _reader_timing(budget=0.5, ceiling=5.0, clock=clock), _gate_state() as log:
+        assert _gate_families(command) == [(4, 'user.name')]
+    assert 1 < clock.reads < 200, clock.reads
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+
+
+def test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves():
+    """The 0.31.0 reader runs first, as 0.31.0 ran it; where its verdict is allow (here its one
+    act is authorized), the new reader gets what is left of the hook's ceiling, and none when
+    the ceiling has passed (2026-11-21 verification); the allow stands."""
+    git = gate.Act(4, 'shell', 'user.name', 'git config --global user.name')
+    for delay, runs in ((0.7, True), (1.3, False)):
+        order: list[str] = []
+        slow = _SlowReader(order=order)
+        tmp, box = _sandbox(inproc=True)
+        with (
+            tmp,
+            _reader_timing(budget=5.0, ceiling=1.0),
+            _new_reader(slow),
+            _frozen_reader(_FakeReader([git], delay=delay, order=order)),
+        ):
+            box.prompt(_GIT_CONFIG_OK)
+            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            _allowed_silently(proc)
+            log = box.log()
+        assert order == (['0.31.0', 'new'] if runs else ['0.31.0']), (delay, order)
+        assert elapsed < max(delay, 1.0) + 0.4, (delay, elapsed)
+        if runs:
+            assert slow.runs[0] < 1.0 - delay + 0.3, (delay, slow.runs)
+        assert _decisions(log) == [(4, 'allow')], log
+        assert _timeouts(log) == [('new', 'ReaderTimeoutError')], (delay, log)
+
+
+# --------------------------------- the decision: the 0.31.0 reader decides first
+
+_REAL_NEW_READER = gate.read_shell_acts
+_LOOP = 'for p in a b; do claude plugin update "$p"; done'  # only the new reader reads it
+_GIT_CONFIG_OK = 'pode alterar o git config global.'
+_PLUGIN_OK = 'pode atualizar o claude plugin.'
+
+
+def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
+    """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
+    harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
+    reading, which runs the new reader again and decides without the hook's deadline."""
+    return _pre_tool_use_inproc(box, command)[0]
+
+
+class _CountingReader:
+    """The new reader with each command it reads recorded in `calls`; it returns `acts`
+    when given, else what the real new reader finds."""
+
+    def __init__(self, acts=None):
+        self.calls: list[str] = []
+        self.acts = acts
+
+    def __call__(self, command, shell, cwd, depth=0):
+        self.calls.append(command)
+        if self.acts is not None:
+            return list(self.acts)
+        return _REAL_NEW_READER(command, shell, cwd, depth)
+
+
+def test_a_command_the_0_31_0_reader_denies_is_denied_without_the_new_reader():
+    """When an act of the 0.31.0 reader is not authorized the verdict is deny whatever the new
+    reader finds, so the hook denies at once, with the 0.31.0 reader's acts, and never runs the
+    new reader. Running it anyway added its time to a deny that 0.31.0 gave in time: the hook
+    then outran its 10 s (2026-11-22 verification, 18,000 `setx` acts and a UNC path word)."""
+    commands = (
+        'git config --global user.name foo',
+        'setx FOO bar; ' + _LOOP,  # the loop's act is the new reader's alone
+        '2147483648>f setx FOO bar',  # the 0.31.0 reader's alone
+    )
+    frozen = gate._frozen_reader()
+    counting = _CountingReader()
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _new_reader(counting):
+        box.prompt(GO_ON)
+        expected = []
+        for command in commands:
+            acts = frozen.shell_acts(command, 'bash', str(box.repo))
+            assert acts, command
+            reason = _denied(_hook(box, command))
+            for act in acts:
+                assert act.summary in reason, (command, reason)
+            assert 'claude plugin update $p' not in reason, reason
+            expected += [(a.family, a.arm, a.key, 'deny') for a in acts]
+        log = box.log()
+    assert counting.calls == [], counting.calls
+    assert [(e['family'], e['arm'], e['key'], e['decision']) for e in log] == expected, log
+
+
+def test_a_command_the_0_31_0_reader_allows_is_read_by_the_new_reader_too():
+    """With no act of the 0.31.0 reader, or all of them authorized, the new reader runs and an
+    act only it finds is denied; in observe mode nothing is denied and it runs as well."""
+    for prompt, command, decisions in (
+        (GO_ON, _LOOP, [(2, 'deny')]),
+        (
+            _GIT_CONFIG_OK,
+            'git config --global user.name foo; ' + _LOOP,
+            [(4, 'allow'), (2, 'deny')],
+        ),
+    ):
+        counting = _CountingReader()
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _new_reader(counting):
+            box.prompt(prompt)
+            reason = _denied(_hook(box, command))
+            log = box.log()
+        assert counting.calls == [command], counting.calls
+        assert 'claude plugin update $p' in reason and 'git config' not in reason, reason
+        assert _decisions(log) == decisions, log
+    command = 'git config --global user.name foo; ' + _LOOP
+    for mode, prompt, decisions in (
+        (None, _GIT_CONFIG_OK + ' ' + _PLUGIN_OK, [(4, 'allow'), (2, 'allow')]),
+        ('observe', GO_ON, [(4, 'observe'), (2, 'observe')]),
+    ):
+        counting = _CountingReader()
+        tmp, box = _sandbox(inproc=True, mode=mode)
+        with tmp, _new_reader(counting):
+            box.prompt(prompt)
+            _allowed_silently(_hook(box, command))
+            log = box.log()
+        assert counting.calls == [command], (mode, counting.calls)
+        assert _decisions(log) == decisions, (mode, log)
+
+
+def test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why():
+    """Where the 0.31.0 reader would allow, a new reader that runs out of time or raises leaves
+    that allow, and the log says which (`reader-timeout`, `reader-failed`). Deciding on the new
+    reader's own acts is part of its time: a deadline that passes while they are authorized
+    and logged leaves the allow too, where 68e650c decided them after the deadline."""
+    for prompt, command, decisions in (
+        (GO_ON, 'echo ok', []),
+        (_GIT_CONFIG_OK, 'git config --global user.name foo', [(4, 'allow')]),
+    ):
+        slow = _SlowReader()
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+            box.prompt(prompt)
+            proc, elapsed = _pre_tool_use_inproc(box, command)
+            _allowed_silently(proc)
+            log = box.log()
+        assert elapsed < 0.3 + 0.7, elapsed
+        assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+        assert _decisions(log) == decisions, log
+        assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _new_reader_raises(ValueError('new reader failed')):
+            box.prompt(prompt)
+            _allowed_silently(_hook(box, command))
+            log = box.log()
+        assert _decisions(log) == decisions, log
+        assert [(e['reader'], e['error']) for e in _reader_failures(log, 'new')] == [
+            ('new', 'ValueError')
+        ], log
+    # six acts of the new reader alone, each taking 0.15 s to authorize, against 0.3 s
+    many = [gate.Act(3, 'shell', f'V{k}', f'setx V{k}') for k in range(6)]
+    real = gate.authorizing_sentence
+
+    def slow_authorizing(prompt, act):
+        if act.key and act.key.startswith('V'):
+            time.sleep(0.15)
+            return None
+        return real(prompt, act)
+
+    tmp, box = _sandbox(inproc=True)
+    gate.authorizing_sentence = slow_authorizing
+    try:
+        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(_CountingReader(many)):
+            box.prompt(GO_ON)
+            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            _allowed_silently(proc)
+            log = box.log()
+    finally:
+        gate.authorizing_sentence = real
+    assert elapsed < 0.3 + 0.15 + 0.4, elapsed
+    assert _decisions(log) == [], log
+    assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
+
+
+@contextlib.contextmanager
+def _no_remote_resolve():
+    """`Path.resolve` and `os.path.realpath` replaced, for the block, by stand-ins that record a
+    UNC or device path (`//`, `\\\\`, `\\\\?\\`, `\\\\.\\`) and return it unresolved, so nothing
+    reaches the network; every other path is resolved as before. Yields the recorded paths."""
+    remote: list[str] = []
+    real_resolve, real_realpath = Path.resolve, os.path.realpath
+
+    def is_remote(path) -> bool:
+        return os.fspath(path).startswith(('//', '\\\\', '/\\', '\\/'))
+
+    def resolve(self, strict=False):
+        if is_remote(self):
+            remote.append(os.fspath(self))
+            return self
+        return real_resolve(self, strict=strict)
+
+    def realpath(path, *args, **kwargs):
+        if is_remote(path):
+            remote.append(os.fspath(path))
+            return os.fspath(path)
+        return real_realpath(path, *args, **kwargs)
+
+    Path.resolve, os.path.realpath = resolve, realpath
+    try:
+        yield remote
+    finally:
+        Path.resolve, os.path.realpath = real_resolve, real_realpath
+
+
+@contextlib.contextmanager
+def _governed_home_at(value: str):
+    saved = os.environ.get('SESSION_WORKFLOW_GOVERNED_HOME')
+    os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = value
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop('SESSION_WORKFLOW_GOVERNED_HOME', None)
+        else:
+            os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = saved
+
+
+def test_the_shell_write_arm_compares_unc_and_device_paths_as_text():
+    """The new reader's shell-write arm, which only logs, never resolves a UNC or device path on
+    disk: resolving `//192.0.2.1/x/CLAUDE.md` opens an SMB connection, 21 s in one unit of work
+    with no deadline check (2026-11-22 verification). It compares such a path by its text."""
+    here_string = 'cat <<<x\nls //192.0.2.1/x/CLAUDE.md'
+    with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
+        with _governed_home_at(folder):
+            for command, cwd in (
+                ('touch //192.0.2.1/x/CLAUDE.md', None),
+                (here_string, None),
+                ("touch '\\\\192.0.2.2\\x\\settings.json'", None),
+                ("touch '\\\\?\\C:\\x\\CLAUDE.md'", None),
+                ("touch '\\\\.\\C:\\x\\CLAUDE.md'", None),
+                ('touch CLAUDE.md', '\\\\192.0.2.3\\s\\repo'),
+            ):
+                assert gate.read_shell_acts(command, 'bash', cwd) == [], command
+            # a local path is still resolved and found
+            local = Path(folder).as_posix() + '/CLAUDE.md'
+            found = gate.read_shell_acts(f'touch {local}', 'bash', None)
+            assert [(a.family, a.arm) for a in found] == [(1, 'shell-write')], found
+        with _governed_home_at('//192.0.2.4/share/home'):
+            found = gate.read_shell_acts('touch //192.0.2.4/share/home/CLAUDE.md', 'bash', None)
+            assert [(a.family, a.arm, a.key) for a in found] == [(1, 'shell-write', 'CLAUDE.md')], (
+                found
+            )
+        # through the hook: denied for the git config act; allowed with no act at all
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt(GO_ON)
+            reason = _denied(_hook(box, 'git config --global user.name foo; ' + here_string))
+            assert 'user.name' in reason, reason
+            _allowed_silently(_hook(box, here_string))
+        assert remote == [], remote
+
+
+def _hook_rounds(command: str, env: dict) -> dict[str, list[float]]:
+    """The 0.31.0 hook and this hook on `command`, run as subprocesses in the order 0.31.0,
+    new, new, 0.31.0; each run must deny. Their wall times by version."""
+    seconds: dict[str, list[float]] = {'0.31.0': [], 'new': []}
+    for version in ('0.31.0', 'new', 'new', '0.31.0'):
+        decision, took = _hook_run(FROZEN_FILE if version == '0.31.0' else SCRIPT, env, command)
+        assert decision == 'deny', (version, decision)
+        seconds[version].append(took)
+    return seconds
+
+
+def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook():
+    """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
+    68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
+    (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
+    now decides first, so the new reader does not run here; compared by ratio, in one run."""
+    command = (
+        ''.join(f'setx A{k} 1;' for k in range(18000))
+        + '\n'
+        + '! ' * 370000
+        + 'git config --global user.name foo'
+    )
+    tmp, box = _sandbox()
+    with tmp:
+        seconds = _hook_rounds(command, box.env())
+    assert sum(seconds['new']) <= 1.1 * sum(seconds['0.31.0']), seconds
+
+
+def _largest_check_interval(call) -> float:
+    """The largest interval, in seconds, between two deadline checks while `call()` runs under
+    a deadline that does not pass (its start and its end count)."""
+    perf = time.perf_counter
+    reads: list[float] = []
+
+    def clock() -> float:
+        now = perf()
+        reads.append(now)
+        return now
+
+    saved = gate._clock, gate._deadline
+    gate._clock, gate._deadline = clock, perf() + 10_000.0
+    try:
+        start = perf()
+        call()
+        end = perf()
+    finally:
+        gate._clock, gate._deadline = saved
+    points = [start, *reads, end]
+    return max(b - a for a, b in itertools.pairwise(points))
+
+
+def test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second():
+    """A wrapper's quoted argument of several MB kept `_family_tokens` from checking the
+    deadline for seconds while it built its lists, and `! ` repeated 500,000 times kept
+    `_program_index` from checking it for 0.45 to 0.92 s on one command (2026-11-22
+    verification). Each now checks the deadline as it goes."""
+    mb = 1024 * 1024
+    program = 'git config --global user.name foo'
+    bang = gate.scan('! ' * 500_000 + program, 'bash').commands[0]
+    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * 500_000, 'bash').commands[0], 0)
+    slow = []
+    for name, call in (
+        ('runs', lambda: gate._family_tokens('a ' * (4 * mb))),
+        ('lines', lambda: gate._family_tokens('--global\n' * (8 * mb // 9))),
+        ('one run', lambda: gate._family_tokens('a' * (8 * mb) + ' plugin config')),
+        ('program index', lambda: gate._program_index(bang)),
+        ('arguments', lambda: gate._args(bang, 0)),
+        ('powershell wrapper', lambda: gate._wrapper_inner('pwsh', pwsh)),
+        ('registry', lambda: gate._registry_env_act('reg', pwsh)),
+    ):
+        interval = _largest_check_interval(call)
+        if interval >= 0.3:
+            slow.append((name, round(interval, 3)))
+    assert slow == [], slow
+
+
+def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
+    """A key holding a lone surrogate (a `\\ud800` escape in the payload's JSON) cannot be
+    encoded as UTF-8: writing the deny raised, main() swallowed it and the act ran, in
+    0.31.0 too (2026-11-21 fuzzing, 121 cases). The deny and its log line now carry it as
+    a `\\ud800` escape."""
+    cases = (
+        ('Bash', 'git config --global user.\ud800 foo', 'user.\ud800'),
+        ('Bash', 'setx F\ud800 bar', 'F\ud800'),
+        ('PowerShell', 'setx F\ud800 bar', 'F\ud800'),
+        ('Bash', 'claude plugin install x\ud800@y', 'x\ud800@y'),
+    )
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt(GO_ON)
+        for tool, command, key in cases:
+            proc = box.tool(tool, {'command': command})
+            assert b'\\ud800' in proc.stdout, proc
+            assert key in _denied(proc), proc
+        assert [(e['key'], e['decision']) for e in box.log()] == [
+            (key, 'deny') for _, _, key in cases
+        ], box.log()
+
+
+def _hook_run(script: Path, env: dict, command: str) -> tuple[str, float]:
+    """One PreToolUse run of a hook script as a subprocess: its decision and wall time."""
+    raw = json.dumps(
+        {
+            'session_id': SESSION,
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Bash',
+            'tool_input': {'command': command},
+            'cwd': str(HERE),
+        }
+    ).encode('utf-8')
+    start = time.perf_counter()
+    proc = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, str(script), '--pre-tool-use'],
+        input=raw,
+        capture_output=True,
+        env=env,
+        timeout=120,
+    )
+    seconds = time.perf_counter() - start
+    assert proc.returncode == 0, proc
+    out = json.loads(proc.stdout.decode('utf-8')) if proc.stdout.strip() else {}
+    decision = out.get('hookSpecificOutput', {}).get('permissionDecision', 'allow')
+    return decision, seconds
+
+
+def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
+    """A long word costs the gate about what it costs the 0.31.0 hook alone.
+
+    2026-11-21, one laptop, through the hook: 24,000 digits before `>` took 10.8 s and the
+    0.31.0 hook 0.3 s; a plain word of 16,000 characters, 10.3 s and 5.1 s. The new reader
+    now reads a long word in linear time and runs after the 0.31.0 reader, within its budget.
+    The two hooks run in the same test, one after the other, and are compared by ratio.
+    """
+    program = 'git config --global user.name foo'
+    commands = (program + ' ' + '1' * 24000 + '>f', program + ' ' + 'a' * 16000)
+    tmp, box = _sandbox()
+    with tmp:
+        env = box.env()
+        for command in commands:
+            base, base_seconds = _hook_run(FROZEN_FILE, env, command)
+            new, new_seconds = _hook_run(SCRIPT, env, command)
+            assert (base, new) == ('deny', 'deny'), (base, new)
+            assert new_seconds <= 1.5 * base_seconds, (len(command), new_seconds, base_seconds)
+
+
+_SETENV_CALL = '[Environment]::SetEnvironmentVariable('
+
+
+def test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook():
+    """1,400 calls that no `)` closes cost the gate about what they cost the 0.31.0 hook alone.
+
+    2026-11-21 review, through the hook, interleaved: the 0.31.0 hook denied the 61.6 KB command
+    in about 5 s and the gate took 9.7 to 10.2 s, once past its deadline. Each call's arguments
+    were read to the end of the text, a pass with no deadline check (`_setenv_acts`).
+    """
+    command = (_SETENV_CALL + 'a,b,c ') * 1400
+    tmp, box = _sandbox()
+    with tmp:
+        env = box.env()
+        base, base_seconds = _hook_run(FROZEN_FILE, env, command)
+        new, new_seconds = _hook_run(SCRIPT, env, command)
+    assert (base, new) == ('deny', 'deny'), (base, new)
+    assert new_seconds <= 1.5 * base_seconds, (new_seconds, base_seconds)
+
+
+def _rep(segment: str, size: int, head: str = '', tail: str = '') -> str:
+    return head + segment * max(1, (size - len(head) - len(tail)) // len(segment)) + tail
+
+
+# One input per pass of the new reader over a text, a command or a word, each built to make
+# that pass do the most work: an unclosed quote, call or heredoc, a name repeated without the
+# word that completes it (`_owner_acts_gate` pass audit, 2026-11-21).
+_ADVERSARIAL = {
+    'word': lambda n: ('bash', _rep('a', n, 'git config --global user.name ')),
+    'words': lambda n: ('bash', _rep('a ', n, 'echo ')),
+    'single quote': lambda n: ('bash', _rep('a', n, "echo '")),
+    'double quote': lambda n: ('bash', _rep('\\"', n, 'echo "', '"')),
+    'comment': lambda n: ('bash', _rep('a', n, '#')),
+    'here-string start': lambda n: ('powershell', _rep("@'' ", n)),
+    'heredoc start': lambda n: ('bash', _rep("<<'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", n)),
+    'heredoc bodies': lambda n: ('bash', _rep('<<A ', n // 2, 'cat ', '\n') + _rep('A\n', n // 2)),
+    'heredoc program': lambda n: (
+        'bash',
+        _rep('A=1 ', n // 2, '', '\n') + _rep('<<B\nB\n', n // 2),
+    ),
+    'descriptor head': lambda n: ('bash', _rep('[', n, 'echo {a', ']}>f')),
+    'backslash-newlines': lambda n: ('bash', _rep('a\\\n', n, 'echo ')),
+    'prefix words': lambda n: ('bash', _rep('sudo ', n)),
+    'registry key': lambda n: ('bash', _rep('hkcu' + '/' * 40 + 'x ', n, 'reg add ')),
+    'wrapper option': lambda n: ('bash', _rep('c', n, 'bash -', '1')),
+    'path names': lambda n: ('bash', _rep('CLAUDE.md/', n, 'touch ')),
+    'deep path': lambda n: ('bash', _rep('a/', min(n, 16 * 1024), 'touch ', 'CLAUDE.md')),
+    'setenv unclosed': lambda n: ('bash', _rep(_SETENV_CALL + 'a,b,c ', n)),
+    'setenv nested': lambda n: ('powershell', _rep(_SETENV_CALL + 'a,(', n)),
+    'wrapped git config': lambda n: ('bash', _rep('git config ', n, "bash -c '", "'")),
+    'wrapped git options': lambda n: ('bash', _rep('git -git ', n, "bash -c '", "'")),
+    'wrapped claude options': lambda n: ('bash', _rep('claude -claude ', n, "bash -c '", "'")),
+    'eval': lambda n: ('bash', _rep('a ', n, 'eval eval eval eval eval eval ')),
+}
+_GAP_LIMIT = 0.5  # seconds between two deadline checks of the new reader
+_READ_LIMIT = 5.0  # seconds for the new reader to read 256 KB
+# Linear, but each governed name in a word is a path resolved on disk, about 1 ms: 256 KB of
+# `CLAUDE.md/` is 26,000 of them, past the budget, so only the interval is held there.
+_PAST_THE_BUDGET = frozenset({'path names'})
+
+
+def _checkpoint_gaps(command: str, shell: str, budget: float) -> tuple[float, bool, list]:
+    """The new reader on `command` with a deadline of `budget` seconds: the largest interval
+    between two of its deadline checks (its start and its end count), whether it finished
+    before the deadline, and its acts."""
+    perf = time.perf_counter
+    reads: list[float] = []
+
+    def clock() -> float:
+        now = perf()
+        reads.append(now)
+        return now
+
+    acts: list = []
+    with _reader_timing(budget=budget, ceiling=10_000.0, clock=clock), _gate_state():
+        start = perf()
+        try:
+            acts = gate._read_in_time(command, shell, None, None)
+            finished = True
+        except gate.ReaderTimeoutError:
+            finished = False
+        points = [start, *reads, perf()]
+    return max(b - a for a, b in itertools.pairwise(points)), finished, acts
+
+
+def test_every_pass_of_the_new_reader_checks_its_deadline_often():
+    """No pass of the new reader runs for long between two checks of its deadline.
+
+    2026-11-21 review: `_setenv_acts` read each `SetEnvironmentVariable(` call's arguments to the
+    end of the text when no `)` closed it, with no deadline check, in time that grew with the
+    square of the text, so the new reader ran 5 s past its deadline on 61.6 KB. Each pass now
+    checks the deadline at least every few thousand characters or per unit of work, and reads
+    these 256 KB inputs within `_READ_LIMIT` (all but `_PAST_THE_BUDGET`).
+    """
+    slow = []
+    for name, build in _ADVERSARIAL.items():
+        shell, command = build(256 * 1024)
+        gap, finished, _acts = _checkpoint_gaps(command, shell, _READ_LIMIT)
+        if gap > _GAP_LIMIT or not (finished or name in _PAST_THE_BUDGET):
+            slow.append((name, round(gap, 3), finished))
+    assert slow == [], slow
+
+
+def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
+    """A wrapper's quoted argument of 55 KB, `git config ` repeated, is searched for a family's
+    program token without a long pass: the 0.31.1 pattern backtracked over the rest of the line
+    from each `git`, 0.84 s with no deadline check (2026-11-21 review), and four times the text
+    took about sixteen times as long. Without `--global` it is no act; with it, family 4."""
+    for inner, wrapper in (
+        ('git config ' * 5000, 'bash -c'),
+        ('git config ' * 20000, 'bash -c'),
+        ('git -git ' * 6000 + 'config ', 'eval'),
+    ):
+        for tail, family_4 in (('', False), ('--global x y', True)):
+            command = f"{wrapper} '{inner}{tail}'"
+            gap, finished, acts = _checkpoint_gaps(command, 'bash', _READ_LIMIT)
+            assert finished and gap < _GAP_LIMIT, (wrapper, tail, gap, finished)
+            assert any(a.family == 4 for a in acts) is family_4, (wrapper, tail, acts)
+
+
+def test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normalized():
+    """Resolving a path that does not exist took time in the square of its depth on Windows
+    (2026-11-21: a word of 2,057 characters, 0.3 s; of 32,009, 22 s, in one step with no deadline
+    check). The shell-write arm, which only logs, resolves a word only when it is at most
+    MAX_SHELL_PATH characters once expanded and normalized; an editing tool's path has no
+    limit, and a long detour that normalizes short is still read."""
+    saved = os.environ.get('SESSION_WORKFLOW_GOVERNED_HOME')
+    with tempfile.TemporaryDirectory() as folder:
+        os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = folder
+        try:
+            base = Path(folder).as_posix()  # a backslash outside quotes is an escape in bash
+            detour = base + '/' + 'a/../' * 400 + 'CLAUDE.md'
+            assert len(detour) > gate.MAX_SHELL_PATH
+            assert gate.governed_target(detour, None, gate.MAX_SHELL_PATH) == 'CLAUDE.md'
+            assert gate.governed_target(detour, None) == 'CLAUDE.md'
+            deep = base + '/' + 'a/' * 600 + 'CLAUDE.md'
+            start = time.perf_counter()
+            assert gate.governed_target(deep, None, gate.MAX_SHELL_PATH) is None
+            assert time.perf_counter() - start < 0.05
+            assert gate.governed_target(base + '/CLAUDE.md', None, gate.MAX_SHELL_PATH)
+            assert [
+                (a.family, a.arm) for a in gate.read_shell_acts(f'touch {deep}', 'bash', None)
+            ] == []
+            assert [
+                (a.family, a.arm) for a in gate.read_shell_acts(f'touch {detour}', 'bash', None)
+            ] == [(1, 'shell-write')]
+        finally:
+            if saved is None:
+                os.environ.pop('SESSION_WORKFLOW_GOVERNED_HOME', None)
+            else:
+                os.environ['SESSION_WORKFLOW_GOVERNED_HOME'] = saved
+
+
+# The patterns that matched a wrapper's quoted argument as a family until 0.31.2: from each
+# `git` or `claude` they tried every run of options, and family 4 the rest of the line.
+_FAMILY_TOKENS_0_31_1 = (
+    (2, re.compile(r'\bclaude(?:\.exe)?\s+(?:-\S+\s+)*plugins?\b', re.I)),
+    (3, re.compile(r'\bsetx\b|setenvironmentvariable', re.I)),
+    (4, re.compile(r'\bgit(?:\.exe)?\s+(?:-\S+\s+)*config\b[^\n]*--global\b', re.I)),
+)
+
+
+def test_the_family_token_search_finds_what_the_0_31_1_patterns_found():
+    """`_family_tokens` finds, in linear time, the families `_FAMILY_TOKENS_0_31_1` found."""
+    pieces = (
+        'git', 'GIT', 'Git.EXE', 'git.exe', 'xgit', '-git', 'claude', 'CLAUDE.exe', 'aclaude',
+        'config', 'CONFIG', 'configx', 'config.', 'config--global', 'plugin', 'Plugins',
+        'pluginsx', 'plugin.', '--global', '--GLOBAL', '--globalx', '--global.', 'setx',
+        'SetEnvironmentVariable', '-x', '-', '--', '-c', ' ', '  ', '\t', '\n', '\r', '\u00a0',
+        '\u2028', '\u0130', '\u0131', '\u017f', '\u212a', 'a', '.', '/', "'", '=',
+    )  # fmt: skip
+    rng = random.Random(20261122)  # noqa: S311 - fixed test inputs, not secrets
+    texts = ['', 'git config --global', 'git -c a config x --global', 'claude -x plugins']
+    for _ in range(30000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 12))))
+    for text in texts:
+        expected = {f for f, pattern in _FAMILY_TOKENS_0_31_1 if pattern.search(text)}
+        assert gate._family_tokens(text) == expected, text
+
+
+def _call_args_0_31_1(text: str, start: int, end: int | None = None) -> tuple[list[str], bool]:
+    """`_call_args` until 0.31.2, which read a call's arguments to the end of the text when no
+    `)` closed the call; here it stops at `end`, and says whether a `)` closed the call."""
+    args: list[str] = []
+    buf: list[str] = []
+    depth, quote, k = 0, '', start
+    end = len(text) if end is None else end
+    while k < end:
+        c = text[k]
+        if quote:
+            buf.append(c)
+            if c == quote:
+                quote = ''
+        elif c in '\'"':
+            quote = c
+            buf.append(c)
+        elif c in '([{':
+            depth += 1
+            buf.append(c)
+        elif c in ')]}':
+            if depth == 0 and c == ')':
+                args.append(''.join(buf).strip())
+                return args, True
+            depth -= 1
+            buf.append(c)
+        elif c == ',' and depth == 0:
+            args.append(''.join(buf).strip())
+            buf = []
+        else:
+            buf.append(c)
+        k += 1
+    args.append(''.join(buf).strip())
+    return args, False
+
+
+def _setenv_act_0_31_1(args: list[str]) -> tuple[bool, str | None]:
+    """Whether the 0.31.1 reader took a call with these arguments as an act, and its key."""
+    if len(args) < 3:
+        return False, None
+    scope = re.sub(r'\s+', '', args[2]).lower().strip('\'"')
+    if scope == 'process' or scope.endswith('::process'):
+        return False, None
+    name = args[0].strip().strip('\'"')
+    return True, name or None
+
+
+def test_a_setenvironmentvariable_call_is_read_as_before_and_an_open_one_as_an_act():
+    """A call that a `)` closes before the next `SetEnvironmentVariable(`, or the last call,
+    gives the act the 0.31.1 reader gave; a call that runs into the next one is an act keyed by
+    its first argument, whatever the 0.31.1 reader made of it, which read on to the end."""
+    pieces = (
+        _SETENV_CALL, _SETENV_CALL, 'a', "'A'", '"B"', ',', ',', ' ', '(', ')', ')', '[', ']',
+        '{', '}', "'", '"', 'User', "'User'", 'Process', "'Process'", '::Process', '::Machine',
+        '[EnvironmentVariableTarget]', '$(', '\n', '\u0130', '\u03a3',
+    )  # fmt: skip
+    rng = random.Random(20261123)  # noqa: S311 - fixed test inputs, not secrets
+    texts = [
+        _SETENV_CALL + "'A', '1', 'User')",
+        _SETENV_CALL + "'A', $(" + _SETENV_CALL + "'B','1','User')), 'User')",
+        (_SETENV_CALL + 'a,b,c ') * 3,
+    ]
+    for _ in range(30000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 14))))
+    for text in texts:
+        matches = list(gate._SETENV.finditer(text))
+        expected = []
+        for k, m in enumerate(matches):
+            stop = matches[k + 1].start() if k + 1 < len(matches) else len(text)
+            args, closed = _call_args_0_31_1(text, m.end(), stop)
+            if closed or stop == len(text):
+                act, key = _setenv_act_0_31_1(_call_args_0_31_1(text, m.end())[0])
+                if act:
+                    expected.append((3, key))
+            else:
+                expected.append((3, args[0].strip().strip('\'"') or None))
+        assert [(a.family, a.key) for a in gate._setenv_acts(text, text)] == expected, text
+
+
+# The pattern the new reader matched path words with until 0.31.2: its lazy prefix tried
+# every start of a word, so a long word without a governed name took time in its square.
+_PATH_CANDIDATE_LAZY = re.compile(
+    r'[^\s\'"=(),;<>|]*?(?:CLAUDE\.md|settings\.local\.json|settings\.json)(?![\w.])', re.I
+)
+
+
+def test_the_path_candidates_are_the_words_the_lazy_pattern_found():
+    """`_path_candidates` finds, in linear time, the words `_PATH_CANDIDATE_LAZY` found."""
+    pieces = (
+        'CLAUDE.md', 'claude.MD', 'settings.json', 'settings.local.json', 'SETTINGS.JSON',
+        'settings.jsonx', 'CLAUDE.md.bak', 'settings.json.', '\u017fettings.json', '.', '/',
+        '~', 'a', '1', '_', '-', '@', ' ', '\t', '\n', "'", '"', '=', '(', ')', ',', ';', '<',
+        '>', '|', '\u00a0', '\u2028', 'x/CLAUDE.md', '$HOME/.claude/', 'settings', '.json',
+    )  # fmt: skip
+    rng = random.Random(20261121)  # noqa: S311 - fixed test inputs, not secrets
+    texts = ['', 'CLAUDE.md', 'a' * 3000, 'a' * 3000 + 'CLAUDE.md', '~/.claude/CLAUDE.mdCLAUDE.md']
+    for _ in range(20000):
+        texts.append(''.join(rng.choice(pieces) for _ in range(rng.randrange(1, 14))))
+    for text in texts:
+        expected = [m.group(0) for m in _PATH_CANDIDATE_LAZY.finditer(text)]
+        assert gate._path_candidates(text) == expected, text
 
 
 def test_authorizing_sentence_rule():
@@ -723,6 +2284,49 @@ if __name__ == '__main__':
     test_acts_found_in_commands()
     test_a_redirect_before_the_program_does_not_hide_it()
     test_a_leading_redirect_before_a_governed_act_is_denied_on_a_go_on()
+    test_a_redirect_after_the_program_does_not_shift_its_arguments()
+    test_every_bash_redirection_form_is_read_as_a_redirection()
+    test_bash_command_prefixes_do_not_hide_the_program()
+    test_powershell_stream_redirections_are_read_as_redirections()
+    test_cmd_written_with_the_git_bash_double_slash_is_a_wrapper()
+    test_a_user_environment_variable_set_through_the_registry_or_start_process()
+    test_the_verification_bypasses_are_denied_on_a_go_on()
+    test_a_descriptor_close_glued_to_the_next_word_ends_at_the_dash()
+    test_a_redirection_between_an_option_and_its_value_does_not_spend_the_value()
+    test_the_third_round_bypasses_are_denied_on_a_go_on()
+    test_a_descriptor_close_with_blanks_before_the_dash_ends_at_the_dash()
+    test_a_digit_or_name_glued_before_and_greater_is_a_word()
+    test_the_fourth_round_bypasses_are_denied_on_a_go_on()
+    test_a_descriptor_head_is_read_only_from_its_literal_text_as_bash_reads_it()
+    test_a_backslash_newline_is_removed_before_the_words_are_read()
+    test_and_and_or_pipe_and_are_separators_before_a_redirection()
+    test_the_bash_reading_recipes_are_denied_on_a_go_on()
+    test_the_frozen_copy_is_the_0_31_0_file_byte_for_byte()
+    test_what_only_the_0_31_0_reader_finds_is_denied()
+    test_an_act_of_the_frozen_reader_joins_the_new_readers_acts_once()
+    test_what_only_the_new_reader_finds_stays_denied()
+    test_an_error_inside_the_frozen_reader_leaves_the_new_readers_acts()
+    test_a_word_of_more_than_4300_digits_before_a_redirection_keeps_the_0_31_0_verdict()
+    test_an_error_inside_the_new_reader_leaves_the_0_31_0_readers_acts()
+    test_a_missing_or_broken_0_31_0_copy_is_logged_and_the_new_reader_goes_on()
+    test_ordinary_commands_have_no_act_in_either_reader()
+    test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands()
+    test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves()
+    test_a_command_the_0_31_0_reader_denies_is_denied_without_the_new_reader()
+    test_a_command_the_0_31_0_reader_allows_is_read_by_the_new_reader_too()
+    test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why()
+    test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
+    test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
+    test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second()
+    test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
+    test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
+    test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()
+    test_every_pass_of_the_new_reader_checks_its_deadline_often()
+    test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time()
+    test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normalized()
+    test_the_family_token_search_finds_what_the_0_31_1_patterns_found()
+    test_a_setenvironmentvariable_call_is_read_as_before_and_an_open_one_as_an_act()
+    test_the_path_candidates_are_the_words_the_lazy_pattern_found()
     test_authorizing_sentence_rule()
     test_the_deny_example_names_the_denied_file()
     test_the_deny_example_names_the_denied_variable()
