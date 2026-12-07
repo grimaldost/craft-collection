@@ -6,6 +6,22 @@ with each release.
 Tags start at 0.3.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.3.7] - 2026-12-07
+
+The measurement skeleton no longer ships a filled result, and the generated field guide
+states that a threat key may be an extension.
+
+### Fixed
+
+- **(T270a) `templates/measurement.yaml` carries no `results` block.** The filled block
+  was kept only until the results shape was declared in the canonical schema, which
+  0.3.6 did (T261a). The header comment now says the user adds the block once results
+  exist, and the template still passes schema-only validation.
+- **(T86w) The generated `templates/SCHEMA.md` names `custom_<slug>`.** `validate.py`
+  accepts an extension threat key beside the core enum, but the field guide called the
+  enum closed. The section is retitled "Threat coverage (Q1, closed core set)" and says
+  an extension threat holds the same row shape and never replaces a core key.
+
 ## [0.3.6] - 2026-10-24
 
 The frozen verifier hash is now checked against the verifier, and four statements that
