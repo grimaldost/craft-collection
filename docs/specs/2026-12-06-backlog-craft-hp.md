@@ -57,6 +57,12 @@ runs one `convoy gate` at a time across those series, and reports a check that h
 Certification artifacts of this spec (the pre-mortem record and any later round) land in `docs/specs` and
 pass through the scope scan: they cite series files by relative path only (`series:oracles/...`).
 
+Pull request titles and bodies: the scope scan covers diffs and commit messages, not what a PR publishes. Before
+each pull request is opened, the supervising session writes its title and body to files and runs
+`series:oracles/scope_scan.py --text <title file> <body file>`, which checks them against the same FORBIDDEN
+list and attribution pattern; a body carries gate verdicts and check names, never pasted gate output (the run
+commands hold local paths).
+
 ## Non-goals
 
 - No threshold or tier cut moves, and no rubric axis or its rule changes (the rubric never moves without
@@ -126,7 +132,7 @@ that every worked example's stated total is the arithmetic of its expression.
 **Acceptance criterion:** Example 5's structure line is one line, ends `-> +0` and cites coverage; its additive
 total is 13 and its axis points sum to 13; its floor reading and final line ("weak, confidence: high") are
 unchanged; every worked example's stated total equals its expression; and `test_scoring_rubric.py` goes red when
-the old +10 and 23 are put back in a copy. Red at the base.
+the old +10 and 23 are put back in a copy, after passing on the unchanged copy. Red at the base.
 
 ### §3 The TDD Red-step example leaves the skill body (T112a, removal)
 
@@ -184,6 +190,11 @@ What changes:
   `plugins/humblepowers/skills/choosing-models/SKILL.md:43` `reach a batch**: twenty un-routed dispatches took their alibi from this`
   leaves the body, and "check an emitted tier against the thresholds" moves into the scorer stage. A scratch
   build of the earlier wording fitted at 785 words; the per-agent wording is to be counted by the implementer.
+- `SKILL.md`, section "Emission, effort, and staleness": its closing sentence
+  (`plugins/humblepowers/skills/choosing-models/SKILL.md:98` `when writing a tier out, not while deciding one.`)
+  sends a deciding session away from the reference that now holds the batch scorer stage; it is reworded so it no
+  longer says "not while deciding one" (for example "...when writing a tier out, or to run the batch scorer
+  stage"), within the same 786 words.
 - `references/emission-and-effort.md`: its opening sentence
   (`plugins/humblepowers/skills/choosing-models/references/emission-and-effort.md:3` `Lookup material, not decision material.`)
   is reworded so it also covers the batch scorer stage, which a session reads while deciding a large batch; and a
@@ -194,20 +205,23 @@ What changes:
   Workflow `agent(prompt, {label, model, effort, schema})` call shape that the PR04 brief pastes, and it is
   labelled a sketch to adapt, not tested code, unless the PR body records one run of it and its outcome.
 - `scripts/test_batch_scoring.py` (to be created) pins the bound, the inline path, the scorer-stage pointer and
-  the per-agent stakes exemption.
+  the per-agent stakes exemption. It resolves every file it reads from its own location and reads nothing
+  outside the skill directory, as the sibling tests do, because the oracle runs it on a copy of that directory.
 
 Out-of-wave consumers: `models.toml` `deciding_context` records on 2026-08-12 that "score batches at the
 weak tier" was licensed and shipped; it is a dated record, and the scorer stage keeps that path for large
 batches, so it stays.
 
 **Acceptance criterion:** in "Where the decision is taken" the unconditional weak-tier sentence is gone;
-"six or fewer", "inline", the scorer-stage pointer and a per-agent "not scored" clause covering role, reason and
+"six or fewer", "inline", the scorer-stage pointer and one per-agent "not scored" bullet naming role, tier, reason and
 a declared default are present, with no "every agent" narrowing; the single-task bullet keeps its rule and its
-batch-definition sentence while its evidence clause leaves; the stakes modifier and step 6 are unchanged; the
+batch-definition sentence while its evidence clause leaves; "Emission, effort, and staleness" no longer says
+"not while deciding one"; the stakes modifier and step 6 are unchanged; the
 body is at most 786 words with the ceiling still 786; the emission reference has exactly one scorer-stage
 section with a snippet labelled a sketch (or a recorded run), the weak tier, a schema and the thresholds of
 `models.toml`; and `test_batch_scoring.py` goes red when the old sentence is put back or the bound is changed
-in a copy. Red at the base.
+in a copy, after passing on the unchanged copy (the oracle runs it there first as a control, so a test that
+crashes in the copy never counts as red). Red at the base.
 
 ### §5 Release humblepowers 0.19.0
 
@@ -223,7 +237,8 @@ on them closes when it merges. The supervising session (strong tier) merges it a
 
 **Acceptance criterion:** `plugin.json` says 0.19.0; the CHANGELOG's top heading is `[0.19.0]` dated on or
 after 2026-12-06, with a Changed or Fixed subsection recording Example 5, the moved "retries failed
-operations" example, the scorer stage and the "six or fewer" bound; no `[Unreleased]` heading; the release
+operations" example, the scorer stage and the "six or fewer" bound, and stating the stakes exemption per agent
+(no "batch routed by stakes"); no `[Unreleased]` heading; the release
 range from `RELEASE_BASE` touches only `plugin.json` and the CHANGELOG; all three section oracles still pass.
 Red at the base.
 
@@ -238,6 +253,11 @@ Red at the base.
 
 PR02-PR04 are independent of each other and branch from `fix/backlog-2026-12-craft-hp` (the base plus this spec and its pre-mortem record, which land with the first of them to merge); each carries the trailer
 `Changelog: none (series backlog-2026-12-craft-hp; released by its release pull request)`. PR05 depends on all three.
+
+Certification order: every pre-mortem record of this spec and the certification edit it causes are committed on
+`fix/backlog-2026-12-craft-hp` before any PR branch is cut from it, and `series.toml` `spec_sha256` is re-pinned
+to the committed spec each time, so the spec that reaches `main` with the first merge carries its final
+certification.
 
 ## Routing
 
@@ -301,8 +321,8 @@ per role for the whole series, so the cap rises for every PR.
 | oracle-scope-scan | red: no commit after the base (by design) |
 | oracle-pr02-example5 | red: 5 conditions |
 | oracle-pr03-tdd-example | red: 5 conditions; 8 after the fold |
-| oracle-pr04-batch-scoring | red: 10 conditions; 11 after the fold |
-| oracle-pr05-release | red: 9 conditions; 8 after the fold (the frontier entry left with `§1`) |
+| oracle-pr04-batch-scoring | red: 10 conditions; 11 after the fold; 13 after the round-2 fold |
+| oracle-pr05-release | red: 9 conditions; 8 after the fold (the frontier entry left with `§1`); 9 after the round-2 fold |
 
 Every behaviour check is red at the base. The oracles were also run on a scratch reference build of §2-§4
 (not kept): each section oracle and the scope scan went green there, which shows each is satisfiable as
@@ -310,34 +330,45 @@ written, §4 included at 785 words. After the pre-mortem fold the oracles of §3
 (the step-1 pointer, the per-agent wording, the snippet label); their re-run at the base, recorded in the table, is
 red. The release-phase scope scan and release-discipline wrapper were run on a scratch release commit cut from
 `origin/main`: the scan passed and the wrapper failed on the missing CHANGELOG heading, as it should.
+After the round-2 fold the oracles of §4 (the not-scored checks now read that bullet alone and need its tier; the
+Emission sentence) and §5 (the per-agent CHANGELOG wording) gained conditions, and the shared mutation helper
+runs a green control on the unchanged copy first; re-run at the spec commit, §2 to §5 are red with 5, 8, 13 and 9
+conditions.
 
 ## Pre-mortem certification
 
-- **Reviewer:** pre-mortem-review@0.25.0 (non-author)
-- **Verdict:** NEEDS-REVISION (round 1; every finding folded or recorded below; a round-2 re-gate by a non-author reviewer is pending)
-- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-hp.premortem.md
+- **Reviewer:** pre-mortem-review@0.25.1 (non-author; round 2). Round 1: pre-mortem-review@0.25.0, NEEDS-REVISION.
+- **Verdict:** CONDITIONAL-CERTIFY (round 2; no Operator is named, because the one who would accept the conditions unchecked is the owner; instead the six conditions C1-C6 are folded below, and a re-gate of the folded text by a non-author reviewer is pending)
+- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-hp.premortem-r2.md (round 1: docs/specs/2026-12-06-backlog-craft-hp.premortem.md)
 - **Date:** 2026-12-06
 - **Post-fold coherence:** re-read top to bottom after the fold by the author. Withdrawing `§1` changed the header rows and output artifacts, the goal (two corrections), Non-goals, the concept map, the enforcement table (the thresholds row left with `§1`), the manifest and routing (four PRs), §5's content and acceptance (three section oracles), the DoD (no mirror walk) and the gate-at-the-base table; each was re-derived. The per-agent rule of §4 reads the same in its problem list, its change list and its acceptance criterion.
-- **Failure modes considered & folded in:** FM-1 (release range), FM-4 (per-agent exemption), FM-5 (snippet shape, sketch label), FM-6 (serialized gates), FM-8 to FM-13, FM-16, FM-17 folded; FM-2, FM-3, FM-7, FM-14, FM-15 resolved by withdrawing `§1` (T541a).
+- **Failure modes considered & folded in:** FM-1 (release range), FM-4 (per-agent exemption), FM-5 (snippet shape, sketch label), FM-6 (serialized gates), FM-8 to FM-13, FM-16, FM-17 folded; FM-2, FM-3, FM-7, FM-14, FM-15 resolved by withdrawing `§1` (T541a). Round 2: FM-R2-1 to FM-R2-6 (conditions C1-C6) folded; advisory (b) folded into the §4 criterion and advisory (a) into the §4 oracle (the not-scored checks read that bullet alone); advisory (c) needs no fold (a miss fails safe as a red PR04); advisory (d) stays, since the line cites its source by date and line and the decision it records is paraphrased in the Context.
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 release range: RELEASE_BASE from fetched origin/main; release-phase scan narrowed (BLOCKER) | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:217` `series merged to` | yes |
-| FM-2 fable alias unmeasured; owner-only /refresh-models: `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:259` `The id the harness alias` | yes |
-| FM-3 unverifiable price ratio: `§1` withdrawn, prices deferred when it returns | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:263` `has no tool to check it` | yes |
-| FM-4 per-agent stakes exemption, not every agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:181` `in a mixed batch the implementers are scored` | yes |
-| FM-5 agent() call shape pasted; snippet labelled a sketch unless run | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:195` `labelled a sketch to adapt` | yes |
+| FM-1 release range: RELEASE_BASE from fetched origin/main; release-phase scan narrowed (BLOCKER) | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:231` `series merged to` | yes |
+| FM-2 fable alias unmeasured; owner-only /refresh-models: `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:279` `The id the harness alias` | yes |
+| FM-3 unverifiable price ratio: `§1` withdrawn, prices deferred when it returns | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:283` `has no tool to check it` | yes |
+| FM-4 per-agent stakes exemption, not every agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:187` `in a mixed batch the implementers are scored` | yes |
+| FM-5 agent() call shape pasted; snippet labelled a sketch unless run | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:206` `labelled a sketch to adapt` | yes |
 | FM-6 one gate at a time across series; timeout reported as not run | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:54` `reports a check that hits its 3600 s bound` | yes |
-| FM-7 no mirror walk in the DoD (no lineup row changes after `§1` left) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:288` `registered mirror is aged by this series` | yes |
-| FM-8 AC: single-task bullet keeps rule and batch sentence, evidence clause leaves | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:206` `batch-definition sentence while its evidence clause leaves` | yes |
-| FM-9 reference opening covers the scorer stage; role/reason stand in for step-5 score | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:189` `is reworded so it also covers the batch scorer stage` | yes |
-| FM-10 pointer inside step 1; step 3 referent; placement before Quick reference | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:149` `the step-1 section itself points at` | yes |
-| FM-11 series release-discipline check waived by the spec trailer; release phase uses RELEASE_BASE | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:285` `cannot fail on its own` | yes |
-| FM-12 structure line on one line; no axis or rule moves | §2 | `docs/specs/2026-12-06-backlog-craft-hp.md:116` `the example moves to the rule` | yes |
+| FM-7 no mirror walk in the DoD (no lineup row changes after `§1` left) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:308` `registered mirror is aged by this series` | yes |
+| FM-8 AC: single-task bullet keeps rule and batch sentence, evidence clause leaves | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:218` `batch-definition sentence while its evidence clause leaves` | yes |
+| FM-9 reference opening covers the scorer stage; role/reason stand in for step-5 score | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:200` `is reworded so it also covers the batch scorer stage` | yes |
+| FM-10 pointer inside step 1; step 3 referent; placement before Quick reference | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:155` `the step-1 section itself points at` | yes |
+| FM-11 series release-discipline check waived by the spec trailer; release phase uses RELEASE_BASE | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:305` `cannot fail on its own` | yes |
+| FM-12 structure line on one line; no axis or rule moves | §2 | `docs/specs/2026-12-06-backlog-craft-hp.md:122` `the example moves to the rule` | yes |
 | FM-13 build authority is the owner request; entry rule holds; veto window closes at release | Context | `docs/specs/2026-12-06-backlog-craft-hp.md:20` `is what authorises building them` | yes |
-| FM-14 drift count wording: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:258` `Withdrawn after the pre-mortem.` | yes |
-| FM-15 frontier typical_cost provenance: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:258` `Withdrawn after the pre-mortem.` | yes |
-| FM-16 implementation budget 20.0 with reason | Routing | `docs/specs/2026-12-06-backlog-craft-hp.md:253` `The series implementation budget is 20.0` | yes |
+| FM-14 drift count wording: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:278` `Withdrawn after the pre-mortem.` | yes |
+| FM-15 frontier typical_cost provenance: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:278` `Withdrawn after the pre-mortem.` | yes |
+| FM-16 implementation budget 20.0 with reason | Routing | `docs/specs/2026-12-06-backlog-craft-hp.md:273` `The series implementation budget is 20.0` | yes |
 | FM-17 attribution regex anchored at line start; artifacts cite series files by relative path | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:58` `cite series files by relative path only` | yes |
+| FM-R2-1 (C1) stakes exemption per agent in the CHANGELOG order, PR04 title and commit subject; §5 oracle checks it | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:241` `(no "batch routed by stakes")` | yes |
+| FM-R2-2 (C6) SKILL.md Emission sentence no longer says "not while deciding one"; §4 oracle checks it | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:196` `longer says "not while deciding one"` | yes |
+| FM-R2-3 (C2) mutation helper runs a green control on the unchanged copy; the test resolves files from its own location | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:223` `the oracle runs it there first as a control` | yes |
+| FM-R2-4 (C3) PR03 prompt places the example before Quick reference only | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:147` `placed before` | yes |
+| FM-R2-5 (C4) certification records committed on the base branch before PR branches; spec_sha256 re-pinned | PR ↔ section manifest | `docs/specs/2026-12-06-backlog-craft-hp.md:257` `Certification order:` | yes |
+| FM-R2-6 (C5) PR titles and bodies scanned with scope_scan.py --text; no pasted gate output | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:60` `Pull request titles and bodies:` | yes |
+| R2 advisories (a), (b): the not-scored bullet names role, tier, reason and a declared default, and the oracle reads that bullet alone | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:216` `one per-agent "not scored" bullet naming role, tier` | yes |
