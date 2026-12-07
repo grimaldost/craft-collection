@@ -26,6 +26,17 @@ Corrections; the summary is written when the series closes.
   device form whose resolution reaches a network, such as a mapped drive letter (inferred,
   not measured).
 
+- **A session's own stale anchor injects its HEAD with its age, not the stale pointer**
+  (T495a). Staleness decided the tier on age alone, so a session that came back to its own
+  anchor after more than 24 h got a pointer and had to re-read the file, as a stranger to
+  that track would. When the anchor SessionStart selects has this session as its recorded
+  owner, the full HEAD is injected with a line giving the age (`~<N>h ago`), on compact,
+  resume and clear. Another session, a payload with no session id and an anchor with no
+  owner record keep the stale pointer, as does a session that owns only a finished anchor
+  while another session's stale one is selected. The record reads outcome `full`, tier
+  `full`, `stale` true. README, the anchor spec and the module docstring state the
+  exception.
+
 ## [0.31.2] - 2026-11-21
 
 Four corrections to the owner-acts gate. An installed copy denies governed acts that
