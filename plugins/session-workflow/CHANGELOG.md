@@ -45,6 +45,19 @@ Corrections; the summary is written when the series closes.
   question it answered, and has the receiver confirm a public or irreversible one once, in its
   own conversation, before the first such act; the work up to that act proceeds.
 
+- **The compaction-survival protocol gives commands that run from any directory**
+  (T325a, first part). Protocol steps 1 and 5 named `scripts/anchor_inject.py` with a bare
+  relative path, which fails from every directory but the skill's own. Both now read
+  `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/compaction-survival/scripts/anchor_inject.py"`
+  followed by `--list-dormant` or `--head-fit`, the form four other skills already use. The
+  substitution of `${CLAUDE_PLUGIN_ROOT}` was measured for a slash-command load only; a load
+  through the Skill tool was not checked.
+
+- **The compaction-survival protocol names a background task's completion as a moment to
+  update the cursor** (T311b). Step 2 listed the launch of a background task but not its end,
+  which arrives as a notification, so a cursor could read "in progress" for work that had
+  finished. It now reads "background launch or completion (the notice that a task finished)".
+
 ## [0.31.2] - 2026-11-21
 
 Four corrections to the owner-acts gate. An installed copy denies governed acts that
