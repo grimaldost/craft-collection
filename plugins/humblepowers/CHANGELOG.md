@@ -8,6 +8,35 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.18.4] - 2026-12-07
+
+Two corrections and a removal in the `choosing-models` and `test-driven-development`
+skills. Patch bump: no new routing procedure, and no rubric axis or rule moves.
+
+### Fixed
+
+- **choosing-models: Example 5 scores its structure under the coverage rule.** The worked
+  example scored the structure line +10 against a rule that scores it under coverage. The
+  line now ends at +0 and cites coverage, and the total and the axis points are both 13;
+  the tier and the floor reading are unchanged. `test_scoring_rubric.py` now fails on a copy
+  that puts the old +10/23 back.
+- **choosing-models: an agent routed by stakes is not scored.** An agent in a review,
+  verify, refute or design-judgment role, or one whose tier a declared default pins, is not
+  scored. Its role, tier and reason are recorded in place of a score. The rule is per agent:
+  in a mixed batch the implementers are scored. The word it costs is paid by the evidence
+  clause of the single-task bullet in "Where the decision is taken", which is removed; the
+  figures it carried (twenty un-routed dispatches that ran in lots of 4, 5, 6, 13 and 34)
+  are recorded here. `test_stakes_exemption.py` guards
+  the bullet.
+
+### Changed
+
+- **test-driven-development: the "retries failed operations" example moved out of the
+  skill body.** The fenced Red-step example now sits whole in `testing-anti-patterns.md`,
+  before the quick reference, and the step-1 section points at it. Step 3 no longer refers
+  to the example. The body's word count falls and the ceiling in `scripts/word_budget.json`
+  is lowered to match.
+
 ## [0.18.3] - 2026-10-27
 
 Two documentation and data-text corrections. Patch bump: no behaviour changes, and no
