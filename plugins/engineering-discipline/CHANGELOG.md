@@ -12,13 +12,13 @@ tagged.
 
 - **The CVE check in python-engineering audits the lock, not the installed environment
   (T357a).** `uv run pip-audit` scans what `uv sync` installed, so a vulnerable pin in an
-  extra or dependency group that is not installed was never seen. SKILL.md,
+  extra or dependency group that is not installed was never seen.
   `references/security.md`, `references/project_templates.md` and the CI that
   `scaffold.py` emits now export the lock (`uv export --frozen --all-extras --all-groups
   --no-hashes --no-emit-project`) to a temp path and audit that file with
-  `uv run pip-audit -r <file> --no-deps --disable-pip`. The export stays out of the project
-  root, where `check-uv-hygiene` flags a `requirements*.txt` beside `uv.lock`. The export
-  still includes the `security` group, so the audit still covers pip-audit's own
+  `uv run pip-audit -r <file> --no-deps --disable-pip`. SKILL.md points at `security.md`
+  for the pair. The export stays out of the project root, where `check-uv-hygiene` flags a
+  `requirements*.txt` beside `uv.lock`. The export still includes the `security` group, so the audit still covers pip-audit's own
   dependencies; whether pins whose environment marker is false on the running platform
   are audited is not established here.
 

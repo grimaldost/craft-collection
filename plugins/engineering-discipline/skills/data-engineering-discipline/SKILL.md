@@ -129,7 +129,7 @@ This applies across scenarios:
   90 days of production.
 - For a metadata/catalog or tool/API-payload emitter, including a mirror or
   generated copy in another repository: the emitted contract loads and
-  validates in the real consumer (or a producer-owned encoding of that
+  validates in the real consumer (or a producer-owned encoding of its
   expectation), checked in a battery that runs on every change of the source
   — not only in the producer's own tests.
 - For a framework: smoke-test each backend the framework claims to

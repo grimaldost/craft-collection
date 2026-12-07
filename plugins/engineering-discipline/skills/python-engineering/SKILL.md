@@ -353,7 +353,7 @@ These are committed to the repo and provide persistent project context.
 Add to every CI pipeline:
 
 ```bash
-uv run pip-audit -r "$tmp/audit-lock.txt" --no-deps --disable-pip  # lock CVEs (security.md)
+# CVE audit of the lock (export, then audit): references/security.md
 uv run ruff check src --select S  # Bandit-equivalent security linting
 ```
 
