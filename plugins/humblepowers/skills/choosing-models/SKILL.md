@@ -40,12 +40,13 @@ unaided choice rises as the decider gets dearer. So:
   on the tier it would have chosen unaided, at the highest price of any
   deciding context — a break-even no correction rate reaches. **Two or more
   agents dispatched in one decision are a batch, and this exception does not
-  reach a batch**: twenty un-routed dispatches took their alibi from this
-  bullet while the work ran in lots of 4, 5, 6, 13 and 34.
+  reach a batch**.
 - **Score batches, and score them at the weak tier.** The fixed cost amortises
   there, and that is the only deciding context where the scoring changed any
   decision at all. It is also the tier where the rubric was seen misapplied, so
   check an emitted tier against the thresholds. Numbers: `models.toml`.
+- **Not scored, per agent:** reviewers, verifiers, refuters, design judges,
+  or agents a declared default pins; they record role, tier, reason instead.
 
 ## The procedure
 
