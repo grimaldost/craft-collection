@@ -1000,7 +1000,7 @@ def schema_markdown(schema: dict[str, Any]) -> str:
     lines.append('## Enums')
     lines.append('')
     enum_specs = [
-        ('Threat coverage (Q1, closed)', 'threat_enum'),
+        ('Threat coverage (Q1, closed core set)', 'threat_enum'),
         ('Threat status', 'threat_status_enum'),
         ('Outcome role', 'role_enum'),
         ('Verdict', 'verdict_enum'),
@@ -1016,6 +1016,12 @@ def schema_markdown(schema: dict[str, Any]) -> str:
         for value in schema[key]:
             lines.append(f'- `{value}`')
         lines.append('')
+        if key == 'threat_enum':
+            lines.append(
+                'An extension threat is accepted as `custom_<slug>`: it holds the same row '
+                'shape (`status`, `statement`) and never replaces a core key.'
+            )
+            lines.append('')
 
     lines.append('## Field shapes')
     lines.append('')

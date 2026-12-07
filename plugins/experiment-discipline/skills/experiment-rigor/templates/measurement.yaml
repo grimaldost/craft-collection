@@ -1,7 +1,7 @@
 # Measurement-tier skeleton. Adds a frozen pre-registration (analysis_plan with a
-# structured decision_rule) and a reported CI per arm. Passes `validate.py
-# --schema-only`. Under full validate.py it WARNs on ER-XCHECK (source: hand at
-# measurement) and, until you freeze the plan and set plan_frozen_at.commit to a real
+# structured decision_rule); the skeleton carries no `results` block, so a freeze made
+# from it holds no result-shaped value. Passes `validate.py --schema-only`. Under full
+# validate.py it WARNs on ER-XCHECK (source: hand at measurement) and, until you freeze the plan and set plan_frozen_at.commit to a real
 # SHA, flags ER-ANCHOR / ER-PREREG -- fill those in before you rely on the full gate.
 #
 # Activation line -- the work product this record backs opens with it, generated from
@@ -16,7 +16,8 @@
 # This skeleton models the shared-task case at its WEAKEST: `shared_tasks: true` with
 # only per-arm Wilson intervals. Those price independent trials on a design whose unit
 # is the prompt, so they are DESCRIPTIVE -- an upper bound on precision -- and the
-# headline belongs on the clustered scale. Add the two blocks below under
+# headline belongs on the clustered scale. Once results exist, add a `results` block
+# (its shape is in templates/SCHEMA.md) and put the two blocks below under
 # `results.footprint`, with your own counts (a record using them should also say
 # `schema_version: 1.1`, though the gates key off the blocks, not the declaration: a
 # stated contrast is recomputed whichever version the record declares):
@@ -82,27 +83,6 @@ analysis_plan:
     comparison: gt
     threshold: 0.1
     direction: higher
-results:
-  footprint:
-    verdict: exploratory_signal
-    paired: true
-    arms:
-      with_gate:
-        numerator: 36
-        denominator: 48
-        ci:
-          method: wilson
-          alpha: 0.05
-          low: 0.6122
-          high: 0.8508
-      without_gate:
-        numerator: 18
-        denominator: 48
-        ci:
-          method: wilson
-          alpha: 0.05
-          low: 0.2522
-          high: 0.5164
 threats:
   contamination_familiarity:
     status: residual

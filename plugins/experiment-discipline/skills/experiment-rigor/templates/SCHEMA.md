@@ -28,7 +28,7 @@ The `tier` field selects the required-field set and which context gates apply: p
 
 ## Enums
 
-### Threat coverage (Q1, closed)
+### Threat coverage (Q1, closed core set)
 
 - `contamination_familiarity`
 - `prompt_format_sensitivity`
@@ -39,6 +39,8 @@ The `tier` field selects the required-field set and which context gates apply: p
 - `token_length_confound`
 - `selection_exclusion`
 - `generalization`
+
+An extension threat is accepted as `custom_<slug>`: it holds the same row shape (`status`, `statement`) and never replaces a core key.
 
 ### Threat status
 

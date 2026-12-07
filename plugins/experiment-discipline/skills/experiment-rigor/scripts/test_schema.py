@@ -12,7 +12,7 @@ run -- and never emits `skip:` -- when it is absent.
 from __future__ import annotations
 
 try:
-    import yaml  # noqa: F401 - imported for the hard-fail guard; used via validate/render
+    import yaml
 except ImportError:  # pragma: no cover - exercised only on a broken toolchain
     print('FAIL: PyYAML is required for the schema/template gates (mechanism spine must not skip)')
     raise SystemExit(1) from None
@@ -118,6 +118,28 @@ def test_schema_md_is_in_sync_with_schema_json():
         'templates/SCHEMA.md is stale; regenerate with '
         '`python scripts/render.py --schema-md > templates/SCHEMA.md`'
     )
+
+
+def test_the_threat_coverage_section_names_the_custom_extension():
+    # T86w. validate.py accepts a `custom_<slug>` threat key beside the core enum, so the
+    # generated field guide must not present the enum as the only accepted set.
+    generated = render.schema_markdown(_schema_json())
+    start = generated.index('### Threat coverage')
+    section = generated[start : generated.index('### ', start + 4)]
+    assert section.startswith('### Threat coverage (Q1, closed core set)'), (
+        'the threat coverage heading still calls the whole accepted set closed'
+    )
+    assert 'custom_<slug>' in section, (
+        'the threat coverage section does not say an extension threat is accepted as custom_<slug>'
+    )
+    assert 'never replaces a core key' in section
+
+
+def test_the_measurement_skeleton_carries_no_result():
+    # T270a. A freeze made from the skeleton must show no result-shaped value; the results
+    # block is added by the user once results exist (T261a shipped the shape in SCHEMA.md).
+    skeleton = yaml.safe_load((TEMPLATES / 'measurement.yaml').read_text(encoding='utf-8'))
+    assert 'results' not in skeleton, 'templates/measurement.yaml still ships a results block'
 
 
 def test_the_schema_declares_the_result_entry_shape_er_stats_enforces():
