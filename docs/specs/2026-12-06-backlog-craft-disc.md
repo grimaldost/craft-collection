@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-06
 - **Kit:** 0.25.1
-- **Status:** draft (Part A of the Definition of Ready passes; round-1 and round-2 pre-mortems folded, both NEEDS-REVISION; a narrow round-3 pass over the round-2 folds is the next step)
+- **Status:** certified (round-3 pre-mortem, 2026-12-06); the series review is the next step
 - **Audience:** the implementing agents of the series `backlog-2026-12-craft-disc` and their reviewers
 - **Rows:** T357a, T182a (engineering-discipline); T270a, T86w remainder (experiment-discipline)
 - **Output artifact(s):** engineering-discipline 0.6.3; experiment-discipline 0.3.7
@@ -301,10 +301,13 @@ and the diff stays in scope with no private name; the repository gates stay gree
 
 ## Pre-mortem certification
 
-- **Reviewer:** pre-mortem-review@0.25.1 (fresh subagent, non-author; round 2, a re-gate plus SERIES pass over the round-1 folds, the series folder and the base); round 1 was pre-mortem-review@0.25.0, a SERIES pass
-- **Verdict:** NEEDS-REVISION (round 2); every round-2 finding folded below; a narrow round-3 pass over the round-2 folds has not run
-- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-disc.premortem-r2.md (round 2, Spec-hash 5b5db451...); round 1: docs/specs/2026-12-06-backlog-craft-disc.premortem.md
+- **Reviewer:** pre-mortem-review@0.25.1 (fresh subagent, non-author; round 3, a re-gate plus SERIES pass over the round-2 folds, the series folder, the base, the planning hand-back and the build brief); round 2 was pre-mortem-review@0.25.1 (NEEDS-REVISION), round 1 pre-mortem-review@0.25.0 (NEEDS-REVISION), both SERIES passes
+- **Verdict:** CERTIFIED (round 3, Spec-hash a32c5168...); five MINOR advisories (FM-25 to FM-29), none a blocking condition, handled as recorded below
+- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-disc.premortem-r3.md (round 3, Spec-hash a32c5168...); round 2: docs/specs/2026-12-06-backlog-craft-disc.premortem-r2.md (Spec-hash 5b5db451...); round 1: docs/specs/2026-12-06-backlog-craft-disc.premortem.md
 - **Date:** 2026-12-06
+- **Round-3 resolution audit:** the reviewer marked FM-16 to FM-24 resolved and round 1's FM-7 resolved by the FM-20 fold; every fold-ledger anchor resolved on the spec it read; the round-2 folds opened nothing at BLOCKER or MAJOR
+- **Round-3 offline items executed after the pass:** item 1, `git log 179981b..origin/main` after `git fetch` is empty, so main has not moved and FM-25 is deferred, not refuted; item 2, the rules endpoint shows `strict_required_status_checks_policy: false`, so no up-to-date branch is required and no rebase is needed to merge; item 3, the FM-21 regex flags the three root targets and passes the two `$RUNNER_TEMP` forms, and the FM-22 pattern flags a bare, a bulleted and an emoji badge line and passes two mid-line mentions; item 5, both oracles re-run on the base worktree: exit 1 with 24 and 6 FAIL lines. Items 4 and 6 need a live run (GitHub Actions, the run-day advisory database) and ride open
+- **Round-3 advisories:** FM-29 (the FM-7 ledger row kept the superseded no-protection premise) is folded in the ledger below; the certification section is outside the spec hash, so the hash did not move. FM-25 (oracles pinned to `179981b..HEAD` go red after a rebase or branch update), FM-27 (the build brief's `[Unreleased]` entry, MCP gate call and PR-body recipe drift from the prompts and this spec) and FM-28 (the old audit can exit non-zero on the run day, so the discriminator is the extra's pin; render_ci's lines run in bash) are folded into the out-of-tree series folder (`series.toml` header, `prompts/pr01.md`, `prompts/pr02.md`), and FM-26 (stale release and acceptance fields) into the planning hand-back, so none moves the spec hash. The spec lines the reviewer offered as alternatives for FM-27 and FM-28 were not taken, for the same reason: the prompts carry them
 - **Round-2 resolution audit:** the reviewer marked FM-1 to FM-6, FM-8 to FM-11 and FM-13 to FM-15 resolved; FM-7 partially resolved (its branch-protection premise is FM-20); FM-2's verifier blind spot is FM-21 and FM-12's class is FM-22
 - **Round-2 failure modes folded in:** FM-16 series driver and stale local `main` (Gate commands, series.toml header); FM-17 per-PR `--phase` (Gate commands, Definition of Done); FM-18 the scratch run reproduces the defect with an uninstalled vulnerable pin (§1, PR01 prompt); FM-19 the scratch-run record travels in the hand-back, redacted, and is searched before it reaches the PR body (§1, PR01 prompt); FM-20 the ruleset was read (PR required, zero approvals, `gate` required) and the merge waits for `gate` (Definition of Done); FM-21 the oracle also catches a redirect and quoted targets (PR01 oracle, Gate commands); FM-22 the attribution pattern matches only a badge line (common oracle, PR02 prompt, Gate commands); FM-23 `RUNNER_TEMP` set for the scratch run (§1, PR01 prompt); FM-24 tagging from a detached worktree, never moving the shared clone's `main` (Definition of Done). Disconfirming tests run: the rules endpoint returned the ruleset (refutes the no-protection premise); local `main` is `7d27178`, an ancestor of `179981b` and behind it; both old regexes missed the cases named and the new ones were checked on thirteen hand cases; `claude plugin tag --dry-run` in the detached base worktree got as far as the tag-exists check (exit 1, the tag `experiment-discipline--v0.3.6` exists), so a detached HEAD was not refused there, but a successful detached tag is still unverified
 - **Post-fold coherence:** the author re-read the folded spec against the series folder: the header rows and output artifacts, the goal, the gate table, the invariants, the enforcement table, the concept map, the manifest and the Definition of Done no longer name the withdrawn harness section; `series.toml` lists PR01 and PR02 and the five checks that judge them; both prompts carry the release-commit rule, and the PR01 prompt the export target, the `uv run` form and the claims rule; both oracles were re-run on the base after the folds (24 and 6 FAIL lines)
@@ -321,7 +324,7 @@ and the diff stays in scope with no private name; the repository gates stay gree
 | FM-4 self-audit and platform-marker claims dropped unless the run shows them | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:184` `so neither is claimed as fixed` | yes |
 | FM-5 not folded: the write-then-run class is a design choice with no recorded recommendation, so the harness section was withdrawn | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:93` `Its judge needs a design decision` | yes |
 | FM-6 not folded: acceptance blind to the bash layer; withdrawn with the harness | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:96` `Its acceptance also could not` | yes |
-| FM-7 release rule applied with ListAgents / list_sessions, owner go when unclear; tag pusher named; main unprotected (read 2026-12-06) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:273` `lists the live sessions with` | yes |
+| FM-7 release rule applied with ListAgents / list_sessions, owner go when unclear; tag pusher named; branch-protection premise superseded by FM-20 (ruleset read; round-3 FM-29) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:273` `lists the live sessions with` | yes |
 | FM-8 PR01 takes 0.6.3, other branch renumbers, competing-bump check before opening | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:204` `PR01 takes 0.6.3` | yes |
 | FM-9, FM-10, FM-11 carried to the series that takes the harness up | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:99` `FM-9 (copy` | yes |
 | FM-12 attribution pattern given a word boundary in the series oracle | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:81` `pattern gained a word boundary` | yes |
@@ -337,3 +340,11 @@ and the diff stays in scope with no private name; the repository gates stay gree
 | FM-22 (round 2) attribution pattern matches only a badge line (common oracle; PR02 prompt) | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:86` `after an optional emoji` | yes |
 | FM-23 (round 2) `RUNNER_TEMP` set to a fresh temporary folder for the scratch run (PR01 prompt) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:175` `set to a fresh temporary folder` | yes |
 | FM-24 (round 2) tag from a throwaway detached worktree with a dry run first; never move the shared clone's `main` | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:286` `tags from a throwaway detached worktree` | yes |
+
+### Series review
+
+- **Series reviewer:**
+- **Series verdict:** not yet reviewed
+- **Series artifact:**
+
+Rounds 2 and 3 of the pre-mortem read `series.toml`, the prompts and the oracles as part of their SERIES pass, but the round-3 reviewer is the reviewer who certified this spec, so its reading does not count as the series review (`keel decompose-check` D1). The series review is a fresh pass by a reviewer that is neither the author nor that certifier, over the series folder as folded on 2026-12-06 (round-3 FM-25, FM-27 and FM-28 in `series.toml` and both prompts), saved as `docs/specs/2026-12-06-backlog-craft-disc.series-premortem.md`.
