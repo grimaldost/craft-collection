@@ -19,9 +19,10 @@ finds four families of act:
 
 1. a write to the governed `CLAUDE.md`, `settings.json` or `settings.local.json`
    (`governed_home.py`): by an editing tool's resolved path, or by a shell command
-   that writes the file (this shell-write arm is observed, never denied; this module's
-   reader compares a UNC or device path by its text, never resolving one on disk, while
-   the 0.31.0 copy still resolves one, as 0.31.0 did);
+   that writes the file (this shell-write arm is observed, never denied; both readers
+   compare a UNC or device path by its text, never resolving one on disk, the 0.31.0 copy
+   through the comparison the gate gives it on loading; `_frozen_reader` says what stays
+   open in that copy);
 2. `claude plugin` install, update, uninstall, enable, disable, or marketplace
    add, remove, update;
 3. setting a user or machine environment variable (`setx`,
@@ -1326,6 +1327,23 @@ def _frozen_reader():
     folder's whichever folder imported this module (the hook, or harness-kit's pack). A
     copy that is missing or does not load is logged once per process, and the gate goes
     on with the new reader alone.
+
+    Once loaded, the copy's `_same_path` is replaced (`_text_same_path`): a pair in which
+    either path is a UNC or device path (`_remote_or_device`) is compared by its normalized
+    text and never resolved on disk, since resolving `//192.0.2.1/x/CLAUDE.md` opens a network
+    connection, which kept the hook past its 10 s (2026-11-22 verification); every other pair
+    goes to the copy's own `_same_path`. That function is the only place the copy's shell
+    path resolves a path on disk, and its shell-write arm only logs, so no verdict changes.
+    The file's bytes do not change (`test_owner_acts_gate.py` pins its sha256).
+
+    What stays open in the copy: it still takes time in the square of a long word's length
+    (the 0.31.2 entry of the CHANGELOG), of which a 1 MB double-quoted string after a
+    governed act, which it does not finish, is the measured case; by inference it also takes
+    time in the square of a deep path's depth, since it resolves every candidate that is not
+    a UNC or device path, with no length limit (the comment at MAX_SHELL_PATH records that
+    cost as measured for this module's reader; for the copy it is inferred, not measured);
+    and a path not in UNC or device form whose resolution still reaches a network, such as a
+    mapped drive letter, is still resolved (inferred, not measured).
     """
     if not _frozen_cache:
         module = None
@@ -1334,12 +1352,25 @@ def _frozen_reader():
             module = importlib.util.module_from_spec(spec)
             sys.modules[_FROZEN_MODULE] = module  # dataclasses look their module up there
             spec.loader.exec_module(module)
+            module._same_path = _text_same_path(module._same_path)
         except Exception as exc:
             sys.modules.pop(_FROZEN_MODULE, None)
             module = None
             _log_reader_failure('0.31.0', exc)
         _frozen_cache.append(module)
     return _frozen_cache[0]
+
+
+def _text_same_path(same_path):
+    """The 0.31.0 copy's `same_path(a, b)`, except that a pair in which either path is a UNC
+    or device path (`_remote_or_device`) is compared by its normalized text, unresolved."""
+
+    def compare(a: Path, b: Path) -> bool:
+        if _remote_or_device(a) or _remote_or_device(b):
+            return _path_key(a, resolve=False) == _path_key(b, resolve=False)
+        return same_path(a, b)
+
+    return compare
 
 
 def _frozen_acts(command: str, shell: str, cwd: str | None) -> list[Act]:

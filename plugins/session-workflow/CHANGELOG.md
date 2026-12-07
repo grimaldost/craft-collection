@@ -12,6 +12,20 @@ Corrections; the summary is written when the series closes.
 
 ### Fixed
 
+- **The 0.31.0 copy of the owner-acts reader no longer resolves a UNC or device path on
+  disk** (T491a). The gate runs that copy first, with no limit of its own, and its
+  shell-write arm resolved every path word, so a command naming `//server/share/CLAUDE.md`
+  on a server that does not answer opened a network connection that kept the hook past its
+  10 s; the hook then decided nothing, and a `git config --global` act in the same command
+  ran on a generic go-on. The gate now replaces the copy's path comparison when it loads it:
+  a pair holding a UNC or device path is compared by its normalized text, as the new reader
+  already did, and every other pair as before. The copy's bytes and their sha256 pin are
+  unchanged, and that arm only logs, so no verdict loosens. Still open: the copy's time in
+  the square of a long word's length (a 1 MB double-quoted string after a governed act is
+  the measured case) and, by inference, of a deep path's depth; and a path not in UNC or
+  device form whose resolution reaches a network, such as a mapped drive letter (inferred,
+  not measured).
+
 ## [0.31.2] - 2026-11-21
 
 Four corrections to the owner-acts gate. An installed copy denies governed acts that
