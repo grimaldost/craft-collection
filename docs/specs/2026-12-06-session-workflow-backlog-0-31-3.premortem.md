@@ -5,10 +5,12 @@
 - Reviewer: pre-mortem-review@0.25.0 (fresh subagent, non-author)
 - Spec-hash: 44bd8e1511012a68889a5ae0db0cba25d9c2e6a072437ee36d76b1b71be96cde
 - Redaction: the two home-directory paths in the pass's opening paragraph are written with `~/`
-  (the repository's private-refs hook refuses a home path); nothing else differs from the returned output.
+  (the repository's private-refs hook refuses a home path). Round-2 redaction (FM-14 of the
+  round-2 pass): the series folder's home path is written `<series>` and the owner's feedback
+  store `<feedback>/` (the triage file names are kept); nothing else differs from the returned output.
 
 ---
-Pre-mortem, round 1 (blind, non-author). Spec: docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md @ 99fd3b0 (sha256 9a602a1e…ce97d, the value pinned in series.toml:23), base 179981b. Series read: ~/Documents/craft-collection-series/backlog-2026-12-craft-sw (series.toml, prompts/pr00..pr05.md, oracles/*.py). Directives were read from ~/.claude/plugins/cache/keel/keel/0.25.0/src/keel/templates/pre-mortem-prompt.md. Profile: the header has no `Profile:` field, so no profile sheet applies. No vocabulary was pasted, so this pass raises no noun findings. Both lenses were applied: the design pass and the SERIES checklist.
+Pre-mortem, round 1 (blind, non-author). Spec: docs/specs/2026-12-06-session-workflow-backlog-0-31-3.md @ 99fd3b0 (sha256 9a602a1e…ce97d, the value pinned in series.toml:23), base 179981b. Series read: <series> (series.toml, prompts/pr00..pr05.md, oracles/*.py). Directives were read from ~/.claude/plugins/cache/keel/keel/0.25.0/src/keel/templates/pre-mortem-prompt.md. Profile: the header has no `Profile:` field, so no profile sheet applies. No vocabulary was pasted, so this pass raises no noun findings. Both lenses were applied: the design pass and the SERIES checklist.
 
 ```yaml
 - id: FM-1
@@ -211,9 +213,9 @@ cleared:
   - claim: "_remote_or_device and the _no_remote_resolve / sibling test exist as cited"
     cite: "plugins/session-workflow/hooks/owner_acts_gate.py:1081; plugins/session-workflow/hooks/test_owner_acts_gate.py:1728, :1770"
   - claim: "the §4 replacement sentence is the triage row's wording, verbatim"
-    cite: "~/.claude/feedback/craft-collection/2026-11-17-triage-craft-collection-delta.md:399"
+    cite: "<feedback>/craft-collection/2026-11-17-triage-craft-collection-delta.md:399"
   - claim: "the D8 lift (decision 5, option a) is recorded"
-    cite: "~/.claude/feedback/keel/2026-11-28-triage-keel-delta.md:515"
+    cite: "<feedback>/keel/2026-11-28-triage-keel-delta.md:515"
   - claim: "every quoted line anchor matches the base tree"
     cite: "anchor_inject.py:331, :670, :830, :862, :906, :1450; test_anchor_ownership.py:250; phase-briefs.md:153; compaction-survival/SKILL.md:83, :87, :99; README.md:305; plugin.json:4; CHANGELOG.md:9"
   - claim: "release discipline diffs from the merge base, so origin/main moving mid-series does not break it"
