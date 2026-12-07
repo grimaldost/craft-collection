@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-06
 - **Kit:** 0.25.1
-- **Status:** draft (Part A of the Definition of Ready passes; round-1 pre-mortem folded, verdict NEEDS-REVISION; a round-2 pass on the folded spec is the next step)
+- **Status:** draft (Part A of the Definition of Ready passes; round-1 and round-2 pre-mortems folded, both NEEDS-REVISION; a narrow round-3 pass over the round-2 folds is the next step)
 - **Audience:** the implementing agents of the series `backlog-2026-12-craft-disc` and their reviewers
 - **Rows:** T357a, T182a (engineering-discipline); T270a, T86w remainder (experiment-discipline)
 - **Output artifact(s):** engineering-discipline 0.6.3; experiment-discipline 0.3.7
@@ -47,6 +47,13 @@ Run from the repository root, Python 3.14.3 (the series file pins it):
 - `uv run --no-project --python 3.14.3 python scripts/check_release_discipline.py --base 179981beea7e8c32e6268d2e86d26bec8fee3053`
 - The held-out oracle of each section, in the out-of-tree series folder `craft-collection-series/backlog-2026-12-craft-disc/oracles/`, beside the clone, judged by `convoy_gate` with that folder's `series.toml`.
 
+**Driver.** The series is not driven by `convoy run`. Each PR is built by an agent on its own branch cut
+from `179981b`, never from the main clone's local `main` (which is behind `origin/main`), in its own
+worktree, and judged with `convoy gate <series.toml> --workspace <that worktree> --phase pr01` (or
+`--phase pr02`). Without `--phase` every oracle runs, so each PR would be blocked by the other's oracle.
+The `[branches]` table of `series.toml` names `main` for both base and integration and is not enforced;
+the series file's header says so.
+
 Base gate, run once on `179981b` on 2026-12-06 (the oracles were also run by hand from the worktree,
 with the same counts), and the two oracles re-run by hand on the base after the pre-mortem folds:
 
@@ -73,6 +80,12 @@ The pre-mortem folds added three oracle checks: a `release:` commit touches only
 `requirements*.txt`, and `scaffold.render_ci` never runs a bare `pip-audit` (PR01 oracle). The attribution
 pattern gained a word boundary, so `regenerated with` in a commit message is not read as attribution. The
 withdrawn PR03 check left `series.toml`.
+
+The round-2 folds changed two oracle patterns. The root `requirements*.txt` check also catches a shell
+redirect (`uv export ... > requirements.txt`) and quoted targets. The attribution pattern now matches only
+a badge line, a line that starts with `Generated with` after an optional emoji, so a sentence such as
+"SCHEMA.md generated with render.py" passes. Both oracles were re-run by hand on the base after these
+edits and stay red with the same counts, 24 and 6 FAIL lines.
 
 ## Non-goals
 
@@ -155,9 +168,16 @@ with "command not found". The exported file lives outside the project root and i
 `security.md:19` example above is converted the same way.
 
 Before writing it, the implementer checks both commands against the current uv and pip-audit
-documentation (Context7 first) and runs the pair once on a scratch uv project, executing
-`scaffold.render_ci`'s audit lines verbatim, then runs `scripts/check_uv_hygiene.py` on the scratch
-project; the PR body records the commands, their exit codes and an output summary. If uv now ships its own
+documentation (Context7 first) and runs the pair once on a scratch uv project that reproduces the
+defect: the project carries one known-vulnerable pin in an optional extra that `uv sync` does not
+install, and the run shows `uv run pip-audit` exiting 0 while the new pair exits non-zero and names that
+pin. A run where both exit 0 does not count, since an empty export also exits 0. The run executes
+`scaffold.render_ci`'s audit lines verbatim with `RUNNER_TEMP` set to a fresh temporary folder (unset on
+the laptop, an empty value points the export at a filesystem root), then runs
+`scripts/check_uv_hygiene.py` on the scratch project. The implementer returns the commands, their exit
+codes and an output summary in its hand-back, never in a commit, with every path written as `<scratch>`
+or `<tmp>` and no user name, interpreter path or drive path. The build session pastes that record into
+the PR body only after a search for the series oracle's private-name patterns finds nothing. If uv now ships its own
 lock audit, the PR says so and keeps the row's form. The rationale and the CHANGELOG claim only what that
 run shows: the export still includes the `security` group, so the audit still covers pip-audit's own
 dependencies, and whether `pip-audit -r` audits pins whose environment marker is false on the running
@@ -194,7 +214,8 @@ files or in `scaffold.render_ci` output audits without `-r`, none exports to or 
 `scaffold.py`, non-negotiable 3 carries the four phrases, neither SKILL.md baseline rises, the 0.6.3
 metadata is in place, every `release:` commit touches only the release metadata, and the diff stays in
 scope with no private name; the repository gates stay green. The PR body records the measured scratch run
-described above.
+described above, with the old command at exit 0 and the new pair non-zero on the uninstalled vulnerable
+pin, redacted as described.
 
 ### §2 experiment-discipline 0.3.7: no result in the measurement skeleton (T270a), the extension threat key in the field guide (T86w)
 
@@ -245,19 +266,31 @@ and the diff stays in scope with no private name; the repository gates stay gree
 ## Definition of Done (this spec)
 
 - Each PR's held-out oracle and the three repository gates are green under `convoy_gate` (the command-line
-  form, in the Bash tool's background mode), run by a session other than the implementer.
+  form, `convoy gate <series.toml> --workspace <pr worktree> --phase pr01` or `--phase pr02`, in the Bash
+  tool's background mode), run by a session other than the implementer.
 - Before merging PR01 or PR02, the build session applies the owner's rule on releases (no release while
   another session is mid-task in work that loads the plugin; merging is the install, since the
   marketplace auto-updates): it lists the live sessions with `ListAgents` and `list_sessions` and reads
   what each is doing. If any session is working in a repository or task that loads engineering-discipline
   or experiment-discipline, or the listing cannot tell, the merge waits and the hand-back asks the owner
   for a go. Neither PR changes a hook.
+- `main` is governed by a repository ruleset, not classic branch protection (read on 2026-12-06 from
+  `gh api repos/<owner>/<repo>/rules/branches/main`): a pull request is required with zero approving
+  reviews, and the `gate` status check must pass. Before each merge, the build session waits with
+  `gh pr checks <N> --watch` until `gate` passes (CI's `gate` runs checks the convoy gate does not:
+  pre-commit on all files, the commit lane, and the attribution rule over the PR title and body). It
+  re-reads the rules endpoint before merging; if a rule now requires a review or anything only the owner
+  can give, the merge waits and the hand-back asks the owner. `--admin` is never used.
 - Each PR is merged with `gh pr merge <N> -R grimaldost/craft-collection --merge`, alone in its own Bash
-  call (`main` has no branch protection, read on 2026-12-06, so no approving review is required), and the
-  merge is confirmed with `git fetch` and `git log origin/main`.
-- Right after each merge, the build session checks out `main` at the merge commit and runs
-  `claude plugin tag plugins/<p> --push`, which pushes the annotated `engineering-discipline--v0.6.3` or
-  `experiment-discipline--v0.3.7` on that commit.
+  call, and the merge is confirmed with `git fetch` and `git log origin/main`.
+- Right after each merge, the build session tags from a throwaway detached worktree,
+  `git worktree add --detach <tmp> <merge-sha>`, never by checking out `main` (it is checked out in the
+  shared main clone, which other sessions work from). There it runs `claude plugin tag plugins/<p>
+  --dry-run`, then `claude plugin tag plugins/<p> --push`, which pushes the annotated
+  `engineering-discipline--v0.6.3` or `experiment-discipline--v0.3.7` on that commit. If the tool refuses
+  a detached HEAD, the build session stops and asks the owner rather than moving the main clone's `main`.
+  The worktree is removed afterwards. Release tags matching `*-v*` are protected against deletion and
+  non-fast-forward updates by a second ruleset, so a wrong tag cannot be moved: the dry run comes first.
 - This spec and its pre-mortem artifacts land on `main` in their own `docs(specs):` PR from
   `fix/backlog-2026-12-craft-disc`, opened after PR01 and PR02 merge, so neither plugin PR's oracle scope
   has to admit them.
@@ -268,10 +301,12 @@ and the diff stays in scope with no private name; the repository gates stay gree
 
 ## Pre-mortem certification
 
-- **Reviewer:** pre-mortem-review@0.25.0 (fresh subagent, non-author; round 1, a SERIES pass that read the spec and the generated series together)
-- **Verdict:** NEEDS-REVISION (round 1); every finding folded or withdrawn with its section below; a round-2 pass on the folded spec has not run
-- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-disc.premortem.md
+- **Reviewer:** pre-mortem-review@0.25.1 (fresh subagent, non-author; round 2, a re-gate plus SERIES pass over the round-1 folds, the series folder and the base); round 1 was pre-mortem-review@0.25.0, a SERIES pass
+- **Verdict:** NEEDS-REVISION (round 2); every round-2 finding folded below; a narrow round-3 pass over the round-2 folds has not run
+- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-disc.premortem-r2.md (round 2, Spec-hash 5b5db451...); round 1: docs/specs/2026-12-06-backlog-craft-disc.premortem.md
 - **Date:** 2026-12-06
+- **Round-2 resolution audit:** the reviewer marked FM-1 to FM-6, FM-8 to FM-11 and FM-13 to FM-15 resolved; FM-7 partially resolved (its branch-protection premise is FM-20); FM-2's verifier blind spot is FM-21 and FM-12's class is FM-22
+- **Round-2 failure modes folded in:** FM-16 series driver and stale local `main` (Gate commands, series.toml header); FM-17 per-PR `--phase` (Gate commands, Definition of Done); FM-18 the scratch run reproduces the defect with an uninstalled vulnerable pin (§1, PR01 prompt); FM-19 the scratch-run record travels in the hand-back, redacted, and is searched before it reaches the PR body (§1, PR01 prompt); FM-20 the ruleset was read (PR required, zero approvals, `gate` required) and the merge waits for `gate` (Definition of Done); FM-21 the oracle also catches a redirect and quoted targets (PR01 oracle, Gate commands); FM-22 the attribution pattern matches only a badge line (common oracle, PR02 prompt, Gate commands); FM-23 `RUNNER_TEMP` set for the scratch run (§1, PR01 prompt); FM-24 tagging from a detached worktree, never moving the shared clone's `main` (Definition of Done). Disconfirming tests run: the rules endpoint returned the ruleset (refutes the no-protection premise); local `main` is `7d27178`, an ancestor of `179981b` and behind it; both old regexes missed the cases named and the new ones were checked on thirteen hand cases; `claude plugin tag --dry-run` in the detached base worktree got as far as the tag-exists check (exit 1, the tag `experiment-discipline--v0.3.6` exists), so a detached HEAD was not refused there, but a successful detached tag is still unverified
 - **Post-fold coherence:** the author re-read the folded spec against the series folder: the header rows and output artifacts, the goal, the gate table, the invariants, the enforcement table, the concept map, the manifest and the Definition of Done no longer name the withdrawn harness section; `series.toml` lists PR01 and PR02 and the five checks that judge them; both prompts carry the release-commit rule, and the PR01 prompt the export target, the `uv run` form and the claims rule; both oracles were re-run on the base after the folds (24 and 6 FAIL lines)
 - **Failure modes considered & folded in:** FM-1 release commit carried the word-budget lowering (BLOCKER; folded in §1, §2, both prompts and both oracles); FM-2 root `requirements*.txt` export target (§1 and PR01 oracle); FM-3 bare `pip-audit` in the scaffolded CI (§1 and PR01 oracle); FM-4 two unsupported claims dropped (§1); FM-5 and FM-6 not folded: they show the harness section was not ready, so it was withdrawn (Non-goals), and FM-9, FM-10, FM-11 go with it as inputs to the series that takes it up; FM-7 release-rule mechanism and tag pusher named (Definition of Done); FM-8 version collision with the other session's branch (§1 Release); FM-12 attribution pattern word boundary (series oracle, recorded in Gate commands); FM-13 heading and template header reconciled (§2 and PR02 prompt); FM-14 network allowance (series.toml header; §1 names the scratch run); FM-15 merge flag, PR03 merge moot, and how the spec lands (Definition of Done)
 
@@ -279,17 +314,26 @@ and the diff stays in scope with no private name; the repository gates stay gree
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 release commit holds only plugin.json and CHANGELOG.md; word-budget lowering in a fix:/docs: commit (also §2, both prompts, both oracles) | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:180` `changes only` | yes |
-| FM-1 same rule for experiment-discipline | §2 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:230` `The release commit (subject` | yes |
-| FM-2 export target outside the root, never a root requirements*.txt; security.md:19 converted (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:151` `is not a root` | yes |
-| FM-3 audit always through `uv run` / `uvx`; render_ci lines run verbatim in the scratch run (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:149` `The audit always runs` | yes |
-| FM-4 self-audit and platform-marker claims dropped unless the run shows them | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:164` `so neither is claimed as fixed` | yes |
-| FM-5 not folded: the write-then-run class is a design choice with no recorded recommendation, so the harness section was withdrawn | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:80` `Its judge needs a design decision` | yes |
-| FM-6 not folded: acceptance blind to the bash layer; withdrawn with the harness | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:83` `Its acceptance also could not` | yes |
-| FM-7 release rule applied with ListAgents / list_sessions, owner go when unclear; tag pusher named; main unprotected (read 2026-12-06) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:251` `lists the live sessions with` | yes |
-| FM-8 PR01 takes 0.6.3, other branch renumbers, competing-bump check before opening | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:184` `PR01 takes 0.6.3` | yes |
-| FM-9, FM-10, FM-11 carried to the series that takes the harness up | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:86` `FM-9 (copy` | yes |
-| FM-12 attribution pattern given a word boundary in the series oracle | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:74` `pattern gained a word boundary` | yes |
-| FM-13 heading retitled `closed core set`; template header reconciled | §2 | `docs/specs/2026-12-06-backlog-craft-disc.md:207` `header comment is reconciled` | yes |
-| FM-14 documentation lookups and the scratch run's PyPI/OSV reads allowed (series.toml header) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:158` `runs the pair once on a scratch uv project` | yes |
-| FM-15 merge with `--merge`; PR03 withdrawn; spec lands in its own docs PR | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:261` `land on` | yes |
+| FM-1 release commit holds only plugin.json and CHANGELOG.md; word-budget lowering in a fix:/docs: commit (also §2, both prompts, both oracles) | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:200` `changes only` | yes |
+| FM-1 same rule for experiment-discipline | §2 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:251` `The release commit (subject` | yes |
+| FM-2 export target outside the root, never a root requirements*.txt; security.md:19 converted (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:164` `is not a root` | yes |
+| FM-3 audit always through `uv run` / `uvx`; render_ci lines run verbatim in the scratch run (PR01 oracle check added) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:162` `The audit always runs` | yes |
+| FM-4 self-audit and platform-marker claims dropped unless the run shows them | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:184` `so neither is claimed as fixed` | yes |
+| FM-5 not folded: the write-then-run class is a design choice with no recorded recommendation, so the harness section was withdrawn | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:93` `Its judge needs a design decision` | yes |
+| FM-6 not folded: acceptance blind to the bash layer; withdrawn with the harness | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:96` `Its acceptance also could not` | yes |
+| FM-7 release rule applied with ListAgents / list_sessions, owner go when unclear; tag pusher named; main unprotected (read 2026-12-06) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:273` `lists the live sessions with` | yes |
+| FM-8 PR01 takes 0.6.3, other branch renumbers, competing-bump check before opening | §1 Release | `docs/specs/2026-12-06-backlog-craft-disc.md:204` `PR01 takes 0.6.3` | yes |
+| FM-9, FM-10, FM-11 carried to the series that takes the harness up | Non-goals | `docs/specs/2026-12-06-backlog-craft-disc.md:99` `FM-9 (copy` | yes |
+| FM-12 attribution pattern given a word boundary in the series oracle | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:81` `pattern gained a word boundary` | yes |
+| FM-13 heading retitled `closed core set`; template header reconciled | §2 | `docs/specs/2026-12-06-backlog-craft-disc.md:228` `header comment is reconciled` | yes |
+| FM-14 documentation lookups and the scratch run's PyPI/OSV reads allowed (series.toml header) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:171` `runs the pair once on a scratch uv project` | yes |
+| FM-15 merge with `--merge`; PR03 withdrawn; spec lands in its own docs PR | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:294` `land on` | yes |
+| FM-16 (round 2) series driven by per-PR worktrees cut from 179981b and `convoy gate --phase`, not `convoy run`; `[branches]` not enforced (series.toml header) | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:50` `The series is not driven by` | yes |
+| FM-17 (round 2) each PR gated with `--phase pr01` / `--phase pr02` (also Definition of Done) | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:53` `every oracle runs, so each PR would be blocked` | yes |
+| FM-18 (round 2) scratch run reproduces the defect: an uninstalled vulnerable pin in an extra, old command exit 0, new pair non-zero (PR01 prompt) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:172` `defect: the project carries one known-vulnerable pin` | yes |
+| FM-19 (round 2) scratch-run record returned in the hand-back, redacted, searched before the PR body (PR01 prompt) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:177` `The implementer returns the commands, their exit` | yes |
+| FM-20 (round 2) ruleset read (PR required, zero approvals, `gate` required); merge waits for `gate`; no `--admin`; owner asked if a rule needs a review | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:277` `is governed by a repository ruleset` | yes |
+| FM-21 (round 2) root requirements check also catches a redirect and quoted targets (PR01 oracle; base count still 24) | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:85` `and quoted targets` | yes |
+| FM-22 (round 2) attribution pattern matches only a badge line (common oracle; PR02 prompt) | Gate commands | `docs/specs/2026-12-06-backlog-craft-disc.md:86` `after an optional emoji` | yes |
+| FM-23 (round 2) `RUNNER_TEMP` set to a fresh temporary folder for the scratch run (PR01 prompt) | §1 T357a | `docs/specs/2026-12-06-backlog-craft-disc.md:175` `set to a fresh temporary folder` | yes |
+| FM-24 (round 2) tag from a throwaway detached worktree with a dry run first; never move the shared clone's `main` | Definition of Done | `docs/specs/2026-12-06-backlog-craft-disc.md:286` `tags from a throwaway detached worktree` | yes |
