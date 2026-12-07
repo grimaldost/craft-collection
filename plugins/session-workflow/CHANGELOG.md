@@ -37,6 +37,14 @@ Corrections; the summary is written when the series closes.
   `full`, `stale` true. README, the anchor spec and the module docstring state the
   exception.
 
+- **The phase briefs' closing block no longer relays approvals the receiver cannot act on**
+  (T434a). A receiving session's permission rules accept a yes only from the user in its own
+  conversation, so a relayed approval led either to an unplanned second question or to an act
+  on a relayed yes. The closing block of `context-handoff/references/phase-briefs.md` now has
+  the brief name, one by one, the owner-only acts the owner approved, each quoted with the
+  question it answered, and has the receiver confirm a public or irreversible one once, in its
+  own conversation, before the first such act; the work up to that act proceeds.
+
 ## [0.31.2] - 2026-11-21
 
 Four corrections to the owner-acts gate. An installed copy denies governed acts that

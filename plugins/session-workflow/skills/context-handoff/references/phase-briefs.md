@@ -149,6 +149,7 @@ owner instead of acting on: spending money or usage headroom, credentials,
 deletions, public or irreversible acts (a publish, a push to a shared branch, a
 release install), the owner's governance files (the global agent instructions
 and harness settings), plugin installs and updates, user or machine environment
-variables, and standing rules such as hooks. A generic go-ahead in the brief
-does not cover them; the brief names any of them the owner has already
-approved, one by one.
+variables, and standing rules such as hooks. The brief names, one by one, the
+owner-only acts the owner has approved, each quoted with the question it
+answered. The receiver confirms a public or irreversible one once, in its own
+conversation, before the first such act; the work up to that act proceeds.
