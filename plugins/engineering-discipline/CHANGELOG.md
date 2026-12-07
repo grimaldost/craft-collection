@@ -6,6 +6,28 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.6.3] - 2026-12-06
+
+### Fixed
+
+- **The CVE check in python-engineering audits the lock, not the installed environment
+  (T357a).** `uv run pip-audit` scans what `uv sync` installed, so a vulnerable pin in an
+  extra or dependency group that is not installed was never seen.
+  `references/security.md`, `references/project_templates.md` and the CI that
+  `scaffold.py` emits now export the lock (`uv export --frozen --all-extras --all-groups
+  --no-hashes --no-emit-project`) to a temp path and audit that file with
+  `uv run pip-audit -r <file> --no-deps --disable-pip`. SKILL.md points at `security.md`
+  for the pair. The export stays out of the project root, where `check-uv-hygiene` flags a
+  `requirements*.txt` beside `uv.lock`. The export still includes the `security` group, so the audit still covers pip-audit's own
+  dependencies; whether pins whose environment marker is false on the running platform
+  are audited is not established here.
+
+### Changed
+
+- **Non-negotiable 3 of data-engineering-discipline covers a mirror (T182a).** A mirror or
+  generated copy in another repository is an emitted artifact too, checked in a battery
+  that runs on every change of the source. The skill body keeps its word baseline.
+
 ## [0.6.2] - 2026-10-24
 
 ### Fixed

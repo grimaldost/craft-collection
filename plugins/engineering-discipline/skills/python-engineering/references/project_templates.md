@@ -276,8 +276,10 @@ jobs:
       - name: Tests
         run: uv run pytest --cov-report=xml
 
-      - name: Security audit
-        run: uv run pip-audit
+      - name: Security audit (the lock, extras and groups included)
+        run: |
+          uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project -o "$RUNNER_TEMP/audit-lock.txt"
+          uv run pip-audit -r "$RUNNER_TEMP/audit-lock.txt" --no-deps --disable-pip
 
       # Optional: secondary type check with mypy
       # - name: Type check (mypy)

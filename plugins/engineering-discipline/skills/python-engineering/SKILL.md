@@ -350,10 +350,10 @@ These are committed to the repo and provide persistent project context.
 
 ## Supply-Chain Security
 
-Add these to every CI pipeline:
+Add to every CI pipeline:
 
 ```bash
-uv run pip-audit                  # Scan for known CVEs (OSV database)
+# CVE audit of the lock (export, then audit): references/security.md
 uv run ruff check src --select S  # Bandit-equivalent security linting
 ```
 
