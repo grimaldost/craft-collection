@@ -8,7 +8,13 @@ tagged.
 
 ## [0.31.3] - 2026-12-06
 
-Corrections; the summary is written when the series closes.
+Five corrections. An installed copy no longer lets a command naming a UNC or device path
+hold the owner-acts hook past its limit, and a session that returns to its own anchor after
+more than 24 h gets the anchor's HEAD with its age instead of a pointer. The phase briefs'
+closing block names the approvals the owner gave and has the receiver confirm a public or
+irreversible act once in its own conversation, and the compaction-survival protocol gives
+commands that run from any directory and names a background task's completion as a moment
+to update the cursor. Patch bump: corrections only, nothing added.
 
 ### Fixed
 
