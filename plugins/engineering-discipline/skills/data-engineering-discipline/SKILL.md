@@ -116,11 +116,10 @@ mechanical reach — sharpen an example or decline it; do not add a sixth row.
 ### 3. Real data finds what synthetic fixtures cannot
 
 Unit tests with synthetic fixtures are necessary but never sufficient.
-The first staging run on production-shaped data is where reality
-lives. Every declared constraint — nullability, value ranges, enum
-membership, uniqueness — must survive that contact.
+Every declared constraint — nullability, value ranges, enum
+membership, uniqueness — must survive real data.
 
-This applies symmetrically across scenarios:
+This applies across scenarios:
 
 - For a new pipeline: validate constraints against real source data
   before declaring them.
@@ -128,15 +127,16 @@ This applies symmetrically across scenarios:
   data before declaring parity.
 - For schema evolution: confirm new constraints hold against the last
   90 days of production.
-- For a metadata/catalog or tool/API-payload emitter: the emitted contract
-  loads and validates in the real consumer (or a producer-owned encoding of
-  that consumer's expectation) — not only in the producer's own tests.
+- For a metadata/catalog or tool/API-payload emitter, including a mirror or
+  generated copy in another repository: the emitted contract loads and
+  validates in the real consumer (or a producer-owned encoding of that
+  expectation), checked in a battery that runs on every change of the source
+  — not only in the producer's own tests.
 - For a framework: smoke-test each backend the framework claims to
   support against a real but small dataset.
 
 The trap is the same in every case: the LLM (or the developer)
-generates both the code and the fixtures that satisfy it. Real data
-has edge cases neither party anticipated.
+generates both the code and the fixtures that satisfy it.
 
 ### 4. All change is intentional and traceable
 
