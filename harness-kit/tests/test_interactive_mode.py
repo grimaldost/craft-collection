@@ -341,9 +341,32 @@ def test_the_contract_entry_decides_an_interactive_launch():
 # ---- the session environment
 
 
+@contextlib.contextmanager
+def without_ambient_terminal_names():
+    """Run with none of kit's terminal names in this process's environment.
+
+    The test's child environment is built from the ambient one, so a name the shell or a
+    hook already holds (Git for Windows gives its hooks `LC_CTYPE`) would reach `run.json`
+    next to the names the test sets.
+    """
+    names = {n.upper() for n in launcher.TERMINAL_NAMES}
+    saved = {k: v for k, v in os.environ.items() if k.upper() in names}
+    for key in saved:
+        del os.environ[key]
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
+
+
 def test_the_terminal_names_reach_an_interactive_session_only():
     if not WINDOWS:
         return
+    with without_ambient_terminal_names():
+        check_the_terminal_names_reach_an_interactive_session_only()
+
+
+def check_the_terminal_names_reach_an_interactive_session_only():
     case = make_case('opencode')
     try:
         proc = run(case, INTERACTIVE_ARGS, mode='interactive', **TERMINAL)
