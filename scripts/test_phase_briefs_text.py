@@ -194,6 +194,24 @@ def test_the_skill_points_to_the_reference():
     assert REFERENCE.is_file()
 
 
+def test_the_brief_relays_named_approvals_and_the_receiver_confirms_once():
+    """T434a: a relayed approval is not a yes in the receiver's own chat, so the brief
+    quotes each approved owner-only act and the receiver confirms a public or irreversible
+    one once itself."""
+    text = re.sub(r'\s+', ' ', _reference())
+    old = (
+        'A generic go-ahead in the brief does not cover them; the brief names any of them '
+        'the owner has already approved, one by one.'
+    )
+    assert old not in text, 'phase-briefs.md still carries the relayed-approval sentence'
+    new = (
+        'The brief names, one by one, the owner-only acts the owner has approved, each quoted with the question it answered. '
+        'The receiver confirms a public or irreversible one once, in its own conversation, before the first such act; '
+        'the work up to that act proceeds.'
+    )
+    assert text.count(new) == 1, 'phase-briefs.md lacks the T434a sentence exactly once'
+
+
 if __name__ == '__main__':
     test_a_misspelled_name_fails_resolution()
     test_every_cited_name_resolves()
@@ -201,4 +219,5 @@ if __name__ == '__main__':
     test_each_phase_has_a_section_citing_a_name()
     test_the_closing_block_names_its_fields()
     test_the_skill_points_to_the_reference()
+    test_the_brief_relays_named_approvals_and_the_receiver_confirms_once()
     print('ok: phase-briefs cites only resolvable skills and carries its closing block')
