@@ -44,6 +44,20 @@ def test_render_ci_wires_ty_check():
     assert 'uv run ty check src' in out
 
 
+def test_render_ci_audits_the_lock():
+    # The CVE check must audit the lock export (extras and groups included), not the
+    # installed environment, and must run through uv (CI never activates the venv).
+    out = render_ci('my-cool-tool')
+    assert 'uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project' in out
+    assert 'uv run pip-audit -r' in out
+    assert '--no-deps --disable-pip' in out
+    assert 'RUNNER_TEMP' in out
+    for line in out.splitlines():
+        if 'pip-audit' in line:
+            assert ' -r ' in line, line
+        assert 'requirements' not in line or 'pip' not in line, line
+
+
 def test_precommit_pins_current_ruff_version():
     # Scaffolded projects must not start life pinned to a ruff-pre-commit rev the
     # collection itself has already moved past.
@@ -58,5 +72,6 @@ if __name__ == '__main__':
     test_render_pyproject_substitutions()
     test_name_error_rejects_unimportable_package()
     test_render_ci_wires_ty_check()
+    test_render_ci_audits_the_lock()
     test_precommit_pins_current_ruff_version()
     print('ok: all scaffold tests passed')

@@ -12,21 +12,25 @@ Vulnerabilities) database for known CVEs.
 # Install into the security dependency group (transitively included in dev)
 uv add --group security pip-audit
 
-# Scan the current environment
-uv run pip-audit
-
-# Scan from requirements (useful in CI)
-uv run pip-audit -r requirements.txt
+# Audit the lock, not the installed environment: `uv sync` skips extras and
+# groups that are not installed, so a bare `uv run pip-audit` never sees them.
+# Export to a temp path (a root requirements*.txt beside uv.lock trips
+# check-uv-hygiene), then audit the file; run through uv, never a bare pip-audit.
+tmp="$(mktemp -d)"
+uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project -o "$tmp/audit-lock.txt"
+uv run pip-audit -r "$tmp/audit-lock.txt" --no-deps --disable-pip
 
 # JSON output for programmatic processing
-uv run pip-audit --format json --output audit-results.json
+uv run pip-audit -r "$tmp/audit-lock.txt" --no-deps --disable-pip --format json --output audit-results.json
 ```
 
 Add to your CI workflow:
 
 ```yaml
-      - name: Security audit
-        run: uv run pip-audit
+      - name: Security audit (the lock, extras and groups included)
+        run: |
+          uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project -o "$RUNNER_TEMP/audit-lock.txt"
+          uv run pip-audit -r "$RUNNER_TEMP/audit-lock.txt" --no-deps --disable-pip
 ```
 
 ## 2. Ruff Security Rules (Bandit Equivalent)
@@ -111,8 +115,10 @@ Combine all security checks in your CI workflow:
       - name: Lint (includes security rules)
         run: uv run ruff check src tests
 
-      - name: Security audit
-        run: uv run pip-audit
+      - name: Security audit (the lock, extras and groups included)
+        run: |
+          uv export --frozen --all-extras --all-groups --no-hashes --no-emit-project -o "$RUNNER_TEMP/audit-lock.txt"
+          uv run pip-audit -r "$RUNNER_TEMP/audit-lock.txt" --no-deps --disable-pip
 
       - name: Verify lockfile integrity
         run: uv sync --frozen
