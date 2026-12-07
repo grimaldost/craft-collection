@@ -13,7 +13,7 @@ Vulnerabilities) database for known CVEs.
 uv add --group security pip-audit
 
 # Audit the lock, not the installed environment: `uv sync` skips extras and
-# groups that are not installed, so a bare `uv run pip-audit` never sees them.
+# groups that are not installed, so an audit of the environment never sees them.
 # Export to a temp path (a root requirements*.txt beside uv.lock trips
 # check-uv-hygiene), then audit the file; run through uv, never a bare pip-audit.
 tmp="$(mktemp -d)"
