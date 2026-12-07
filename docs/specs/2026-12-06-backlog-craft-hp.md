@@ -17,7 +17,11 @@ and carry what should be done now through spec, build, pull request and merge. S
 owner's policy D8 held every row that was not a correction or a removal; on 2026-12-06 the owner lifted
 that hold for rows with three or more reports (keel triage delta of 2026-11-28, line 515: the answer to
 its decision 5, option (a)). That answer settles which rows D8 no longer holds; the request of the same
-day is what authorises building them. The policy is one across the owner's tools, so the same rule applies here.
+day is what authorises building them. That answer was given in the keel ledger; the supervising session applies
+it to every tool, while the craft-collection status of the same day (its 2026-12-06 delta, line 9) still records
+D8 as governing, with only a correction or a removal promoted now. Every row built here is a correction or a
+removal, so none relies on the three-report lift (round-4 pre-mortem FM-R4-2); rows the lift alone would admit
+are listed under "Rows left out".
 
 A row enters this series when its premise is confirmed in today's code, it is either a correction or
 removal (any number of reports) or a row with three or more reports, and it is not held by a pending owner
@@ -78,7 +82,7 @@ there turns the scope scan's clean-tree check red on a gate re-run.
   T294a, T69e, T297d, T80d and T457a stay for it, with T104b, which the 2026-12-06 status holds with T104a, and
   T68d. §4 takes only T105b, which C8 also lists, because C1 recommends it now as a correction; the "Score
   batches" bullet, the inline path and the scorer stage are the rewrite's.
-- Not T541a, T102a, T110a, T111a, T113a, T454a or T540a (see "Rows left out").
+- Not T541a, T102a, T110a, T111a, T113a, T296a, T395a, T454a or T540a (see "Rows left out").
 - No edit to any other repository, and no walk of the lineup mirrors registered outside this repository.
 - No new hook, no CLI arm, no new script outside a test.
 
@@ -197,7 +201,8 @@ What changes:
 - `scripts/test_stakes_exemption.py` (to be created) pins the one not-scored bullet, its per-agent rule, its role,
   its declared default and its record of role, tier and reason. It resolves every file it reads from its own
   location and reads nothing outside the skill directory, as the sibling tests do, because the oracle runs it on a
-  copy of that directory.
+  copy of that directory. The oracle's declared-default mutation matches the pair in any case and across a line
+  break, so a bullet hard-wrapped in the house style is judged the same (round-4 pre-mortem FM-R4-1).
 
 **Acceptance criterion:** in "Where the decision is taken" exactly one bullet carries "not scored", and that
 bullet names a review or design-judgment role, a declared default, and role, tier and reason, with no "every
@@ -218,7 +223,9 @@ corrections and a removal and adds no routing procedure, since T104a and T104b a
 `plugin.json` 0.18.3 to 0.18.4; a `## [0.18.4] - <date>` CHANGELOG section on top records each change. The
 release PR body lists the decisions taken under the owner's go-ahead with their sources: C4 option (a); C1 option
 (a), narrowed from per batch to per agent by the pre-mortem; and T105b taken now under C1 although C8 also lists
-it, with T104a and T104b left held for the rewrite. The veto window on them closes when it merges. The supervising
+it, with T104a and T104b left held for the rewrite; and that the new bullet's 22 words are paid by the evidence
+clause of the single-task bullet, the home of T294a, which stays held for the rewrite (round-4 pre-mortem
+FM-R4-3; the clause's numbers survive in the CHANGELOG entry of the release that added it). The veto window on them closes when it merges. The supervising
 session (strong tier) merges it and tags the merge commit `humblepowers--v0.18.4` with `claude plugin tag` from
 `main` at the merge.
 
@@ -285,6 +292,10 @@ per role for the whole series, so the cap rises for every PR.
   2026-11-17 releases the hold. T104a has 21 reports; T104b has no report count on record, so the three-report
   rule that lifted D8 is unproven for it. The direction recorded for the pair (the 2026-10-19 triage, owner
   decision 2) goes to the rewrite series.
+- **T296a, T395a** (brainstorming step-1 prose, four reports; the verification-before-completion description and
+  claims table, six reports, owner decision C2 recommends yes). Three or more reports each, so the three-report
+  rule alone would admit them, but the 2026-12-06 craft-collection status still holds them under D8 and the lift
+  was answered in the keel ledger (round-4 pre-mortem FM-R4-2). Next series.
 - **T68d, T294a, T393a and the rest of C8's list**: the choosing-models rewrite, a series of its own.
 - **T540a, T540b** (agent waits past the cache TTL): watch, one report, no home chosen.
 
@@ -330,51 +341,58 @@ conditions. After the round-3 fold (§4 narrowed to T105b, §5 a patch), re-run 
 are red with 5, 8, 6 and 9 conditions. The §4 oracle was also run on a scratch copy of the skill directory with the
 evidence clause removed and the 22-word bullet the PR04 brief gives, plus a scratch test (not kept): body 786 of
 786, and the oracle exited 0, both mutations red after a green control, so the current §4 is satisfiable as
-written (FM-R3-3).
+written (FM-R3-3). After the round-4 fold (FM-R4-1), the §4 oracle is red at the base with 6 conditions, and on a
+scratch copy whose bullet wraps "Declared" and "Default" onto two lines in capitals, with a scratch test that
+reads the bullet flattened (not kept), it exits 0 at 786 of 786 words.
 
 ## Pre-mortem certification
 
-- **Reviewer:** pre-mortem-review@0.25.1 (non-author; round 3). Round 2: pre-mortem-review@0.25.1, CONDITIONAL-CERTIFY. Round 1: pre-mortem-review@0.25.0, NEEDS-REVISION.
-- **Verdict:** NEEDS-REVISION (round 3; one MAJOR and three MINOR findings, folded below; a round-4 re-gate of the folded text by a non-author reviewer is pending)
-- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-hp.premortem-r3.md (round 2: docs/specs/2026-12-06-backlog-craft-hp.premortem-r2.md; round 1: docs/specs/2026-12-06-backlog-craft-hp.premortem.md)
+- **Reviewer:** pre-mortem-review@0.25.1 (non-author; round 4). Round 3: pre-mortem-review@0.25.1, NEEDS-REVISION. Round 2: pre-mortem-review@0.25.1, CONDITIONAL-CERTIFY. Round 1: pre-mortem-review@0.25.0, NEEDS-REVISION.
+- **Verdict:** CONDITIONAL-CERTIFY (round 4; four MINOR findings, two of them conditions, all folded below; no Operator is named, since accepting the conditions is the owner's act, so a round-5 re-gate of the folded text by a non-author reviewer, or the owner's acceptance, is pending)
+- **Certification artifact:** docs/specs/2026-12-06-backlog-craft-hp.premortem-r4.md (round 3: docs/specs/2026-12-06-backlog-craft-hp.premortem-r3.md; round 2: docs/specs/2026-12-06-backlog-craft-hp.premortem-r2.md; round 1: docs/specs/2026-12-06-backlog-craft-hp.premortem.md)
 - **Date:** 2026-12-06
-- **Post-fold coherence:** re-read top to bottom after the fold by the author. Withdrawing `§1` changed the header rows and output artifacts, the goal (two corrections), Non-goals, the concept map, the enforcement table (the thresholds row left with `§1`), the manifest and routing (four PRs), §5's content and acceptance (three section oracles), the DoD (no mirror walk) and the gate-at-the-base table; each was re-derived. The per-agent rule of §4 reads the same in its problem list, its change list and its acceptance criterion. After the round-3 fold, re-read again top to bottom by the author: the title, header rows, output artifacts, goal, Context entry rule, Non-goals, concept map, §4 (problem, direction, held rows, changes, criterion), §5 (patch 0.18.4, PR body list, criterion), routing row, Rows left out, gate-at-the-base table and the fold ledger anchors were re-derived; no part of the text still names the scorer stage, the inline bound or 0.19.0 as work of this series.
-- **Failure modes considered & folded in:** FM-1 (release range), FM-4 (per-agent exemption), FM-5 (snippet shape, sketch label), FM-6 (serialized gates), FM-8 to FM-13, FM-16, FM-17 folded; FM-2, FM-3, FM-7, FM-14, FM-15 resolved by withdrawing `§1` (T541a). Round 2: FM-R2-1 to FM-R2-6 (conditions C1-C6) folded; advisory (b) folded into the §4 criterion and advisory (a) into the §4 oracle (the not-scored checks read that bullet alone); advisory (c) needs no fold (a miss fails safe as a red PR04); advisory (d) stays, since the line cites its source by date and line and the decision it records is paraphrased in the Context. Round 3: FM-R3-1 folded by option (ii): §4 narrowed to T105b under C1, T104a and T104b moved to Rows left out, the release a patch (0.18.4), and the PR body names the C8 position; FM-R3-2 folded (C1 recorded as narrowed to per agent); FM-R3-3 folded by a scratch build of the current §4 wording at 786/786; FM-R3-4 folded in the build plan record outside the repository; advisory (a) folded into the PR02 and PR03 briefs, (b) recorded under Gate commands, (c) moot (the PR04 brief was rewritten).
+- **Post-fold coherence:** re-read top to bottom after the fold by the author. Withdrawing `§1` changed the header rows and output artifacts, the goal (two corrections), Non-goals, the concept map, the enforcement table (the thresholds row left with `§1`), the manifest and routing (four PRs), §5's content and acceptance (three section oracles), the DoD (no mirror walk) and the gate-at-the-base table; each was re-derived. The per-agent rule of §4 reads the same in its problem list, its change list and its acceptance criterion. After the round-3 fold, re-read again top to bottom by the author: the title, header rows, output artifacts, goal, Context entry rule, Non-goals, concept map, §4 (problem, direction, held rows, changes, criterion), §5 (patch 0.18.4, PR body list, criterion), routing row, Rows left out, gate-at-the-base table and the fold ledger anchors were re-derived; no part of the text still names the scorer stage, the inline bound or 0.19.0 as work of this series. After the round-4 fold, the Context, Non-goals, §4, §5, Rows left out and the fold ledger anchors were re-read and re-derived; the rows built and the PR list are unchanged.
+- **Failure modes considered & folded in:** FM-1 (release range), FM-4 (per-agent exemption), FM-5 (snippet shape, sketch label), FM-6 (serialized gates), FM-8 to FM-13, FM-16, FM-17 folded; FM-2, FM-3, FM-7, FM-14, FM-15 resolved by withdrawing `§1` (T541a). Round 2: FM-R2-1 to FM-R2-6 (conditions C1-C6) folded; advisory (b) folded into the §4 criterion and advisory (a) into the §4 oracle (the not-scored checks read that bullet alone); advisory (c) needs no fold (a miss fails safe as a red PR04); advisory (d) stays, since the line cites its source by date and line and the decision it records is paraphrased in the Context. Round 3: FM-R3-1 folded by option (ii): §4 narrowed to T105b under C1, T104a and T104b moved to Rows left out, the release a patch (0.18.4), and the PR body names the C8 position; FM-R3-2 folded (C1 recorded as narrowed to per agent); FM-R3-3 folded by a scratch build of the current §4 wording at 786/786; FM-R3-4 folded in the build plan record outside the repository; advisory (a) folded into the PR02 and PR03 briefs, (b) recorded under Gate commands, (c) moot (the PR04 brief was rewritten). Round 4: FM-R4-1 (condition) folded in the §4 oracle (the declared-default mutation matches case-insensitively across whitespace) and in the PR04 brief; FM-R4-2 (condition) folded in the Context (no built row relies on the three-report lift) and Rows left out (T296a, T395a); FM-R4-3 folded in §5 and the PR05 brief (the displacement spends T294a's home bullet); FM-R4-4 folded in the build plan record outside the repository.
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 release range: RELEASE_BASE from fetched origin/main; release-phase scan narrowed (BLOCKER) | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:216` `series merged to` | yes |
-| FM-2 fable alias unmeasured; owner-only /refresh-models: `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:266` `The id the harness alias` | yes |
-| FM-3 unverifiable price ratio: `§1` withdrawn, prices deferred when it returns | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:270` `has no tool to check it` | yes |
-| FM-4 per-agent stakes exemption, not every agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:179` `mixed batch scores its implementers (FM-R3-2)` | yes |
-| FM-5 agent() call shape and sketch label: superseded by FM-R3-1 (the scorer stage left with T104b) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:183` `and T104b (the weak-tier scorer stage)` | yes |
-| FM-6 one gate at a time across series; timeout reported as not run | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:58` `reports a check that hits its 3600 s bound` | yes |
-| FM-7 no mirror walk in the DoD (no lineup row changes after `§1` left) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:301` `registered mirror is aged by this series` | yes |
-| FM-8 AC: single-task bullet keeps rule and batch sentence, evidence clause leaves | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:193` `bullet keeps its rule and its batch-definition sentence; its evidence clause leaves.` | yes |
-| FM-9 reference opening and step-5 stand-in: superseded by FM-R3-1 (the reference is not touched) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:186` `stay as they are.` | yes |
-| FM-10 pointer inside step 1; step 3 referent; placement before Quick reference | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:161` `the step-1 section itself points at` | yes |
-| FM-11 series release-discipline check waived by the spec trailer; release phase uses RELEASE_BASE | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:298` `cannot fail on its own` | yes |
-| FM-12 structure line on one line; no axis or rule moves | §2 | `docs/specs/2026-12-06-backlog-craft-hp.md:128` `the example moves to the rule` | yes |
+| FM-1 release range: RELEASE_BASE from fetched origin/main; release-phase scan narrowed (BLOCKER) | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:221` `series merged to` | yes |
+| FM-2 fable alias unmeasured; owner-only /refresh-models: `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:273` `The id the harness alias` | yes |
+| FM-3 unverifiable price ratio: `§1` withdrawn, prices deferred when it returns | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:277` `has no tool to check it` | yes |
+| FM-4 per-agent stakes exemption, not every agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:183` `mixed batch scores its implementers (FM-R3-2)` | yes |
+| FM-5 agent() call shape and sketch label: superseded by FM-R3-1 (the scorer stage left with T104b) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:187` `and T104b (the weak-tier scorer stage)` | yes |
+| FM-6 one gate at a time across series; timeout reported as not run | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:62` `reports a check that hits its 3600 s bound` | yes |
+| FM-7 no mirror walk in the DoD (no lineup row changes after `§1` left) | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:312` `registered mirror is aged by this series` | yes |
+| FM-8 AC: single-task bullet keeps rule and batch sentence, evidence clause leaves | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:197` `bullet keeps its rule and its batch-definition sentence; its evidence clause leaves.` | yes |
+| FM-9 reference opening and step-5 stand-in: superseded by FM-R3-1 (the reference is not touched) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:190` `stay as they are.` | yes |
+| FM-10 pointer inside step 1; step 3 referent; placement before Quick reference | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:165` `the step-1 section itself points at` | yes |
+| FM-11 series release-discipline check waived by the spec trailer; release phase uses RELEASE_BASE | Definition of Done | `docs/specs/2026-12-06-backlog-craft-hp.md:309` `cannot fail on its own` | yes |
+| FM-12 structure line on one line; no axis or rule moves | §2 | `docs/specs/2026-12-06-backlog-craft-hp.md:132` `the example moves to the rule` | yes |
 | FM-13 build authority is the owner request; entry rule holds; veto window closes at release | Context | `docs/specs/2026-12-06-backlog-craft-hp.md:20` `is what authorises building them` | yes |
-| FM-14 drift count wording: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:265` `Withdrawn after the pre-mortem.` | yes |
-| FM-15 frontier typical_cost provenance: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:265` `Withdrawn after the pre-mortem.` | yes |
-| FM-16 implementation budget 20.0 with reason | Routing | `docs/specs/2026-12-06-backlog-craft-hp.md:260` `The series implementation budget is 20.0` | yes |
-| FM-17 attribution regex anchored at line start; artifacts cite series files by relative path | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:62` `cite series files by relative path only` | yes |
-| FM-R2-1 (C1) stakes exemption per agent in the CHANGELOG order, PR04 title and commit subject; §5 oracle checks it | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:228` `(no "batch routed by stakes")` | yes |
-| FM-R2-2 (C6) Emission sentence: superseded by FM-R3-1 (with T104b held the sentence stays, and the §4 oracle pins it unchanged) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:206` `"Emission, effort, and staleness", the stakes modifier and step 6 are unchanged` | yes |
-| FM-R2-3 (C2) mutation helper runs a green control on the unchanged copy; the test resolves files from its own location | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:208` `the oracle runs it there first as a control` | yes |
-| FM-R2-4 (C3) PR03 prompt places the example before Quick reference only | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:153` `placed before` | yes |
-| FM-R2-5 (C4) certification records committed on the base branch before PR branches; spec_sha256 re-pinned | PR ↔ section manifest | `docs/specs/2026-12-06-backlog-craft-hp.md:244` `Certification order:` | yes |
-| FM-R2-6 (C5) PR titles and bodies scanned with scope_scan.py --text; no pasted gate output | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:64` `Pull request titles and bodies:` | yes |
-| R2 advisories (a), (b): the not-scored bullet names role, tier, reason and a declared default, and the oracle reads that bullet alone | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:202` `exactly one bullet carries "not scored"` | yes |
-| FM-R3-1 (MAJOR) T104a and T104b held by C8: §4 narrowed to T105b under C1, release a patch | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:182` `Held, and not in this section (round-3 pre-mortem FM-R3-1)` | yes |
-| FM-R3-1 entry rule: adopting a recommendation never covers departing from one | Context | `docs/specs/2026-12-06-backlog-craft-hp.md:28` `a recorded recommendation never covers departing from one` | yes |
-| FM-R3-1 Non-goals list C8's rows, T104a and T104b among them | Non-goals | `docs/specs/2026-12-06-backlog-craft-hp.md:77` `Not the choosing-models rewrite (owner decision C8 of 2026-11-17): of the rows C8 lists` | yes |
-| FM-R3-1 the pair recorded with their hold | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:283` `Taken out of §4 by the round-3 pre-mortem (FM-R3-1)` | yes |
-| FM-R3-1 the release PR body lists T105b under C1 against C8, and the pair still held | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:220` `and T105b taken now under C1 although C8 also lists` | yes |
-| FM-R3-2 C1 option (a) recorded as narrowed from per batch to per agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:178` `the round-1 pre-mortem (FM-4) narrowed it to per agent` | yes |
-| FM-R3-3 the fit of the current §4 wording shown by a scratch build at 786/786 | Gate at the base | `docs/specs/2026-12-06-backlog-craft-hp.md:332` `so the current §4 is satisfiable as` | yes |
-| FM-R3-4 the build plan record updated (outside the repository: spec pin, verdict, PRs) | Pre-mortem certification | `docs/specs/2026-12-06-backlog-craft-hp.md:342` `FM-R3-4 folded in the build plan record` | yes |
-| R3 advisory (b): PR title and body files written outside the worktree | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:68` `The title and body files are written outside the worktree` | yes |
+| FM-14 drift count wording: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:272` `Withdrawn after the pre-mortem.` | yes |
+| FM-15 frontier typical_cost provenance: moot, `§1` withdrawn | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:272` `Withdrawn after the pre-mortem.` | yes |
+| FM-16 implementation budget 20.0 with reason | Routing | `docs/specs/2026-12-06-backlog-craft-hp.md:267` `The series implementation budget is 20.0` | yes |
+| FM-17 attribution regex anchored at line start; artifacts cite series files by relative path | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:66` `cite series files by relative path only` | yes |
+| FM-R2-1 (C1) stakes exemption per agent in the CHANGELOG order, PR04 title and commit subject; §5 oracle checks it | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:235` `(no "batch routed by stakes")` | yes |
+| FM-R2-2 (C6) Emission sentence: superseded by FM-R3-1 (with T104b held the sentence stays, and the §4 oracle pins it unchanged) | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:211` `"Emission, effort, and staleness", the stakes modifier and step 6 are unchanged` | yes |
+| FM-R2-3 (C2) mutation helper runs a green control on the unchanged copy; the test resolves files from its own location | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:213` `the oracle runs it there first as a control` | yes |
+| FM-R2-4 (C3) PR03 prompt places the example before Quick reference only | §3 | `docs/specs/2026-12-06-backlog-craft-hp.md:157` `placed before` | yes |
+| FM-R2-5 (C4) certification records committed on the base branch before PR branches; spec_sha256 re-pinned | PR ↔ section manifest | `docs/specs/2026-12-06-backlog-craft-hp.md:251` `Certification order:` | yes |
+| FM-R2-6 (C5) PR titles and bodies scanned with scope_scan.py --text; no pasted gate output | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:68` `Pull request titles and bodies:` | yes |
+| R2 advisories (a), (b): the not-scored bullet names role, tier, reason and a declared default, and the oracle reads that bullet alone | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:207` `exactly one bullet carries "not scored"` | yes |
+| FM-R3-1 (MAJOR) T104a and T104b held by C8: §4 narrowed to T105b under C1, release a patch | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:186` `Held, and not in this section (round-3 pre-mortem FM-R3-1)` | yes |
+| FM-R3-1 entry rule: adopting a recommendation never covers departing from one | Context | `docs/specs/2026-12-06-backlog-craft-hp.md:32` `a recorded recommendation never covers departing from one` | yes |
+| FM-R3-1 Non-goals list C8's rows, T104a and T104b among them | Non-goals | `docs/specs/2026-12-06-backlog-craft-hp.md:81` `Not the choosing-models rewrite (owner decision C8 of 2026-11-17): of the rows C8 lists` | yes |
+| FM-R3-1 the pair recorded with their hold | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:290` `Taken out of §4 by the round-3 pre-mortem (FM-R3-1)` | yes |
+| FM-R3-1 the release PR body lists T105b under C1 against C8, and the pair still held | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:225` `and T105b taken now under C1 although C8 also lists` | yes |
+| FM-R3-2 C1 option (a) recorded as narrowed from per batch to per agent | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:182` `the round-1 pre-mortem (FM-4) narrowed it to per agent` | yes |
+| FM-R3-3 the fit of the current §4 wording shown by a scratch build at 786/786 | Gate at the base | `docs/specs/2026-12-06-backlog-craft-hp.md:343` `so the current §4 is satisfiable as` | yes |
+| FM-R3-4 the build plan record updated (outside the repository: spec pin, verdict, PRs) | Pre-mortem certification | `docs/specs/2026-12-06-backlog-craft-hp.md:355` `FM-R3-4 folded in the build plan record` | yes |
+| R3 advisory (b): PR title and body files written outside the worktree | Gate commands | `docs/specs/2026-12-06-backlog-craft-hp.md:72` `The title and body files are written outside the worktree` | yes |
+| FM-R4-1 (condition) declared-default mutation matches in any case and across a line break; PR04 brief says so | §4 | `docs/specs/2026-12-06-backlog-craft-hp.md:204` `declared-default mutation matches the pair in any case` | yes |
+| FM-R4-2 (condition) no built row relies on the three-report lift; the craft-collection status still records D8 | Context | `docs/specs/2026-12-06-backlog-craft-hp.md:23` `so none relies on the three-report lift` | yes |
+| FM-R4-2 T296a and T395a listed as rows the lift alone would admit | Rows left out | `docs/specs/2026-12-06-backlog-craft-hp.md:297` `still holds them under D8 and the lift` | yes |
+| FM-R4-3 the release PR body names the displacement from T294a's home bullet | §5 | `docs/specs/2026-12-06-backlog-craft-hp.md:227` `the home of T294a, which stays held for the rewrite` | yes |
+| FM-R4-4 the build plan record updated (FM-5 decision withdrawn, risk 1, stale round-2 instruction removed) | Pre-mortem certification | `docs/specs/2026-12-06-backlog-craft-hp.md:355` `FM-R4-4 folded in the build plan record` | yes |
