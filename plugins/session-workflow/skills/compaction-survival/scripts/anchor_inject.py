@@ -9,13 +9,14 @@ compaction summary to carry constraints and decisions (evidence base:
 docs/design/2026-07-04-memory-suite-research.md).
 
 Lifecycle gates (T22a hardening):
-- FULL tier (anchor updated within STALE_AFTER_S): the HEAD — content above
+- FULL tier (anchor updated within STALE_AFTER_S, or the session's own anchor at any
+  age, which then names its age): the HEAD — content above
   the `<!-- anchor:tail -->` marker; whole file when marker-less. Over budget,
   the cursor section is reserved first and the rest of the HEAD is spent
   top-down on whole sections, with the dropped ones named: document order is the
   drop order for everything except the one section a resuming session cannot do
   without. Measure a draft against that budget with `--head-fit <anchor>`.
-- POINTER tier (older): path + title + age + the cursor the anchor still
+- POINTER tier (older, and not the session's own): path + title + age + the cursor the anchor still
   asserts + a confirm-to-expand line + the close command. A dead track costs a
   paragraph, never 8K chars, until a session confirms it — and it is never
   silently dropped either.
@@ -58,7 +59,8 @@ the shape, content-terminal and parked keys, ahead of staleness. When the sessio
 none of the open anchors (a non-empty `session_id`) and the selected one carries another
 session's record, a fresh anchor is not injected: the session gets an owner pointer (path,
 title, owner, the cursor's newest line, read it if resuming, the close command). A stale
-or parked anchor keeps its tier plus one line naming the owner. A crash restart has a new
+or parked anchor keeps its tier plus one line naming the owner, except that the session's
+own stale anchor injects its HEAD with its age. A crash restart has a new
 session id, so it gets the pointer too and reads the file it names.
 With no `.owners.json` the output is what it was before ownership existed.
 
@@ -91,7 +93,9 @@ from typing import NamedTuple
 
 ENV_GATE = 'SESSION_WORKFLOW_ANCHOR_HOOKS'
 MAX_CONTEXT_CHARS = 8_000
-STALE_AFTER_S = 24 * 3600  # older than this -> pointer tier, not the full body
+STALE_AFTER_S = (
+    24 * 3600
+)  # older than this -> pointer tier (the session's own anchor: full body + age)
 STARTUP_RECENT_S = 6 * 3600  # source=startup injects only within this window
 DORMANT_AFTER_S = 72 * 3600  # --list-dormant threshold: still active, long untouched
 MAX_NAMED_OPEN = 5  # cap the multi-track warning's name list; count the rest
@@ -741,6 +745,7 @@ def build_context(
     source: str = '',
     moved: CwdMove | None = None,
     owner: str = '',
+    age_h: int | None = None,
 ) -> str:
     """FULL tier: the anchor HEAD (bounded), plus the concurrent-tracks warning.
     source=startup gets a conditional header: a fresh process may be the run
@@ -748,7 +753,8 @@ def build_context(
     directory, so the anchor's authority is stated as conditional. Every other
     source keeps the unconditional header. `moved` adds the line naming both
     directories and the current directory's anchors to the warning; `owner` adds
-    the line naming the other session that last wrote it.
+    the line naming the other session that last wrote it; `age_h` (hours, set only for
+    a session's own stale anchor) adds a line giving the anchor's age.
     Race-safe read: an anchor renamed/deleted after selection (a concurrent
     session closing it) degrades to a path-only context — never a raise that
     would skip both the injection AND the failure telemetry."""
@@ -776,6 +782,11 @@ def build_context(
     ]
     if moved is not None:
         header.append(_moved_line(moved))
+    if age_h is not None:
+        header.append(
+            f'This is your own anchor, last updated ~{age_h}h ago: check it against the '
+            'real state before acting on its cursor.'
+        )
     if owner:
         header.append(owner_line(owner))
     if not is_anchor_shaped(raw):
@@ -1433,6 +1444,10 @@ def _session_start(run: dict) -> int:
     # and the injected one carries another session's record; with no record the
     # injection is today's, byte for byte.
     owner = owner_of(anchor)
+    # The selected anchor's own record, kept before `owner` is cleared below: it is what
+    # lets a session's own stale anchor take the full tier. `owns` would not do, it is
+    # true for any open anchor of the session, the selected one or not.
+    own_selected = bool(session_id) and owner == session_id
     searched = open_anchors + (moved.elsewhere if moved is not None else [])
     owns = bool(session_id) and any(owner_of(a) == session_id for a in searched)
     run.update(owner=owner, owns_open_anchor=owns)
@@ -1447,7 +1462,10 @@ def _session_start(run: dict) -> int:
     if source == 'startup' and stale_s > STARTUP_RECENT_S:
         log_outcome('startup-too-old', run)
         return 0
-    pointer = stale_s > STALE_AFTER_S
+    stale = stale_s > STALE_AFTER_S
+    # A session's own stale anchor injects its HEAD with its age; `stale` stays the age
+    # fact the record carries, `pointer` is the tier choice.
+    pointer = stale and not own_selected
     waits_on = parked_reason(_read(anchor))
     # A fresh anchor another session wrote, for a session that owns none: a pointer, not
     # the full HEAD. Needs a session id: without one there is no "this session" to say.
@@ -1462,9 +1480,10 @@ def _session_start(run: dict) -> int:
         context = build_owner_pointer(anchor, owner, other_open, moved)
         outcome = 'pointer-owner'
     else:
-        context = build_context(anchor, other_open, source, moved, owner)
+        age_h = int(stale_s // 3600) if stale else None
+        context = build_context(anchor, other_open, source, moved, owner, age_h)
         outcome = 'full'
-    run.update(stale=pointer, attempted=outcome)
+    run.update(stale=stale, attempted=outcome)
     try:
         print(
             json.dumps(

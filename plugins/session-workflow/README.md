@@ -144,7 +144,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   code.
   Lifecycle gates: an anchor untouched for
   >24h degrades to a one-paragraph pointer (path + title + age +
-  confirm-to-expand + close command) instead of the full body; `startup`
+  confirm-to-expand + close command) instead of the full body, unless the starting
+  session is the one that last wrote it: that session gets the HEAD with a line giving
+  the anchor's age (its record still reads `stale: true`); `startup`
   (fresh process — the crash-restart path) injects only when the anchor was
   updated in the last 6h, so ordinary new sessions in a cwd with an old anchor
   pay nothing. **On by default**; opt out with
