@@ -263,16 +263,16 @@ tiers.
 ### Example 5: "Rename `legacy_id` to `external_id` across all 6 model files (listed below) and their references"
 
 - Pre-check: pure rename, no logic -> **base 15**
-- Task structure: 6 files -> +10
+- Task structure: 6 files, but the prompt enumerates every edit site, so coverage governs (see above) -> +0
 - Reasoning: copy/paste substitution -> +0
 - Domain: generic -> +0
 - Context: needs codebase awareness -> +3
 - Output: short -> +0
 - Adjustments: clear criteria (-5)
-- Additive total: 15 + 10 + 3 - 5 = 23 -> weak
+- Additive total: 15 + 0 + 3 - 5 = 13 -> weak
 - **Cross-shape floor: does NOT fire.** The change fans out across 6 files, but the
   prompt *enumerates every file and reference* -- coverage is complete, so this is
   breadth, not cross-shape.
 - **Final: weak, confidence: high.** Contrast with Example 4: there the fix site was
   *uncovered* -> mid; here the brief names every one -> weak. Coverage, not breadth --
-  and that same coverage is why reasoning scored +0 on a six-file change.
+  and that same coverage is why both structure and reasoning scored +0 on a six-file change.

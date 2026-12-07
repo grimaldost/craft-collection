@@ -148,12 +148,50 @@ def test_shortcuts_defer_to_the_role_floors():
     assert 'role floors still apply' in ' '.join(section.split()), 'no pointer to floors'
 
 
+TOTAL_LINE = re.compile(r'(?:\*\*Total|Additive total):\s*([0-9+\-\s]+?)\s*=\s*(\d+)')
+
+
+def worked_examples(text: str) -> dict[str, str]:
+    """Example number -> its text, from the Worked Examples section."""
+    part = text.split('## Worked Examples', 1)[1]
+    return {
+        chunk.split(':', 1)[0].strip(): chunk.split('\n---', 1)[0]
+        for chunk in part.split('\n### Example ')[1:]
+    }
+
+
+def test_worked_example_totals_are_true_arithmetic():
+    """Every stated total in a worked example is the sum of its own expression."""
+    found = worked_examples(_text())
+    assert len(found) == 5, sorted(found)
+    for num, chunk in found.items():
+        stated = TOTAL_LINE.findall(chunk)
+        assert stated, f'Example {num}: no total line'
+        for expr, total in stated:
+            terms = re.findall(r'([+-]?)\s*(\d+)', expr)
+            got = sum(-int(n) if sign == '-' else int(n) for sign, n in terms)
+            assert got == int(total), f'Example {num}: {expr.strip()} = {got}, stated {total}'
+
+
+def test_example_5_scores_structure_under_the_coverage_rule():
+    """The prompt enumerates the six files, so the coverage paragraph says the
+    structure axis falls with it: the line ends `-> +0` and the total is 13."""
+    five = worked_examples(_text())['5']
+    line = next(ln for ln in five.splitlines() if ln.startswith('- Task structure:'))
+    assert line.rstrip().endswith('-> +0'), line
+    total = TOTAL_LINE.search(five)
+    assert total and total.group(2) == '13', total and total.group(0)
+    assert '15 + 0 + 3 - 5' in ' '.join(five.split()), 'Example 5 expression'
+
+
 def main() -> int:
     test_found_the_axes()
     test_each_heading_range_matches_its_table()
     test_clamp_sentence_is_present_and_its_totals_are_true()
     test_role_floors_hold_whatever_the_score()
     test_shortcuts_defer_to_the_role_floors()
+    test_worked_example_totals_are_true_arithmetic()
+    test_example_5_scores_structure_under_the_coverage_rule()
     print('ok: scoring_rubric')
     return 0
 
