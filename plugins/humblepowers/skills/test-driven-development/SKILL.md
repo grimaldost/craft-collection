@@ -23,20 +23,7 @@ One behavior at a time: red, verify red, green, verify green, refactor.
 
 One behavior, a name that describes it, real code over mocks.
 
-```typescript
-// Good: clear name, real behavior, one thing
-test('retries failed operations 3 times', async () => {
-  let attempts = 0;
-  const operation = () => {
-    attempts++;
-    if (attempts < 3) throw new Error('fail');
-    return 'success';
-  };
-  const result = await retryOperation(operation);
-  expect(result).toBe('success');
-  expect(attempts).toBe(3);
-});
-```
+A worked example is in `testing-anti-patterns.md`.
 
 A vague name ("retry works") asserting against a mock tests the mock, not the
 code.
@@ -59,7 +46,7 @@ general form for gates and checks.)
 
 Just enough to pass the test. No speculative parameters, no extra options the
 test never asked for, no improvements to neighboring code. Over-engineering
-here (a config object with `maxRetries`, `backoff`, and `onRetry` when the
+here (a config object with `maxRetries`, `backoff`, and `onRetry` when a
 test asked for three retries) is scope the tests don't cover.
 
 ### 4. Verify green — watch it pass

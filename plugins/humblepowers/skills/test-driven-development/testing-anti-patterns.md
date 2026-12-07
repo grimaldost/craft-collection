@@ -97,6 +97,23 @@ and meeting the real dependencies before mocking shows what the test actually
 needs. Asserting on mock behavior is a sign the cycle was skipped — the test
 never failed against real code.
 
+## A good test
+
+```typescript
+// Good: clear name, real behavior, one thing
+test('retries failed operations 3 times', async () => {
+  let attempts = 0;
+  const operation = () => {
+    attempts++;
+    if (attempts < 3) throw new Error('fail');
+    return 'success';
+  };
+  const result = await retryOperation(operation);
+  expect(result).toBe('success');
+  expect(attempts).toBe(3);
+});
+```
+
 ## Quick reference
 
 | Anti-pattern | Fix |
