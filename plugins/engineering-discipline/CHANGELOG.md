@@ -6,6 +6,18 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.6.4] - 2026-12-08
+
+### Fixed
+
+- **`uv_enforce` no longer lets a command-redefining word glued to a separator hide a
+  heredoc body.** The heredoc walk split a line's words on spaces only, so `true;hash -p
+  /bin/bash cat` or `true&&alias cat=bash`, followed by `cat <<EOF` with `virtualenv .venv`
+  in the body, was allowed and the real shell ran the body. The words are now split at
+  whitespace, `;`, `&` and `|` before the stop words are looked up, so these commands
+  block. Nothing that blocked before is allowed now. The handling of a one-line `$(...)`,
+  `eval`, `source` and `.` is unchanged.
+
 ## [0.6.3] - 2026-12-06
 
 ### Fixed

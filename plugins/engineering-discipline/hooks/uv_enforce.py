@@ -71,13 +71,14 @@ _QUOTED_OR_COMMENT = re.compile(
 # first line it cannot follow exactly: a quote left open or a trailing
 # backslash; a parenthesis, brace or backtick outside `${...}`, or a compound or
 # command-redefining keyword (`do`, `then`, `case`, `function`, `exec`, ...),
-# any of which can send a later `cat` somewhere else; a `<<` it cannot parse;
-# or a heredoc operator on a line holding more than one command. On a plain
-# line, the heredocs are read in order up to their terminators. A body is
-# skipped only when the line's program is `cat` or `tee` and the body cannot
-# run code: a quoted delimiter, or no `$(` or backtick in it. Every other body
-# is passed to the scan whole and not read for heredocs of its own, and an
-# unquoted body line ending in a backslash stops the walk.
+# found among the words of the line split at whitespace, `;`, `&` and `|` (so
+# `true;alias cat=bash` is seen), any of which can send a later `cat` somewhere
+# else; a `<<` it cannot parse; or a heredoc operator on a line holding more
+# than one command. On a plain line, the heredocs are read in order up to their
+# terminators. A body is skipped only when the line's program is `cat` or `tee`
+# and the body cannot run code: a quoted delimiter, or no `$(` or backtick in
+# it. Every other body is passed to the scan whole and not read for heredocs of
+# its own, and an unquoted body line ending in a backslash stops the walk.
 _DATA_SINKS = frozenset({'cat', 'tee'})
 _STOP_WORDS = frozenset(
     {
@@ -109,6 +110,7 @@ _HEREDOC_OP = re.compile(
 )
 _ANY_HEREDOC_OP = re.compile(r'(?<!<)<<(?!<)')
 _PARAM_EXPANSION = re.compile(r'\$\{[^{}()`]*\}')
+_WORD_SPLIT = re.compile(r'[\s;&|]+')
 _OPENERS = re.compile(r'[(){}`]')
 _MULTI = re.compile(r'[;&|]')
 _ASSIGNMENT = re.compile(r'[A-Za-z_]\w*=')
@@ -184,7 +186,7 @@ def _heredocs(line: str) -> list[_Heredoc] | None:
     if continues:
         return None
     plain = _PARAM_EXPANSION.sub(lambda m: ' ' * len(m.group(0)), masked)
-    if _OPENERS.search(plain) or _STOP_WORDS.intersection(plain.split()):
+    if _OPENERS.search(plain) or _STOP_WORDS.intersection(_WORD_SPLIT.split(plain)):
         return None
     ops = [m for m in _HEREDOC_OP.finditer(text) if masked[m.start() : m.start() + 2] == '<<']
     if len(ops) != len(_ANY_HEREDOC_OP.findall(masked)):

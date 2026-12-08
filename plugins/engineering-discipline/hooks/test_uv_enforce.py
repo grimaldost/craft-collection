@@ -236,6 +236,22 @@ def test_command_text_around_a_heredoc_is_still_scanned():
         assert _v(command) == 'block', command
 
 
+def test_a_redefining_word_glued_to_a_separator_stops_the_walk():
+    # `true;hash -p /bin/bash cat` and `true&&alias cat=bash` redefine `cat`
+    # for the heredoc line that follows; the stop word sits right after a
+    # separator, not after a space.
+    blocked = [
+        'true;hash -p /bin/bash cat\ncat <<EOF\nvirtualenv .venv\nEOF',
+        'true&&alias cat=bash\ncat <<EOF\nvirtualenv .venv\nEOF',
+        'true|alias cat=bash\ncat <<EOF\nvirtualenv .venv\nEOF',
+        'true;alias cat=bash\ncat <<EOF\nvirtualenv .venv\nEOF',
+    ]
+    for command in blocked:
+        assert _v(command) == 'block', command
+    # An ordinary line before a data heredoc still lets the body through.
+    assert _v('cd repo && git status\ncat <<EOF\nvirtualenv .venv\nEOF') == 'allow'
+
+
 def test_lookalikes_of_a_heredoc_operator_strip_nothing():
     blocked = [
         # Here-strings are not heredocs.
