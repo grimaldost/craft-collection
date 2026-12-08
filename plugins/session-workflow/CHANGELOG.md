@@ -6,6 +6,44 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.32.0] - 2026-12-08
+
+The series guard and the owner-acts gate now read a shell call from another harness by its
+type. A harness adapter that runs these hooks as published gives the call's own tool name and
+a `tool_profile` in the Agent Plugins draft's shape; a shared reader turns either shape into
+one call, and each gate decides on it. Minor bump: the gates decide calls they let pass before.
+Claude Code's behaviour does not change: its tool names are read as before, and its payloads
+carry no profile.
+
+### Added
+
+- **A shared call reader, `hooks/tool_call.py`.** `read_call(payload)` returns no call, or a
+  call with its kind (`shell` or `file`), its dialects, its command and its file paths.
+  Claude Code's names keep their reading (`Bash` in bash, `PowerShell` in PowerShell, `Edit`,
+  `Write` and `MultiEdit` on `file_path`, `NotebookEdit` on `notebook_path`). Any other name
+  is read by its `tool_profile` alone: a `shell` profile is a shell call, read in bash when the
+  payload's `toolframe.shell` names a `bash` or `sh` program, in PowerShell for `pwsh` or
+  `powershell`, and in both for any other value, for `unknown` and when it is absent; a
+  `file.modify` profile is a file call on every `path`, `from` and `to` of its operations.
+  Standard library only. Each gate imports it in a guarded block of its own, after putting
+  its own folder on `sys.path` (the series guard did not before), so it still imports under
+  `PYTHONSAFEPATH`; without the file, each gate reads Claude Code's names as before.
+
+- **Two dialects, decided per gate.** When a command is read in both dialects, the series
+  guard denies only when the reading in each dialect denies, and records a created pull
+  request only when the reading in each dialect finds the create: the series rule is not one
+  of the owner's governed acts. The owner-acts gate denies when the reading in either dialect
+  denies, the second reading running only when the first allows, and on such a call a
+  reading whose new reader stops, by its budget or by the hook's ceiling, denies the call and
+  logs a `reader-stop` line; on Claude Code's names a stopped new reader still leaves the
+  0.31.0 reader's allow. A `file.modify` write to a governed file is checked as an editing
+  tool's path is, and denied without a naming sentence. The divergences of the two-dialect
+  reading are those harness-kit's series and owner-acts packs list; `test_tool_call.py` reads
+  them from the pack tests and pins each in its direction.
+
+- `scripts/red_proofs.json` classifies `tool_call.py` as exempt: a pure library of the two
+  gates, with no verdict of its own.
+
 ## [0.31.3] - 2026-12-06
 
 Five corrections. An installed copy no longer lets a command naming a UNC or device path
