@@ -61,8 +61,9 @@ importable for other harnesses' hook systems via `hooks/harness_adapters.py`.
   one simple command into `cat` or `tee` (`cat > b.md <<'EOF'`) and the body
   cannot run code (a quoted delimiter, or no `$(` or backtick in it). The walk is
   fail-closed: from the first line it cannot follow exactly (a subshell, group,
-  loop or other compound, an open quote, a continued line), the rest of the
-  command is scanned. The block message names the matched words.
+  loop or other compound, a command-redefining word such as `alias` or `hash`
+  even right after a `;`, `&` or `|`, an open quote, a continued line), the
+  rest of the command is scanned. The block message names the matched words.
 
 Both hooks append one JSON line per firing to a local log, `hook-log.ndjson`:
 `uv_enforce` on each block (`ts`, `hook`, `verdict`, `matched` for the blocked
