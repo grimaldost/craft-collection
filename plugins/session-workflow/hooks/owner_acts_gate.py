@@ -81,12 +81,13 @@ nor PowerShell, unknown or not named; a `file.modify` profile is a write to ever
 and `to` of its operations, each checked as an editing tool's path is. With two dialects the
 command is read once in each, each reading as above (the 0.31.0 reader, then this module's
 reader under its own deadline), and the gate denies when the reading in either dialect denies,
-since the rule is governed: the second reading runs only when the first allows. On such a call,
-unlike on Claude Code's names, a reading whose new reader stops before it decides, because it
-ran out of time (its budget or the hook's ceiling) or failed, denies the call, and the log says
-why in a `reader-stop` line, which names the exception's type when the reader failed. A stop
-ends the reading of the call: the next dialect is not read, so in observe mode the log holds
-the stop, and not what the next dialect's reading would have decided. Without `tool_call.py`
+since the rule is governed: the second reading runs only when the first allows. On every
+shell call from another harness, whether read in one dialect or two, and unlike on Claude
+Code's names, a reading whose new reader stops before it decides, because it ran out of time
+(its budget or the hook's ceiling) or failed, denies the call, and the log says why in a
+`reader-stop` line, which names the exception's type when the reader failed. A stop ends the
+reading of the call: the next dialect is not read, so in observe mode the log holds the stop,
+and not what the next dialect's reading would have decided. Without `tool_call.py`
 beside this file the gate reads Claude Code's names as before.
 
 Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe`:
