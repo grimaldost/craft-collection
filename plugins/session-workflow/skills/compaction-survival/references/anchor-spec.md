@@ -140,7 +140,9 @@ is de-ranked below live tracks, and the injection names any other open anchors;
 the rename to `*.closed.md` is the only signal that stops injection entirely. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
 command, and the cursor it still asserts, which is the part a reader can check
-against reality. Anchor-less sessions pay nothing.
+against reality. The exception is the session that last wrote that anchor: it comes
+back to its own track, so it gets the HEAD with a line giving the anchor's age, and
+the log record still reads `stale: true`. Anchor-less sessions pay nothing.
 
 Each write of an open anchor through Write, Edit or MultiEdit records the writing
 session in `.claude/anchors/.owners.json` (filename to session id; `--step` leaves
@@ -155,7 +157,8 @@ no age and no STALE word, since the anchor is current, only not this session's. 
 restart has a new session id, so it reads the file the pointer names (one Read in a rare
 restart, against about 8,000 injected characters in every unrelated session that starts
 in the directory). A session whose own anchor is open, a payload with no session id and
-an anchor with no owner record get the injection they got before; a stale or parked
+an anchor with no owner record get the injection they got before, except that a session's
+own anchor past 24h now injects its HEAD with its age; for anyone else a stale or parked
 anchor keeps its tier plus one line naming the owner. `--list-dormant` ends each line
 of an anchor with an owner record with `owner: <session id>`.
 

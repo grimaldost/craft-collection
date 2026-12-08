@@ -144,7 +144,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   code.
   Lifecycle gates: an anchor untouched for
   >24h degrades to a one-paragraph pointer (path + title + age +
-  confirm-to-expand + close command) instead of the full body; `startup`
+  confirm-to-expand + close command) instead of the full body, unless the starting
+  session is the one that last wrote it: that session gets the HEAD with a line giving
+  the anchor's age (its record still reads `stale: true`); `startup`
   (fresh process — the crash-restart path) injects only when the anchor was
   updated in the last 6h, so ordinary new sessions in a cwd with an old anchor
   pay nothing. **On by default**; opt out with
@@ -300,11 +302,16 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   agent to put the act to the owner in the final block, framed, with its side effects. A
   shell command that writes a governed file (a redirect, `Set-Content`, `sed -i`) is
   logged as `observe` and never denied: telling a write from a read in arbitrary shell
-  text is a guess. The new reader compares a UNC or device path (`//server/share/...`,
-  `\\?\...`) in such a command by its text and never resolves it on disk, which can open a
-  network connection; the 0.31.0 copy still resolves it, as 0.31.0 did, so a command that
-  names such a path on a server that does not answer can still keep the hook past its 10 s
-  (about 21 s measured), where it decides nothing, as with 0.31.0. Every decision appends
+  text is a guess. Both readers compare a UNC or device path (`//server/share/...`,
+  `\\?\...`) in such a command by its text and never resolve it on disk, which can open a
+  network connection: on a server that does not answer, resolving one kept the hook past
+  its 10 s (about 21 s measured), where it decides nothing. The 0.31.0 copy keeps its bytes;
+  the gate replaces its path comparison when it loads it. What stays open, so a command can
+  still keep the hook past its 10 s: the 0.31.0 copy still takes time in the square of a
+  long word's length, of which a 1 MB double-quoted string after a governed act, which it
+  does not finish, is the measured case, and, by inference, in the square of a deep path's
+  depth; and a path not in UNC or device form whose resolution reaches a network, such as a
+  mapped drive letter, is still resolved (inferred, not measured). Every decision appends
   one line (family, key, decision; never a value) to
   `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or runs
   out of time (`reader-failed` or `reader-timeout`: the reader and the exception's type).

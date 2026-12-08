@@ -255,7 +255,66 @@ def test_ownership_ranks_before_staleness():
         _write_by(mine, 'sess-X', age_s=48 * 3600)
         _write_by(theirs, 'sess-Y', age_s=60)
         ctx = _ctx(_session_start(base, 'sess-X'))
-        assert 'STALE' in ctx and 'mine.md' in ctx.splitlines()[1], ctx
+        # Ownership still ranks first: the selected anchor is the session's own. It is
+        # stale, and its owner gets its HEAD with the age, not the pointer.
+        assert 'mine.md' in ctx.splitlines()[1] and 'track of X' in ctx, ctx
+        assert 'STALE' not in ctx and 'last updated ~48h ago' in ctx, ctx
+
+
+OWNED_STALE_BODY = '# Mission\nMISSION-BODY-LINE-5b1d\n# Cursor\n- newest cursor line\n'
+
+
+def _central_records() -> list[dict]:
+    log = Path(_PLUGIN_DATA.name) / 'anchor-hooks' / 'log.ndjson'
+    return [json.loads(x) for x in log.read_text(encoding='utf-8').splitlines()]
+
+
+def test_an_owner_of_a_stale_anchor_gets_its_head_with_the_age():
+    # A session that comes back to its own anchor after more than a day gets the body
+    # and the age; another session, and a payload with no session id, keep the pointer.
+    for source in ('compact', 'resume', 'clear'):
+        with tempfile.TemporaryDirectory() as d:
+            run = _anchor(Path(d), 'run.md', 'unused', body=OWNED_STALE_BODY)
+            _write_by(run, 'sess-X', age_s=48 * 3600)
+            own = _ctx(_session_start(Path(d), 'sess-X', source=source))
+            assert 'MISSION-BODY-LINE-5b1d' in own and 'last updated ~48h ago' in own, own
+            assert 'STALE' not in own, own
+            for who in ('sess-NEW', None):
+                other = _ctx(_session_start(Path(d), who, source=source))
+                assert 'MISSION-BODY-LINE-5b1d' not in other and 'STALE' in other, (who, other)
+
+
+def test_the_stale_pointer_stays_for_an_anchor_with_no_owner_record():
+    with tempfile.TemporaryDirectory() as d:
+        _anchor(Path(d), 'run.md', 'unused', age_s=48 * 3600, body=OWNED_STALE_BODY)
+        ctx = _ctx(_session_start(Path(d), 'sess-X'))
+        assert 'MISSION-BODY-LINE-5b1d' not in ctx and 'STALE' in ctx, ctx
+
+
+def test_owning_only_a_finished_anchor_keeps_the_pointer_of_anothers_stale_one():
+    # `owns` is true for any open anchor; the exception keys on the selected anchor's
+    # own record, so a content-terminal anchor of this session changes nothing.
+    with tempfile.TemporaryDirectory() as d:
+        theirs = _anchor(Path(d), 'theirs.md', 'unused', body=OWNED_STALE_BODY)
+        _write_by(theirs, 'sess-Y', age_s=48 * 3600)
+        done = _anchor(
+            Path(d), 'done.md', 'unused', body='# Mission\nStatus: done\n# Cursor\n- finished\n'
+        )
+        _write_by(done, 'sess-X')
+        ctx = _ctx(_session_start(Path(d), 'sess-X'))
+        assert 'MISSION-BODY-LINE-5b1d' not in ctx and 'STALE' in ctx, ctx
+
+
+def test_the_record_of_an_owned_stale_injection_reads_full_tier_and_stale():
+    # The age fact stays in `stale`, apart from the tier choice: outcome full, tier full.
+    with tempfile.TemporaryDirectory() as d:
+        run = _anchor(Path(d), 'run.md', 'unused', body=OWNED_STALE_BODY)
+        _write_by(run, 'sess-X', age_s=48 * 3600)
+        _ctx(_session_start(Path(d), 'sess-X'))
+        record = _central_records()[-1]
+        assert record['event'] == 'anchor-inject', record
+        assert record['outcome'] == 'full' and record['tier'] == 'full', record
+        assert record['stale'] is True, record
 
 
 POINTER_BODY = '# Mission\nMISSION-BODY-LINE-7f3a\n# Cursor\n- Step 3: newest cursor line\n- Step 2: older line\n'
@@ -621,6 +680,10 @@ if __name__ == '__main__':
     test_a_closed_rename_is_dropped_at_the_next_anchor_write_too()
     test_compact_from_a_session_injects_its_own_anchor_when_the_other_is_newer()
     test_ownership_ranks_before_staleness()
+    test_an_owner_of_a_stale_anchor_gets_its_head_with_the_age()
+    test_the_stale_pointer_stays_for_an_anchor_with_no_owner_record()
+    test_owning_only_a_finished_anchor_keeps_the_pointer_of_anothers_stale_one()
+    test_the_record_of_an_owned_stale_injection_reads_full_tier_and_stale()
     test_a_new_session_gets_the_owner_pointer_not_the_full_head()
     test_the_owner_pointer_carries_no_age()
     test_the_owning_session_still_gets_the_full_head_on_compact_and_resume()

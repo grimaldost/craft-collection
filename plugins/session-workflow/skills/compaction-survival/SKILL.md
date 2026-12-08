@@ -80,11 +80,11 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
 1. **Create the anchor at the start of the run**, in `.claude/anchors/` under the
    directory the session started in, before the first irreversible step, so there
    is something to resume from immediately. Arming is also the sweep moment — read
-   `scripts/anchor_inject.py --list-dormant <anchors dir>` and close, adopt or park
+   `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/compaction-survival/scripts/anchor_inject.py" --list-dormant <anchors dir>` and close, adopt or park
    any track it names. A subagent anchors in its own work folder, never there; see
    failure-modes.
 2. **Update the cursor whenever durable state moves** — a commit, push, deploy step,
-   background launch, or write outside the repo. State only in the context window is
+   background launch or completion (the notice that a task finished), or write outside the repo. State only in the context window is
    one compaction from gone.
 3. **Re-read the anchor at the start of each turn** — especially when a summary
    has appeared or the context feels thinner than the work already done — the
@@ -96,7 +96,7 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
    duplicated anchor is worse than a terse one.
 5. **Keep the HEAD bounded.** As a phase closes, fold its detail into a
    one-line outcome in the TAIL, below the marker. Measure rather than estimate:
-   `scripts/anchor_inject.py --head-fit <anchor>` prints the head's characters
+   `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/compaction-survival/scripts/anchor_inject.py" --head-fit <anchor>` prints the head's characters
    against the budget and the sections a cut would take.
 6. **Make resume idempotent.** The resume steps let a fresh context recover the
    run from the anchor and the real on-disk state alone; re-entering a

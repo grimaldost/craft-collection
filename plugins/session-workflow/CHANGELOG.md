@@ -6,6 +6,64 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.31.3] - 2026-12-06
+
+Five corrections. An installed copy no longer lets a command naming a UNC or device path
+hold the owner-acts hook past its limit, and a session that returns to its own anchor after
+more than 24 h gets the anchor's HEAD with its age instead of a pointer. The phase briefs'
+closing block names the approvals the owner gave and has the receiver confirm a public or
+irreversible act once in its own conversation, and the compaction-survival protocol gives
+commands that run from any directory and names a background task's completion as a moment
+to update the cursor. Patch bump: corrections only, nothing added.
+
+### Fixed
+
+- **The 0.31.0 copy of the owner-acts reader no longer resolves a UNC or device path on
+  disk** (T491a). The gate runs that copy first, with no limit of its own, and its
+  shell-write arm resolved every path word, so a command naming `//server/share/CLAUDE.md`
+  on a server that does not answer opened a network connection that kept the hook past its
+  10 s; the hook then decided nothing, and a `git config --global` act in the same command
+  ran on a generic go-on. The gate now replaces the copy's path comparison when it loads it:
+  a pair holding a UNC or device path is compared by its normalized text, as the new reader
+  already did, and every other pair as before. The copy's bytes and their sha256 pin are
+  unchanged, and that arm only logs, so no verdict loosens. Still open: the copy's time in
+  the square of a long word's length (a 1 MB double-quoted string after a governed act is
+  the measured case) and, by inference, of a deep path's depth; and a path not in UNC or
+  device form whose resolution reaches a network, such as a mapped drive letter (inferred,
+  not measured).
+
+- **A session's own stale anchor injects its HEAD with its age, not the stale pointer**
+  (T495a). Staleness decided the tier on age alone, so a session that came back to its own
+  anchor after more than 24 h got a pointer and had to re-read the file, as a stranger to
+  that track would. When the anchor SessionStart selects has this session as its recorded
+  owner, the full HEAD is injected with a line giving the age (`~<N>h ago`), on compact,
+  resume and clear. Another session, a payload with no session id and an anchor with no
+  owner record keep the stale pointer, as does a session that owns only a finished anchor
+  while another session's stale one is selected. The record reads outcome `full`, tier
+  `full`, `stale` true. README, the anchor spec and the module docstring state the
+  exception.
+
+- **The phase briefs' closing block no longer relays approvals the receiver cannot act on**
+  (T434a). A receiving session's permission rules accept a yes only from the user in its own
+  conversation, so a relayed approval led either to an unplanned second question or to an act
+  on a relayed yes. The closing block of `context-handoff/references/phase-briefs.md` now has
+  the brief name, one by one, the owner-only acts the owner approved, each quoted with the
+  question it answered, and has the receiver confirm a public or irreversible one once, in its
+  own conversation, before the first such act; the work up to that act proceeds.
+
+- **The compaction-survival protocol gives commands that run from any directory**
+  (T325a, first part). Protocol steps 1 and 5 named `scripts/anchor_inject.py` with a bare
+  relative path, which fails from every directory but the skill's own. Both now read
+  `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/compaction-survival/scripts/anchor_inject.py"`
+  followed by `--list-dormant` or `--head-fit`, the form four other skills already use. The
+  substitution of `${CLAUDE_PLUGIN_ROOT}` was measured for a slash-command load only; a load
+  through the Skill tool was not checked.
+
+- **The compaction-survival protocol names a background task's completion as a moment to
+  update the cursor** (T311b). Step 2 listed the launch of a background task but not its end,
+  which arrives as a notification, so a cursor could read "in progress" for work that had
+  finished. It now reads "background launch or completion (the notice that a task finished)".
+
 ## [0.31.2] - 2026-11-21
 
 Four corrections to the owner-acts gate. An installed copy denies governed acts that

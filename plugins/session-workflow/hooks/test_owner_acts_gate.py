@@ -1802,6 +1802,46 @@ def test_the_shell_write_arm_compares_unc_and_device_paths_as_text():
         assert remote == [], remote
 
 
+def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
+    """The 0.31.0 copy, as the gate loads it (`_frozen_reader`), never resolves a UNC or device
+    path on disk either. Its `_same_path` resolved every path word, and it runs first with no
+    limit of its own, so `ls //192.0.2.1/x/CLAUDE.md` after `git config --global user.name foo`
+    took the hook past its 10 s and the git config act went undecided (2026-11-22
+    verification). The copy's bytes do not change; the gate replaces its loaded `_same_path`.
+    Direct `shell_acts` and `_frozen_acts` calls only, no hook: harness-kit's owner-acts pack
+    replays this module's tests and counts the hook runs it skips."""
+    measured = 'git config --global user.name foo\nls //192.0.2.1/x/CLAUDE.md'
+    assert gate._frozen_reader() is not None, 'the gate did not load the frozen reader'
+    with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
+        with _governed_home_at(folder):
+            # the git config act is still found by both readers: the deny is not lost
+            found = gate._frozen_acts(measured, 'bash', None)
+            assert [a.family for a in found] == [4], found
+            found = gate.shell_acts(measured, 'bash', None)
+            assert [a.family for a in found] == [4], found
+            for command, cwd in (
+                ('touch //192.0.2.1/x/CLAUDE.md', None),
+                ("touch '\\\\192.0.2.2\\x\\settings.json'", None),
+                ("touch '\\\\?\\C:\\x\\CLAUDE.md'", None),
+                ("touch '\\\\.\\C:\\x\\CLAUDE.md'", None),
+                ('touch CLAUDE.md', '\\\\192.0.2.3\\s\\repo'),
+            ):
+                assert gate._frozen_acts(command, 'bash', cwd) == [], command
+                assert gate.shell_acts(command, 'bash', cwd) == [], command
+            assert remote == [], remote
+            # a local path is still resolved, and the 0.31.0 reader still finds it
+            local = Path(folder).as_posix() + '/CLAUDE.md'
+            found = gate._frozen_acts(f'touch {local}', 'bash', None)
+            assert [(a.family, a.arm) for a in found] == [(1, 'shell-write')], found
+        # a UNC governed home: the 0.31.0 reader compares by text and still finds the file
+        with _governed_home_at('//192.0.2.4/share/home'):
+            found = gate._frozen_acts('touch //192.0.2.4/share/home/CLAUDE.md', 'bash', None)
+            assert [(a.family, a.arm, a.key) for a in found] == [(1, 'shell-write', 'CLAUDE.md')], (
+                found
+            )
+        assert remote == [], remote
+
+
 def _hook_rounds(command: str, env: dict) -> dict[str, list[float]]:
     """The 0.31.0 hook and this hook on `command`, run as subprocesses in the order 0.31.0,
     new, new, 0.31.0; each run must deny. Their wall times by version."""
@@ -2316,6 +2356,7 @@ if __name__ == '__main__':
     test_a_command_the_0_31_0_reader_allows_is_read_by_the_new_reader_too()
     test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why()
     test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
+    test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
     test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
     test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
