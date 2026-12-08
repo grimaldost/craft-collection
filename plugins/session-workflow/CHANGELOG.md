@@ -34,9 +34,11 @@ carry no profile.
   request only when the reading in each dialect finds the create: the series rule is not one
   of the owner's governed acts. The owner-acts gate denies when the reading in either dialect
   denies, the second reading running only when the first allows, and on such a call a
-  reading whose new reader stops, by its budget or by the hook's ceiling, denies the call and
-  logs a `reader-stop` line; on Claude Code's names a stopped new reader still leaves the
-  0.31.0 reader's allow. A `file.modify` write to a governed file is checked as an editing
+  reading whose new reader stops before it decides, because it ran out of time (its budget or
+  the hook's ceiling) or failed, denies the call and logs a `reader-stop` line, with the
+  exception's type when the reader failed; a stop ends the reading, so in observe mode the next
+  dialect is not read. On Claude Code's names a stopped new reader still leaves the 0.31.0
+  reader's allow. A `file.modify` write to a governed file is checked as an editing
   tool's path is, and denied without a naming sentence. The divergences of the two-dialect
   reading are those harness-kit's series and owner-acts packs list; `test_tool_call.py` reads
   them from the pack tests and pins each in its direction.

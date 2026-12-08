@@ -34,7 +34,6 @@ raises on a payload's shape.
 
 from __future__ import annotations
 
-import re
 from typing import NamedTuple
 
 BOTH = ('bash', 'powershell')
@@ -48,7 +47,6 @@ NAMED_FILES = {
 PROGRAMS = {'bash': ('bash',), 'sh': ('bash',), 'pwsh': ('powershell',)}
 PROGRAMS['powershell'] = ('powershell',)
 OPERATION_PATHS = ('path', 'from', 'to')
-_SEPARATOR = re.compile(r'[\\/]')
 
 
 class Call(NamedTuple):
@@ -65,7 +63,7 @@ def dialects(shell: object) -> tuple[str, ...]:
     """The dialects to read a command in when `shell` names the program that reads it."""
     if not isinstance(shell, str):
         return BOTH
-    name = _SEPARATOR.split(shell)[-1]
+    name = shell[max(shell.rfind('/'), shell.rfind('\\')) + 1 :]
     stem, dot, _ = name.rpartition('.')
     if dot and stem:
         name = stem

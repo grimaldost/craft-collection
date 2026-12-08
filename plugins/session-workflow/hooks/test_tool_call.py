@@ -34,10 +34,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import tracemalloc
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_acts_gate as gate
+import series_guard as guard
 import tool_call
 
 HERE = Path(__file__).resolve().parent
@@ -165,7 +167,13 @@ class World:
         )
 
     def owner_log(self) -> list[dict]:
-        path = self.data / 'owner-acts-gate' / 'log.ndjson'
+        return self._log('owner-acts-gate')
+
+    def series_log(self) -> list[dict]:
+        return self._log('series-guard')
+
+    def _log(self, folder: str) -> list[dict]:
+        path = self.data / folder / 'log.ndjson'
         if not path.is_file():
             return []
         return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
@@ -323,6 +331,21 @@ def test_the_program_name_is_read_after_either_separator_on_every_system():
         'bash',
         'powershell',
     )
+
+
+def test_the_program_name_is_taken_without_splitting_the_whole_value():
+    """The name is the part after the last separator, found without building one string per
+    separator: a value of a million separators is read in both dialects with no list of a
+    million parts (a list's pointers alone would take about 8 MB)."""
+    shell = '/' * 1_000_000 + '\\' * 1_000_000
+    tracemalloc.start()
+    try:
+        assert tool_call.dialects(shell) == ('bash', 'powershell')
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 1_000_000, peak
+    assert tool_call.dialects('/' * 1_000_000 + 'pwsh.exe') == ('powershell',)
 
 
 def test_a_file_modify_profile_is_a_file_call_on_every_path_from_and_to():
@@ -515,8 +538,8 @@ def _new_reader(reader):
         gate.read_shell_acts = real
 
 
-def _inproc(w: World, payload: dict, flag: str):
-    """The gate's `main` in this process, with the environment and streams a hook run has."""
+def _inproc(w: World, payload: dict, flag: str, module=gate):
+    """A gate's `main` in this process, with the environment and streams a hook run has."""
     saved, out = dict(os.environ), io.BytesIO()
     stdout = io.TextIOWrapper(out, encoding='cp1252')
     stdin = io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode('utf-8')), encoding='utf-8')
@@ -525,7 +548,7 @@ def _inproc(w: World, payload: dict, flag: str):
         os.environ.clear()
         os.environ.update(w.env())
         sys.stdin, sys.stdout = stdin, stdout
-        code = gate.main([flag])
+        code = module.main([flag])
         stdout.flush()
     finally:
         sys.stdin, sys.stdout = streams
@@ -534,11 +557,44 @@ def _inproc(w: World, payload: dict, flag: str):
     return subprocess.CompletedProcess([flag], code, out.getvalue(), b'')
 
 
+class _FailingReader:
+    """A new reader that raises on every call; `runs` holds the dialect of each call."""
+
+    def __init__(self):
+        self.runs = []
+
+    def __call__(self, command, shell, cwd, depth=0):
+        self.runs.append(shell)
+        raise RuntimeError('a defect of the new reader')
+
+
 def _stops(log: list[dict]) -> list[tuple[str, str]]:
     return [(e['reader'], e['error']) for e in log if e.get('event') == 'reader-timeout']
 
 
+def _reader_stops(log: list[dict]) -> list[tuple[str, str, str | None]]:
+    """The `reader-stop` lines: dialect, decision, and the exception type of a failure."""
+    return [
+        (e['dialect'], e['decision'], e.get('error'))
+        for e in log
+        if e.get('event') == 'reader-stop'
+    ]
+
+
+def _reason(proc) -> str:
+    return json.loads(proc.stdout.decode('utf-8'))['hookSpecificOutput']['permissionDecisionReason']
+
+
+# A generous sanity bound on one in-process run: the stops below are shown by the reading's
+# recorded state (which reading ran, and whether it stopped before its reader's work was
+# done), never by a tight wall-clock bound a loaded laptop could breach.
+SANITY_S = 30.0
+
+
 def test_owner_acts_gate_denies_a_typed_call_whose_first_reading_its_budget_stops():
+    """The reader works 3 s, the budget is 0.3 s and the ceiling 6 s: a first reading that
+    stops before its 3 s of work is stopped by the budget."""
+    assert gate._frozen_reader() is not None  # the 0.31.0 copy loaded before the timed run
     reader = _WorkingReader(3.0)
     with world() as w, _timing(budget=0.3, ceiling=6.0), _new_reader(reader):
         _inproc(w, native('UserPromptSubmit', 'x', {}, w.work, prompt=GO_ON), '--prompt-submit')
@@ -546,10 +602,13 @@ def test_owner_acts_gate_denies_a_typed_call_whose_first_reading_its_budget_stop
         proc = _inproc(w, typed('PreToolUse', 'echo ok', w.work, 'unknown'), '--pre-tool-use')
         elapsed = time.perf_counter() - start
         assert decision(proc) == 'deny'
-        assert len(reader.runs) == 1 and reader.runs[0][0] == 'bash', reader.runs
-        assert reader.runs[0][2] and reader.runs[0][1] < 0.3 + 0.5, reader.runs
-        assert elapsed < 0.3 + 1.0, elapsed
+        assert [(shell, stopped) for shell, _, stopped in reader.runs] == [('bash', True)], (
+            reader.runs
+        )
+        assert elapsed < SANITY_S, elapsed
         assert _stops(w.owner_log()) == [('new', 'ReaderTimeoutError')], w.owner_log()
+        assert _reader_stops(w.owner_log()) == [('bash', 'deny', None)], w.owner_log()
+        assert 'ran out of time or failed' in _reason(proc)
         # the Claude Code path keeps its rule: a stopped new reader leaves the 0.31.0 allow
         proc = _inproc(
             w, native('PreToolUse', 'Bash', {'command': 'echo ok'}, w.work), '--pre-tool-use'
@@ -558,17 +617,66 @@ def test_owner_acts_gate_denies_a_typed_call_whose_first_reading_its_budget_stop
 
 
 def test_owner_acts_gate_denies_a_typed_call_whose_second_reading_the_ceiling_stops():
-    reader = _WorkingReader(0.8, 3.0)
-    with world() as w, _timing(budget=5.0, ceiling=1.5), _new_reader(reader):
+    """The first reading works 0.3 s and the second 30 s, under a 60 s budget and a 3 s
+    ceiling: a second reading that stops before its 30 s of work is stopped by the ceiling."""
+    assert gate._frozen_reader() is not None  # the 0.31.0 copy loaded before the timed run
+    reader = _WorkingReader(0.3, 30.0)
+    with world() as w, _timing(budget=60.0, ceiling=3.0), _new_reader(reader):
         _inproc(w, native('UserPromptSubmit', 'x', {}, w.work, prompt=GO_ON), '--prompt-submit')
+        start = time.perf_counter()
         proc = _inproc(w, typed('PreToolUse', 'echo ok', w.work), '--pre-tool-use')
+        elapsed = time.perf_counter() - start
         assert decision(proc) == 'deny'
         assert [(shell, stopped) for shell, _, stopped in reader.runs] == [
             ('bash', False),
             ('powershell', True),
         ], reader.runs
-        assert reader.runs[1][1] < 1.5 - 0.8 + 0.5, reader.runs
+        assert elapsed < SANITY_S, elapsed
         assert _stops(w.owner_log()) == [('new', 'ReaderTimeoutError')], w.owner_log()
+        assert _reader_stops(w.owner_log()) == [('powershell', 'deny', None)], w.owner_log()
+
+
+def test_owner_acts_gate_denies_a_typed_call_whose_new_reader_fails_and_says_so():
+    """A new reader that raises denies a typed call, as one that runs out of time does; the
+    reason covers both causes, and the `reader-stop` line names the exception's type."""
+    reader = _FailingReader()
+    with world() as w, _new_reader(reader):
+        proc = _inproc(w, typed('PreToolUse', 'echo ok', w.work, 'unknown'), '--pre-tool-use')
+        assert decision(proc) == 'deny'
+        assert reader.runs == ['bash'], reader.runs
+        assert 'ran out of time or failed' in _reason(proc)
+        assert _reader_stops(w.owner_log()) == [('bash', 'deny', 'RuntimeError')], w.owner_log()
+        # the Claude Code path keeps its rule: a failed new reader leaves the 0.31.0 allow
+        proc = _inproc(
+            w, native('PreToolUse', 'Bash', {'command': 'echo ok'}, w.work), '--pre-tool-use'
+        )
+        assert decision(proc) == 'allow'
+
+
+def test_series_guard_keeps_the_lines_of_creates_read_before_an_error_on_a_claude_code_call():
+    """A Claude Code call is read in one dialect, and its log lines are written as they are
+    produced: when a later create raises (`main` swallows it and allows), the lines of the
+    creates read before it stay in the log, as before the shared reader."""
+    command = 'gh pr create -R o/r --title t && gh pr create -R o/other --title t'
+    real, calls = guard.key_for, []
+
+    def key_for(create):
+        calls.append(create)
+        if len(calls) > 1:
+            raise RuntimeError('an error on the second create')
+        return real(create)
+
+    with world() as w:
+        guard.key_for = key_for
+        try:
+            payload = native('PreToolUse', 'Bash', {'command': command}, w.work)
+            proc = _inproc(w, payload, '--pre-tool-use', guard)
+        finally:
+            guard.key_for = real
+        assert proc.returncode == 0 and proc.stdout == b'', proc
+        assert len(calls) == 2, calls
+        lines = [(e['tool'], e['repo'], e['decision']) for e in w.series_log()]
+        assert lines == [('Bash', 'o/r', 'allow')], w.series_log()
 
 
 def test_a_shell_tool_with_no_profile_is_allowed_with_no_output():

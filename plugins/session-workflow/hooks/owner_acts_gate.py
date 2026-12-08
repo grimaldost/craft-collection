@@ -82,9 +82,12 @@ and `to` of its operations, each checked as an editing tool's path is. With two 
 command is read once in each, each reading as above (the 0.31.0 reader, then this module's
 reader under its own deadline), and the gate denies when the reading in either dialect denies,
 since the rule is governed: the second reading runs only when the first allows. On such a call,
-unlike on Claude Code's names, a reading whose new reader stops, by its budget or by the hook's
-ceiling, denies the call, and the log says why. Without `tool_call.py` beside this file the
-gate reads Claude Code's names as before.
+unlike on Claude Code's names, a reading whose new reader stops before it decides, because it
+ran out of time (its budget or the hook's ceiling) or failed, denies the call, and the log says
+why in a `reader-stop` line, which names the exception's type when the reader failed. A stop
+ends the reading of the call: the next dialect is not read, so in observe mode the log holds
+the stop, and not what the next dialect's reading would have decided. Without `tool_call.py`
+beside this file the gate reads Claude Code's names as before.
 
 Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe`:
 every decision is logged and nothing is denied. `0`: off, nothing is read or
@@ -1851,14 +1854,15 @@ def _decide_shell(
 
 def _decide_reading(
     decisions: _Decisions, command: str, shell: str, cwd: str | None, ceiling: float | None
-) -> tuple[list[Act], bool]:
+) -> tuple[list[Act], Exception | None]:
     """`_decide_shell`'s two steps on one reading of `command` in the dialect `shell`: the acts
-    denied, and whether the new reader stopped (ran out of time or raised) before it decided."""
+    denied, and the exception that stopped the new reader before it decided (ReaderTimeoutError
+    when it ran out of time, another when it failed), or None."""
     frozen = _frozen_acts(command, shell, cwd)
     denied = decisions.decide(frozen)
     decisions.flush()
     if denied:
-        return denied, False
+        return denied, None
     try:
         with _new_reader_deadline(ceiling):
             _checkpoint()
@@ -1868,9 +1872,9 @@ def _decide_reading(
     except Exception as exc:
         decisions.lines = []
         _log_reader_failure('new', exc)
-        return [], True
+        return [], exc
     decisions.flush()
-    return denied, False
+    return denied, None
 
 
 def _decide_typed_shell(
@@ -1879,25 +1883,27 @@ def _decide_typed_shell(
     dialects: tuple[str, ...],
     cwd: str | None,
     ceiling: float | None,
-) -> tuple[list[Act], str | None]:
+) -> tuple[list[Act], tuple[str, Exception] | None]:
     """A shell call another harness types, read in each of its dialects in turn, each reading
     as `_decide_shell`'s; the next reading runs only when this one allows. Returns the acts
-    denied, and the dialect whose new reader stopped, which denies the call (or None)."""
+    denied, and, when a reading's new reader stopped before it decided, which denies the call
+    and ends the reading, that dialect and the exception that stopped it (or None)."""
     for shell in dialects:
-        denied, stopped = _decide_reading(decisions, command, shell, cwd, ceiling)
+        denied, stop = _decide_reading(decisions, command, shell, cwd, ceiling)
         if denied:
             return denied, None
-        if stopped:
-            return [], shell
+        if stop is not None:
+            return [], (shell, stop)
     return [], None
 
 
 def _stop_reason(shell: str) -> str:
     return (
-        f'Owner-acts gate: denied. The {shell} reading of this command did not finish within '
-        "the hook's time, and a shell call from another harness whose reading did not finish "
-        'is denied, since the act it may hold was not decided. Do not retry it or route around '
-        'it; run the work as shorter commands, or put it to the owner in your final block.'
+        f'Owner-acts gate: denied. The {shell} reading of this command did not finish (its '
+        'reader ran out of time or failed), and a shell call from another harness whose reading '
+        'did not finish is denied, since the act it may hold was not decided. Do not retry it or '
+        'route around it; run the work as shorter commands, or put it to the owner in your '
+        'final block.'
     )
 
 
@@ -1926,20 +1932,22 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
     if call.kind == 'shell' and tool_name in TOOLS:
         denied = _decide_shell(decisions, call.command, call.dialects[0], cwd, ceiling)
     elif call.kind == 'shell':
-        denied, stopped = _decide_typed_shell(decisions, call.command, call.dialects, cwd, ceiling)
-        if stopped is not None:
-            append_log(
-                {
-                    'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-                    'session_id': str(decisions.session_id or ''),
-                    'tool': tool_name,
-                    'event': 'reader-stop',
-                    'dialect': stopped,
-                    'decision': 'deny' if current == 'on' else 'observe',
-                    'mode': current,
-                }
-            )
-            return _deny(_stop_reason(stopped)) if current == 'on' else None
+        denied, stop = _decide_typed_shell(decisions, call.command, call.dialects, cwd, ceiling)
+        if stop is not None:
+            shell, exc = stop
+            entry = {
+                'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'session_id': str(decisions.session_id or ''),
+                'tool': tool_name,
+                'event': 'reader-stop',
+                'dialect': shell,
+                'decision': 'deny' if current == 'on' else 'observe',
+                'mode': current,
+            }
+            if not isinstance(exc, ReaderTimeoutError):  # a failure: its type, never its message
+                entry['error'] = type(exc).__name__
+            append_log(entry)
+            return _deny(_stop_reason(shell)) if current == 'on' else None
     else:
         denied = decisions.decide(tool_acts(tool_name, payload.get('tool_input'), cwd, call=call))
         decisions.flush()

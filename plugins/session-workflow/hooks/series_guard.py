@@ -64,6 +64,7 @@ import re
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -719,8 +720,10 @@ def deny_reason(key: str, prs: list[str], why: str) -> str:
 def handle_pre_tool_use(payload: dict) -> dict | None:
     """Deny a create in a repository this session already holds a recorded PR in.
 
-    A command read in two dialects is denied only when the reading in each dialect denies; the
-    log holds the lines of the reading that decides (the first that allows, else the first)."""
+    A command read in one dialect, as every Claude Code call is, writes each log line as it is
+    produced. A command read in two dialects is denied only when the reading in each dialect
+    denies, and the log holds the lines of the reading that decides (the first that allows,
+    else the first)."""
     current = mode()
     if current == 'off':
         return None
@@ -731,7 +734,10 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     command, dialects = found
     first = None
     for shell in dialects:
-        reading = _pre_reading(payload, session_id, command, shell, current)
+        lines: list[dict] = []
+        emit = log if len(dialects) == 1 else lines.append
+        reasons = _pre_reading(payload, session_id, command, shell, current, emit)
+        reading = None if reasons is None else (reasons, lines)
         if reading is None or not reading[0]:
             chosen = reading
             break
@@ -741,7 +747,7 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     if chosen is None:
         return None
     reasons, lines = chosen
-    for line in lines:
+    for line in lines:  # a two-dialect reading's lines; one dialect's are already written
         log(line)
     if not reasons or current != 'on':
         return None
@@ -755,16 +761,20 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
 
 
 def _pre_reading(
-    payload: dict, session_id: object, command: str, shell: str, current: str
-) -> tuple[list[str], list[dict]] | None:
-    """One reading of `command` in the dialect `shell`: its deny reasons and its log lines, or
-    None when it finds no create."""
+    payload: dict,
+    session_id: object,
+    command: str,
+    shell: str,
+    current: str,
+    emit: Callable[[dict], None],
+) -> list[str] | None:
+    """One reading of `command` in the dialect `shell`: its deny reasons, or None when it finds
+    no create. Each log line is handed to `emit` as it is produced."""
     creates = find_creates(command, shell, _cwd(payload))
     if not creates:
         return None
     state = load_state(session_id)
     reasons: list[str] = []
-    lines: list[dict] = []
     for create in creates:
         key = key_for(create)
         entry = {
@@ -776,17 +786,15 @@ def _pre_reading(
         }
         prs = state['repos'].get(key) if key else None
         if not prs:
-            lines.append({**entry, 'decision': 'allow' if key else 'unkeyed'})
+            emit({**entry, 'decision': 'allow' if key else 'unkeyed'})
             continue
         ok, why = _series_ok(create.keel_series, create.workdir, create.shell)
         if ok:
-            lines.append({**entry, 'decision': 'allow', 'prs': prs})
+            emit({**entry, 'decision': 'allow', 'prs': prs})
             continue
-        lines.append(
-            {**entry, 'decision': 'deny' if current == 'on' else 'observe-deny', 'prs': prs}
-        )
+        emit({**entry, 'decision': 'deny' if current == 'on' else 'observe-deny', 'prs': prs})
         reasons.append(deny_reason(key, prs, why))
-    return reasons, lines
+    return reasons
 
 
 def _load_stdin_json() -> dict | None:
