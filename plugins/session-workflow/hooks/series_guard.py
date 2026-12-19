@@ -35,6 +35,16 @@ relative path resolves against the working directory derived above) or
 create ...`. Every decision on a create appends one line, with no command text, to
 `series-guard/log.ndjson` in the plugin's data directory (`CLAUDE_PLUGIN_DATA`).
 
+Calls from another harness. Both arms read the call through `tool_call.read_call`, which
+keeps the reading by Claude Code's names (`Bash` in bash, `PowerShell` in PowerShell) and reads
+any other tool name by its `tool_profile`: a `shell` profile is a shell call, read in the
+dialect of the program the payload's `toolframe.shell` names, or in both when that program is
+neither bash nor PowerShell, unknown or not named. With two dialects the guard reads the
+command once in each and denies only when the reading in each dialect denies, and the
+PostToolUse arm records a URL only when the reading in each dialect finds the create: the
+series rule is not one of the owner's governed acts, so a reading that lets a create pass
+decides. Without `tool_call.py` beside this file the guard reads Claude Code's names as before.
+
 Boundary. The hooks see the session that loads the plugin: a subagent's calls carry
 its parent's `session_id` and count with it, a separate `claude -p` process counts on
 its own, and workers under convoy's config isolation load no plugin hooks.
@@ -54,8 +64,18 @@ import re
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
+
+# This folder on sys.path, so the shared reader imports even when the interpreter keeps a
+# script's folder off it (PYTHONSAFEPATH).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from tool_call import read_call
+except Exception:  # without the shared reader, Claude Code's names are read as before
+    read_call = None
 
 GATE = 'SESSION_WORKFLOW_SERIES_GUARD'
 STATE_SUBDIR = 'series-guard'
@@ -593,15 +613,33 @@ def key_for(create: Create) -> str | None:
 # ------------------------------------------------------------------ handlers
 
 
-def _command(payload: dict) -> tuple[str, str] | None:
+class _NamedCall(NamedTuple):
+    """A shell call read by Claude Code's name, when `tool_call.py` is not beside this file."""
+
+    kind: str
+    dialects: tuple[str, ...]
+    command: str | None
+    paths: tuple[str, ...]
+
+
+def _read_by_name(payload: dict) -> _NamedCall | None:
     shell = SHELL_TOOLS.get(str(payload.get('tool_name') or ''))
     tool_input = payload.get('tool_input')
     command = tool_input.get('command') if isinstance(tool_input, dict) else None
     if shell is None or not isinstance(command, str):
         return None
+    return _NamedCall('shell', (shell,), command, ())
+
+
+def _command(payload: dict) -> tuple[str, tuple[str, ...]] | None:
+    """The command of a shell call that may hold a create, and the dialects to read it in."""
+    call = read_call(payload) if read_call is not None else _read_by_name(payload)
+    if call is None or call.kind != 'shell' or not isinstance(call.command, str):
+        return None
+    command = call.command
     if 'create' not in command or 'pr' not in command:
         return None  # the cheap exit: nearly every shell call ends here
-    return command, shell
+    return command, tuple(call.dialects)
 
 
 def _cwd(payload: dict) -> Path | None:
@@ -610,14 +648,16 @@ def _cwd(payload: dict) -> Path | None:
 
 
 def handle_post_tool_use(payload: dict) -> None:
-    """Record the repository of each PR a `gh pr create` printed on stdout."""
+    """Record the repository of each PR a `gh pr create` printed on stdout, when the reading
+    of the command in each of its dialects finds a create."""
     if mode() == 'off':
         return
     session_id = payload.get('session_id')
     found = _command(payload)
     if not session_id or found is None:
         return
-    if not find_creates(found[0], found[1], _cwd(payload)):
+    command, dialects = found
+    if not all(find_creates(command, shell, _cwd(payload)) for shell in dialects):
         return
     response = payload.get('tool_response')
     if not isinstance(response, dict) or response.get('backgroundTaskId'):
@@ -678,7 +718,12 @@ def deny_reason(key: str, prs: list[str], why: str) -> str:
 
 
 def handle_pre_tool_use(payload: dict) -> dict | None:
-    """Deny a create in a repository this session already holds a recorded PR in."""
+    """Deny a create in a repository this session already holds a recorded PR in.
+
+    A command read in one dialect, as every Claude Code call is, writes each log line as it is
+    produced. A command read in two dialects is denied only when the reading in each dialect
+    denies, and the log holds the lines of the reading that decides (the first that allows,
+    else the first)."""
     current = mode()
     if current == 'off':
         return None
@@ -686,7 +731,46 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     found = _command(payload)
     if not session_id or found is None:
         return None
-    creates = find_creates(found[0], found[1], _cwd(payload))
+    command, dialects = found
+    first = None
+    for shell in dialects:
+        lines: list[dict] = []
+        emit = log if len(dialects) == 1 else lines.append
+        reasons = _pre_reading(payload, session_id, command, shell, current, emit)
+        reading = None if reasons is None else (reasons, lines)
+        if reading is None or not reading[0]:
+            chosen = reading
+            break
+        first = first or reading
+    else:
+        chosen = first
+    if chosen is None:
+        return None
+    reasons, lines = chosen
+    for line in lines:  # a two-dialect reading's lines; one dialect's are already written
+        log(line)
+    if not reasons or current != 'on':
+        return None
+    return {
+        'hookSpecificOutput': {
+            'hookEventName': 'PreToolUse',
+            'permissionDecision': 'deny',
+            'permissionDecisionReason': '\n'.join(reasons),
+        }
+    }
+
+
+def _pre_reading(
+    payload: dict,
+    session_id: object,
+    command: str,
+    shell: str,
+    current: str,
+    emit: Callable[[dict], None],
+) -> list[str] | None:
+    """One reading of `command` in the dialect `shell`: its deny reasons, or None when it finds
+    no create. Each log line is handed to `emit` as it is produced."""
+    creates = find_creates(command, shell, _cwd(payload))
     if not creates:
         return None
     state = load_state(session_id)
@@ -702,23 +786,15 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
         }
         prs = state['repos'].get(key) if key else None
         if not prs:
-            log({**entry, 'decision': 'allow' if key else 'unkeyed'})
+            emit({**entry, 'decision': 'allow' if key else 'unkeyed'})
             continue
         ok, why = _series_ok(create.keel_series, create.workdir, create.shell)
         if ok:
-            log({**entry, 'decision': 'allow', 'prs': prs})
+            emit({**entry, 'decision': 'allow', 'prs': prs})
             continue
-        log({**entry, 'decision': 'deny' if current == 'on' else 'observe-deny', 'prs': prs})
+        emit({**entry, 'decision': 'deny' if current == 'on' else 'observe-deny', 'prs': prs})
         reasons.append(deny_reason(key, prs, why))
-    if not reasons or current != 'on':
-        return None
-    return {
-        'hookSpecificOutput': {
-            'hookEventName': 'PreToolUse',
-            'permissionDecision': 'deny',
-            'permissionDecisionReason': '\n'.join(reasons),
-        }
-    }
+    return reasons
 
 
 def _load_stdin_json() -> dict | None:

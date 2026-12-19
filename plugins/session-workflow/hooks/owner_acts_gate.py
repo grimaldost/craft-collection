@@ -73,6 +73,23 @@ Portuguese form, and a negation otherwise. The prompt is folded to lowercase ASC
 Otherwise the act is denied, with a reason telling the agent to put the act to
 the owner in the final block, framed, naming the family and its side effects.
 
+Calls from another harness. The PreToolUse arm reads the call through `tool_call.read_call`,
+which keeps the reading by Claude Code's names above and reads any other tool name by its
+`tool_profile`: a `shell` profile is a shell call, read in the dialect of the program the
+payload's `toolframe.shell` names, or in both, bash first, when that program is neither bash
+nor PowerShell, unknown or not named; a `file.modify` profile is a write to every path, `from`
+and `to` of its operations, each checked as an editing tool's path is. With two dialects the
+command is read once in each, each reading as above (the 0.31.0 reader, then this module's
+reader under its own deadline), and the gate denies when the reading in either dialect denies,
+since the rule is governed: the second reading runs only when the first allows. On every
+shell call from another harness, whether read in one dialect or two, and unlike on Claude
+Code's names, a reading whose new reader stops before it decides, because it ran out of time
+(its budget or the hook's ceiling) or failed, denies the call, and the log says why in a
+`reader-stop` line, which names the exception's type when the reader failed. A stop ends the
+reading of the call: the next dialect is not read, so in observe mode the log holds the stop,
+and not what the next dialect's reading would have decided. Without `tool_call.py`
+beside this file the gate reads Claude Code's names as before.
+
 Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe`:
 every decision is logged and nothing is denied. `0`: off, nothing is read or
 written. Every decision on a matched act (allow, deny, observe) appends one line
@@ -98,6 +115,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 _clock = time.perf_counter
 _STARTED = _clock()  # the hook process's start, as near as this module can see it
@@ -114,6 +132,12 @@ except Exception:  # a partial install fails open: the hook does nothing at all
 
     def is_owner_typed(prompt: object) -> bool:  # type: ignore[no-redef]
         return False
+
+
+try:  # the shared call reader; without it, Claude Code's names are read as before
+    from tool_call import read_call
+except Exception:
+    read_call = None
 
 
 GATE = 'SESSION_WORKFLOW_OWNER_ACTS_GATE'
@@ -1554,21 +1578,65 @@ def _dedupe(acts: list[Act]) -> list[Act]:
     return out
 
 
-def tool_acts(
-    tool_name: str, tool_input: dict, cwd: str | None, ceiling: float | None = None
-) -> list[Act]:
-    """The owner-only acts one tool call performs (`ceiling`: see `shell_acts`)."""
+class _NamedCall(NamedTuple):
+    """A call read by Claude Code's name, when `tool_call.py` is not beside this file."""
+
+    kind: str
+    dialects: tuple[str, ...]
+    command: str | None
+    paths: tuple[str, ...]
+
+
+def _read_by_name(payload: dict) -> _NamedCall | None:
+    """The reading by Claude Code's names this gate had before the shared reader."""
+    tool_name = payload.get('tool_name')
+    tool_input = payload.get('tool_input')
+    if tool_name not in TOOLS or not isinstance(tool_input, dict):
+        return None
     if tool_name in ('Bash', 'PowerShell'):
         command = tool_input.get('command')
-        shell = 'bash' if tool_name == 'Bash' else 'powershell'
         if not isinstance(command, str):
-            return []
-        return shell_acts(command, shell, cwd, ceiling=ceiling)
-    if tool_name in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
-        path = tool_input.get('notebook_path' if tool_name == 'NotebookEdit' else 'file_path')
-        name = governed_target(path, cwd) if isinstance(path, str) else None
-        return [Act(1, 'edit', name, f'{tool_name} {name}')] if name else []
-    return []
+            return None
+        return _NamedCall('shell', ('bash' if tool_name == 'Bash' else 'powershell',), command, ())
+    path = tool_input.get('notebook_path' if tool_name == 'NotebookEdit' else 'file_path')
+    return _NamedCall('file', (), None, (path,)) if isinstance(path, str) else None
+
+
+def _read(payload: dict):
+    """The call `payload` asks for (`tool_call.read_call`), or None."""
+    return read_call(payload) if read_call is not None else _read_by_name(payload)
+
+
+def tool_acts(
+    tool_name: str,
+    tool_input: dict,
+    cwd: str | None,
+    ceiling: float | None = None,
+    call=None,
+) -> list[Act]:
+    """The owner-only acts one tool call performs (`ceiling`: see `shell_acts`). `call` is the
+    call as `tool_call.read_call` reads it; without it the call is read from `tool_name` and
+    `tool_input` alone."""
+    if call is None:
+        call = _read({'tool_name': tool_name, 'tool_input': tool_input})
+    if call is None:
+        return []
+    if call.kind == 'shell':
+        if len(call.dialects) == 1:
+            return shell_acts(call.command, call.dialects[0], cwd, ceiling=ceiling)
+        return _dedupe(
+            [
+                a
+                for shell in call.dialects
+                for a in shell_acts(call.command, shell, cwd, ceiling=ceiling)
+            ]
+        )
+    acts = []
+    for path in call.paths:
+        name = governed_target(path, cwd)
+        if name:
+            acts.append(Act(1, 'edit', name, f'{tool_name} {name}'))
+    return _dedupe(acts)
 
 
 # ------------------------------------------------------------------ state
@@ -1782,11 +1850,20 @@ def _decide_shell(
     verdict, allow, stands. Where both steps run to the end, the acts decided are those
     `shell_acts` returns (the same families and keys), in another order.
     """
+    return _decide_reading(decisions, command, shell, cwd, ceiling)[0]
+
+
+def _decide_reading(
+    decisions: _Decisions, command: str, shell: str, cwd: str | None, ceiling: float | None
+) -> tuple[list[Act], Exception | None]:
+    """`_decide_shell`'s two steps on one reading of `command` in the dialect `shell`: the acts
+    denied, and the exception that stopped the new reader before it decided (ReaderTimeoutError
+    when it ran out of time, another when it failed), or None."""
     frozen = _frozen_acts(command, shell, cwd)
     denied = decisions.decide(frozen)
     decisions.flush()
     if denied:
-        return denied
+        return denied, None
     try:
         with _new_reader_deadline(ceiling):
             _checkpoint()
@@ -1796,9 +1873,49 @@ def _decide_shell(
     except Exception as exc:
         decisions.lines = []
         _log_reader_failure('new', exc)
-        return []
+        return [], exc
     decisions.flush()
-    return denied
+    return denied, None
+
+
+def _decide_typed_shell(
+    decisions: _Decisions,
+    command: str,
+    dialects: tuple[str, ...],
+    cwd: str | None,
+    ceiling: float | None,
+) -> tuple[list[Act], tuple[str, Exception] | None]:
+    """A shell call another harness types, read in each of its dialects in turn, each reading
+    as `_decide_shell`'s; the next reading runs only when this one allows. Returns the acts
+    denied, and, when a reading's new reader stopped before it decided, which denies the call
+    and ends the reading, that dialect and the exception that stopped it (or None)."""
+    for shell in dialects:
+        denied, stop = _decide_reading(decisions, command, shell, cwd, ceiling)
+        if denied:
+            return denied, None
+        if stop is not None:
+            return [], (shell, stop)
+    return [], None
+
+
+def _stop_reason(shell: str) -> str:
+    return (
+        f'Owner-acts gate: denied. The {shell} reading of this command did not finish (its '
+        'reader ran out of time or failed), and a shell call from another harness whose reading '
+        'did not finish is denied, since the act it may hold was not decided. Do not retry it or '
+        'route around it; run the work as shorter commands, or put it to the owner in your '
+        'final block.'
+    )
+
+
+def _deny(reason: str) -> dict:
+    return {
+        'hookSpecificOutput': {
+            'hookEventName': 'PreToolUse',
+            'permissionDecision': 'deny',
+            'permissionDecisionReason': reason,
+        }
+    }
 
 
 def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | None:
@@ -1807,20 +1924,33 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
     current = mode()
     if current == 'off':
         return None
-    tool_name = payload.get('tool_name')
-    tool_input = payload.get('tool_input')
-    if tool_name not in TOOLS or not isinstance(tool_input, dict):
+    call = _read(payload)
+    if call is None:
         return None
+    tool_name = payload.get('tool_name')
     cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else None
     decisions = _Decisions(payload, tool_name, current)
-    if tool_name in ('Bash', 'PowerShell'):
-        command = tool_input.get('command')
-        if not isinstance(command, str):
-            return None
-        shell = 'bash' if tool_name == 'Bash' else 'powershell'
-        denied = _decide_shell(decisions, command, shell, cwd, ceiling)
+    if call.kind == 'shell' and tool_name in TOOLS:
+        denied = _decide_shell(decisions, call.command, call.dialects[0], cwd, ceiling)
+    elif call.kind == 'shell':
+        denied, stop = _decide_typed_shell(decisions, call.command, call.dialects, cwd, ceiling)
+        if stop is not None:
+            shell, exc = stop
+            entry = {
+                'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'session_id': str(decisions.session_id or ''),
+                'tool': tool_name,
+                'event': 'reader-stop',
+                'dialect': shell,
+                'decision': 'deny' if current == 'on' else 'observe',
+                'mode': current,
+            }
+            if not isinstance(exc, ReaderTimeoutError):  # a failure: its type, never its message
+                entry['error'] = type(exc).__name__
+            append_log(entry)
+            return _deny(_stop_reason(shell)) if current == 'on' else None
     else:
-        denied = decisions.decide(tool_acts(tool_name, tool_input, cwd))
+        denied = decisions.decide(tool_acts(tool_name, payload.get('tool_input'), cwd, call=call))
         decisions.flush()
     if not denied:
         return None
