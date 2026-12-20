@@ -12,12 +12,13 @@ The skill now says where its scripts are when `CLAUDE_PLUGIN_ROOT` is not set.
 
 ### Changed
 
-- **`experiment-rigor` names its scripts' folder without the variable.** The skill's path
-  paragraph and its `validate.py` command used `${CLAUDE_PLUGIN_ROOT}` as if every harness
-  exported it. The paragraph now says to fall back to the folder holding the skill file
-  when the variable isn't set, as the plugin-sibling refresh skills do. No script changed.
-  The skill's word budget in `scripts/word_budget.json` rises by 20 words (1122 to 1142),
-  the size of the added text.
+- **`experiment-rigor` names its scripts' folder without the variable.** No script or
+  command changed. Only the paragraph before the `validate.py` command now tells the
+  reader to fall back to the path relative to the skill's file when `CLAUDE_PLUGIN_ROOT`
+  isn't set, as the refresh-models and refresh-stack skills do. The skill's word budget
+  in `scripts/word_budget.json` rises by 20 words (1122 to 1142); measured with
+  `scripts/word_budget.py --report`, the skill went from 1120 to 1142 words, so it has
+  no headroom left.
 
 ## [0.3.7] - 2026-12-07
 
