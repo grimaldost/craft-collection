@@ -72,7 +72,8 @@ sometimes accepting the overpay is right.
 ## Staleness tripwires
 
 - **Age (always fires).** `models.toml` carries `review_by`. Past that date,
-  offer `/refresh-models` before trusting the table.
+  offer `/refresh-models` (the refresh-models skill, loaded by name where there are
+  no slash commands) before trusting the table.
 - **Environment (partial).** `scripts/lineup_check.py <model id>` exits 1 when
   the session's own model is not in `models.toml` — run it rather than checking
   by hand. It cannot see a model the session is not running on; the age check is
