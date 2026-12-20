@@ -6,6 +6,19 @@ with each release.
 Tags start at 0.3.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.3.8] - 2026-12-20
+
+The skill now says where its scripts are when `CLAUDE_PLUGIN_ROOT` is not set.
+
+### Changed
+
+- **`experiment-rigor` names its scripts' folder without the variable.** The skill's path
+  paragraph and its `validate.py` command used `${CLAUDE_PLUGIN_ROOT}` as if every harness
+  exported it. The paragraph now says to fall back to the folder holding the skill file
+  when the variable isn't set, as the plugin-sibling refresh skills do. No script changed.
+  The skill's word budget in `scripts/word_budget.json` rises by 20 words (1122 to 1142),
+  the size of the added text.
+
 ## [0.3.7] - 2026-12-07
 
 The measurement skeleton no longer ships a filled result, and the generated field guide
