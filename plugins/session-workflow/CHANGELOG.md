@@ -32,7 +32,8 @@ behaviour and the plugin's hooks digest are unchanged.
 - **Word budgets raised by the text added** (`scripts/word_budget.json`, body words):
   compaction-survival 1237 to 1299, consolidate-knowledge 932 to 966, context-handoff 1913
   to 1937, evaluate-skill 850 to 914, feedback-triage 1782 to 1827, llm-signature 412 to
-  471, review-panel 1183 to 1221, tool-feedback 1187 to 1211, toolkit-awareness 527 to 566.
+  486, review-panel 1183 to 1221, tool-feedback 1187 to 1211, toolkit-awareness 527 to 566.
+  Each raise is new degradation text and nothing was displaced.
   The references carry no ceiling.
 
 ### Fixed

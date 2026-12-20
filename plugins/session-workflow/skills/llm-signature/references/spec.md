@@ -47,8 +47,7 @@ Agent-Stack: claude-code@2.1.211; engineering-discipline@2.1.0 (craft-collection
   state, so `--plugin-dir` dev-session plugins are not represented, and a
   plugin updated mid-session reports its current version.
 - **The marketplace label is a reference, not a URL.** `(craft-collection)`
-  resolves via `claude plugin marketplace list` (where the CLI is absent, the adopting
-  repo's README/resolution table alone) or that table. Commits carry short stable keys; the repo carries
+  resolves via `claude plugin marketplace list` or the adopting repo's README/resolution table (the table alone where the CLI is absent). Commits carry short stable keys; the repo carries
   the mapping to marketplace pages.
 - **The scrub is anchored to the vendor's identity, not to a name.** Only
   flush-left `Co-Authored-By` lines carrying an `@anthropic.com` address or a
