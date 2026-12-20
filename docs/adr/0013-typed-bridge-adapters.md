@@ -9,12 +9,13 @@
 ADR-0003 split each hook into a pure core and a thin per-harness adapter, and
 wrote the adapters on demand. In practice one adapter exists, in
 `plugins/engineering-discipline/hooks/harness_adapters.py`, and it serves one
-plugin. The hooks of the other plugins (the series gate and the owner-acts gate
+plugin. The hooks of the other plugins (the series guard and the owner-acts gate
 of session-workflow, for example) have no adapter, and a second harness would
 need one per plugin, each translating a different payload shape and each able to
 drift from the hook it wraps.
 
-Meanwhile a separate public project, toolframe, has built the other half: a
+Meanwhile a separate public project, toolframe (an open-source bridge for
+running Claude Code plugins on other harnesses), has built the other half: a
 bridge that runs a plugin's hooks on opencode. It loads the plugins as
 published, so the hook scripts run unchanged. It hands each script the payload
 Claude Code would have sent, with the harness's native tool name kept and the
@@ -30,13 +31,15 @@ refused rather than let through unjudged.
 - **Another harness runs the same hooks through toolframe's adapter.** The
   adapter owns the translation between the harness's events and Claude Code's
   payload. A plugin does not ship an adapter for each harness it might meet.
-- **A script reads a call through the shared reader.** The reader
-  (`tool_call.py`, kept as byte-identical copies where plugins cannot import one
-  another, with a test that fails when the copies differ) answers from the
-  call's native tool name and type which paths it touches and which command it
-  runs. A hook that must act on a file call reads it through the reader instead
-  of matching tool names itself. For Claude Code's own names it keeps its
-  existing reading.
+- **A script reads a call through the shared reader.** The reader is
+  `plugins/session-workflow/hooks/tool_call.py` at this base. From the call's
+  native tool name and type it answers which paths the call touches and which
+  command it runs. A hook that must act on a file call reads it through the
+  reader instead of matching tool names itself; for Claude Code's own names it
+  keeps its existing reading. Plugins cannot import one another, so a plugin
+  that needs the reader holds a byte-identical copy, and a test fails when the
+  copies differ. The engineering-discipline copy and its equality test arrive
+  with the hook that first needs them, not before.
 - **`hooks/harness_adapters.py` stays as it is and is retired later.** It is not
   extended and gains no adapter. Its `block_message` is still imported by
   harness-kit's uv rule until harness-kit leaves this repository (ADR-0009 to
@@ -49,6 +52,21 @@ refused rather than let through unjudged.
 - **Adapter thinness still holds, one level up.** The adapter translates
   payloads and verdicts only; any rule lives in the plugin's script, where its
   tests are.
+
+## Alternatives considered
+
+- **Keep ADR-0003's per-plugin adapters.** Rejected: one adapter in several
+  releases, a per-plugin maintenance surface that grows with every plugin and
+  harness, and no shared place to refuse a call nobody classified.
+- **Move the bridge into this repository.** Rejected: it is a runtime with its
+  own launcher, relay and test harness, tied to opencode releases, and it would
+  put that release cadence into the plugins' releases.
+- **Rewrite each hook to read every harness's native payload.** Rejected: it
+  puts harness knowledge in every script and multiplies the tests; the
+  translation belongs on the harness side.
+- **Delete `harness_adapters.py` now.** Rejected: harness-kit imports its
+  `block_message`, and removing it is a breaking change outside this decision's
+  reach.
 
 ## Consequences
 
@@ -65,18 +83,3 @@ refused rather than let through unjudged.
   in direction, and no new code may depend on it.
 - Off-Claude-Code claims keep ADR-0006's rule: they name where they were
   measured.
-
-## Alternatives considered
-
-- **Keep ADR-0003's per-plugin adapters.** Rejected: one adapter in several
-  releases, a per-plugin maintenance surface that grows with every plugin and
-  harness, and no shared place to refuse a call nobody classified.
-- **Move the bridge into this repository.** Rejected: it is a runtime with its
-  own launcher, relay and test harness, tied to opencode releases, and it would
-  put that release cadence into the plugins' releases.
-- **Rewrite each hook to read every harness's native payload.** Rejected: it
-  puts harness knowledge in every script and multiplies the tests; the
-  translation belongs on the harness side.
-- **Delete `harness_adapters.py` now.** Rejected: harness-kit imports its
-  `block_message`, and removing it is a breaking change outside this decision's
-  reach.
