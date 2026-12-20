@@ -46,8 +46,8 @@ It provides build commands, architecture decisions, and code style preferences.
 Keep CLAUDE.md **under ~50 concise instructions**. Tell Claude *how to find*
 information rather than dumping everything — for example, "see
 `docs/architecture.md` for the full system design" rather than inlining the
-entire architecture doc. Use the `/init` command to auto-generate a starter
-file, then customize it.
+entire architecture doc. Where Claude Code's `/init` command exists, use it to
+auto-generate a starter file, then customize it; without it, write the file by hand.
 
 ## 2. Cursor Rules (`.cursor/rules/*.mdc`)
 

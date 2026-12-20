@@ -1,6 +1,6 @@
 ---
 name: refresh-stack
-description: Review and update the python-engineering toolchain pins. Run /refresh-stack to detect which pinned tools are behind the latest PyPI release, read the relevant changelogs, and produce a reviewable changeset (stack.toml version bumps plus any guidance edits) for approval. Mechanical bumps are applied on approval; guidance edits are never auto-applied. Manual-only.
+description: Review and update the python-engineering toolchain pins. Start it by name (the /refresh-stack command on Claude Code) to detect which pinned tools are behind the latest PyPI release, read the relevant changelogs, and produce a reviewable changeset (stack.toml version bumps plus any guidance edits) for approval. Mechanical bumps are applied on approval; guidance edits are never auto-applied. Manual-only.
 disable-model-invocation: true
 user-invocable: true
 allowed-tools: Bash, Read, Edit, Grep, WebFetch
@@ -13,9 +13,13 @@ The LLM-assisted update leg of the freshness loop. Detection is mechanical
 and deciding what, if anything, the guidance should say differently. Never
 auto-apply guidance edits; propose, then let the user approve.
 
+Manual-only: on Claude Code the frontmatter flag `disable-model-invocation` keeps the
+model from starting it and `/refresh-stack` runs it. Where a harness has no such flag or
+no slash commands, start it only when the user asks for it by name.
+
 The `stack.toml` and scripts live in the sibling `python-engineering` skill of
 this plugin — resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/python-engineering/`
-(fall back to the path relative to this file if the variable isn't set).
+(where the variable is unset, use the sibling `../python-engineering/` folder, relative to this file).
 
 ## Workflow
 
@@ -27,8 +31,8 @@ this plugin — resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/python-engineering/`
    major/minor. If `behind_count` is 0, report "stack current" and stop.
 
 2. **Read the changes.** For each behind tool, fetch its changelog / release
-   notes for the range between `pinned_min` and `latest` (WebFetch the project's
-   releases page or changelog; use context7 for library docs). Do not guess from
+   notes for the range between `pinned_min` and `latest` (WebFetch, or any page-fetching tool or
+   `curl`, on the project's releases page or changelog; context7, where mounted, for library docs). Do not guess from
    the version number alone.
 
 3. **Classify each delta** into one of three buckets:
