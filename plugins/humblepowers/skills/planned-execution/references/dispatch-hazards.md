@@ -41,11 +41,12 @@ prevent it by committing each phase from an otherwise-clean tree.
 
 ## A backgrounded gate ends the subagent's turn
 
-On Claude Code the harness notifies the *parent* when a background task finishes, not the child
-that started it, so a subagent that backgrounds a long gate and ends its turn
+On Claude Code the harness notifies the *parent* when a background task
+finishes, not the child that started it, so a subagent that backgrounds a long gate and ends its turn
 waiting is never woken: it takes a manual resume message. Observed five times in
 one session on pytest, suite and build runs of 5-15 minutes, costing about six
 manual interventions. The implementer template carries the rule
 (`subagent-prompts.md`); the same session recorded zero recurrences once the
-instruction was in the prompt. A harness with no background tasks has no such case;
-the rule still holds for any gate that outlives the subagent's turn.
+instruction was in the prompt. Without background tasks the notification gap does
+not arise, but a subagent must still not end its turn while a gate it started is
+running.

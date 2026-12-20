@@ -30,13 +30,12 @@ capability is absent. Patch bump: no routing rule, rubric axis or script changes
 - **refresh-models:** the manual-only flag is explained with its degradation (run it only on
   the user's request where the flag is ignored), and the models page is read through a
   web-fetch tool or a page the user pastes.
-- The README says the same for the spawn tool and the manual-only skill.
 
 ### Budgets
 
-`scripts/word_budget.json` rises by the words added: choosing-models 786 to 833,
-choosing-tools 771 to 788, planned-execution 1029 to 1065, refresh-models 549 to 594. No
-reference budget changes.
+`scripts/word_budget.json` rises by the words added, a pure addition with nothing
+displaced: choosing-models 786 to 833, choosing-tools 771 to 788, planned-execution 1029 to
+1065, refresh-models 549 to 601. No reference budget changes.
 
 ## [0.18.4] - 2026-12-07
 

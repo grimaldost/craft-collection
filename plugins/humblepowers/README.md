@@ -30,8 +30,7 @@ gating every auto-triggering skill from birth.
 
 Nine of the ten skills ship with trigger datasets and sealed holdouts;
 `refresh-models` is manual-only (`disable-model-invocation: true`), so
-auto-activation is not applicable. A harness that ignores the flag runs it only on the
-user's request.
+auto-activation is not applicable.
 
 ## Install
 
@@ -52,7 +51,7 @@ Deduplicated against craft-collection and the Claude Code harness:
 |---|---|
 | requesting code review | `/code-review`, session-workflow:review-panel |
 | governed series planning / execution | keel, convoy (planned-execution covers the midweight lane in-pack) |
-| ad-hoc parallel agent dispatch | the harness's own spawn tool, where it has one |
+| ad-hoc parallel agent dispatch | harness Agent tool |
 | git worktrees | harness-native worktree isolation |
 | finishing a branch | folded into verification-before-completion |
 

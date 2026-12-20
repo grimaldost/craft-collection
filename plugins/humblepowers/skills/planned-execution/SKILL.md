@@ -132,5 +132,6 @@ status protocol.
   told is this skill's, in `subagent-prompts.md`: the two skills do not overlap,
   and the operational rules a spawned agent needs belong with the template it
   inherits.
-- Harness plan mode, where it exists, complements this skill: its approved plan is a valid
-  input; the contract above is what makes the artifact executable cold.
+- Harness plan mode, where it exists, complements this skill: its approved plan
+  is a valid input; the contract above is what makes the artifact executable
+  cold.
