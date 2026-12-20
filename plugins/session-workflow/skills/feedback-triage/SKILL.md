@@ -24,6 +24,11 @@ user-invocable: true
 
 # Feedback Triage
 
+Manual-only: the `disable-model-invocation` flag keeps it out of the model's reach
+on Claude Code; where a harness has no such flag, run it only when the user names
+it, as `/feedback-triage` or by name. Where `${CLAUDE_PLUGIN_ROOT}` is unset, run
+the scripts from this skill's folder.
+
 The downstream half of the tool-feedback loop. `tool-feedback` captures one report
 per session; this pass reads the accumulated corpus and turns it into the tool's
 improvement backlog. Capture is tuned for recall; triage is tuned for precision —

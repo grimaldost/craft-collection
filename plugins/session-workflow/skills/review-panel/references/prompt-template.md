@@ -48,9 +48,11 @@ A finding's severity is a sort key, not a label — rank findings against each o
 because inflated severities sort nothing.
 ```
 
-## Firing the panel (Claude Code)
+## Firing the panel
 
-- One subagent per lens, sent **concurrently** — one message, multiple agent calls.
+- One subagent per lens, sent **concurrently** — one message, multiple agent calls
+  (Claude Code); without a subagent primitive, one lens at a time, each in a clean
+  context or session.
 - Use the same neutral brief for all; vary only the `## Your lens` block.
 - Route each lens (model, effort) before firing.
 - Keep them blind: never feed one reviewer's output to another.

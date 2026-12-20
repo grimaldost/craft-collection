@@ -20,10 +20,10 @@ tool-dogfooding feedback loop (capture + triage).
   each → a strict promotion gate (reinforced · specific · non-reconstructable ·
   actionable) → reconcile supersession. Under-promotes by design.
 - **context-handoff** — author a paste-ready, self-contained brief for a fresh
-  context: a new Claude Code session, a spawned task, a teammate, or an issue.
+  context: a new agent session, a spawned task, a teammate, or an issue.
   Auto-triggers on phrasing like "spin this off", "hand this off", or "new session
   for this". SUBTASK mode (an artifact comes back) and FORK mode (continues
-  independently). For in-session parallel work, prefer the Task tool / subagents.
+  independently). For in-session parallel work, prefer the harness's in-session subagents.
   `references/phase-briefs.md` lists, per phase of work, the disciplines a brief
   names and their load order, and the closing block every brief carries.
 - **review-panel** (`/review-panel`) — convene fresh reviewer subagents that are
@@ -35,7 +35,8 @@ tool-dogfooding feedback loop (capture + triage).
 - **evaluate-skill** (`/evaluate-skill`, manual-only) — behaviorally evaluate a skill by running
   it headless many times: triggering (recall / specificity), correct-usage (rubric
   judge), and a with/without baseline, each with Wilson 95% CIs. Ships the eval
-  engine in `scripts/`. Spawn backend: headless Claude Code today; cost-gated.
+  engine in `scripts/`. Spawn backend: headless Claude Code today, so without a headless
+  runner it authors the datasets only; cost-gated.
 - **toolkit-awareness** — `scripts/scan_toolkit.py` produces a live inventory of
   installed skills / commands / agents / hooks (no hand-maintained list); the
   skill adds durable guidance on referencing the toolkit in prompts and specs.

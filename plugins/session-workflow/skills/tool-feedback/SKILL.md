@@ -33,7 +33,8 @@ quality bar: a maintainer can act on it cold.
 ## Registered tools — the feedback-targets binding
 
 First hit wins: `$FEEDBACK_TARGETS_FILE` → `~/.claude/feedback-targets.toml`
-(absolute-pathed, so it survives copying between environments) → a
+(Claude Code's home folder; on a harness without it, set the variable;
+absolute-pathed, so it survives copying between environments) → a
 `feedback-targets` table in loaded context → **ask once**. A set
 `$FEEDBACK_TARGETS_FILE` wins even when missing. **Never hunt the filesystem.**
 Either shape carries these fields:
@@ -59,7 +60,7 @@ Either shape carries these fields:
 
 - **Asked** ("write the feedback reports", "tooling feedback", "dogfood report") —
   write now, no confirmation step. A **standing per-session directive** (a
-  CLAUDE.md "run tool-feedback at session close" mandate) is the asked branch:
+  CLAUDE.md or AGENTS.md "run tool-feedback at session close" mandate) is the asked branch:
   treat it as asked and write — in an autonomous session, offer-first deadlocks.
 - **You noticed** the session winding down after exercising registered tools —
   do not auto-write. Emit a **single one-line offer** naming the tools: *"This
@@ -94,7 +95,8 @@ Either shape carries these fields:
    collection's. If ownership is genuinely ambiguous, report it where it surfaced
    and say so — triage's ROUTE OUT is the backstop.
 4. **Draft each report** (per tool per distinct concern — step 1) using the
-   template below. For an installed plugin,
+   template below. Where `${CLAUDE_PLUGIN_ROOT}` is unset, run the scripts from
+   this skill's folder. For an installed plugin,
    `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/tool-feedback/scripts/plugin_version.py" <name> [--tree <repo>]`
    prints the whole `Tool/version` line — version, install path, and any
    cache-vs-checkout skew already in it. Paste it. Otherwise read the version

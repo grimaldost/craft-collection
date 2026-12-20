@@ -57,6 +57,11 @@ and verified against this cwd); the stack comes from `claude plugin list` and
 narrow the stack, `--model` / `--transcript` as explicit overrides. If the
 model cannot be resolved, the script fails rather than guessing — do not
 substitute a hand-typed signature; commit unsigned or fix the resolution.
+Where the session is not Claude Code (no Claude Code transcript, perhaps no
+`claude` CLI), pass `--model <the id the harness reports>` and `--no-harness`;
+the stack then lists only what `claude plugin list` returns, nothing without
+that CLI, so sign with `Assisted-By` alone if a listed stack would misdescribe
+the session. Where `${CLAUDE_PLUGIN_ROOT}` is unset, use this skill's folder.
 
 ## Apply
 

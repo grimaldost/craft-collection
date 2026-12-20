@@ -2,7 +2,9 @@
 
 The engine in `scripts/` is stdlib-only Python. It spawns `claude -p --output-format
 stream-json` subprocesses, parses whether the Skill tool fired and what was produced,
-and judges output with an LLM. This file is the authoring + mechanism reference.
+and judges output with an LLM. This file is the authoring + mechanism reference. The
+runner is the one backend shipped; on a harness with no headless `claude -p`-style
+runner, sections 1 and 2 (the datasets) still apply and the runs wait for a backend.
 
 ## 1. The `evals/` layout and the four files you write
 
@@ -168,7 +170,8 @@ work happen" vs "emitted a one-line confirmation."
 - **Headless slash commands**: `/foo` typed into `claude -p` is literal text — it
   does not expand — so slash-command triggers read as misses headless even when they
   fire interactively. Treat slash-trigger misses as artifacts; lean on natural-language
-  triggers, and mark the skill `command_first`.
+  triggers, and mark the skill `command_first`. A backend that expands slash commands
+  has no such misses.
 - **Empty-cwd trigger artifact**: the trigger arm runs in an isolated, empty temp
   cwd (clean-room isolation). A skill whose trigger inherently references operating
   on *the files in the working directory* — audit/review a repo, sweep a corpus —
