@@ -3,7 +3,7 @@ name: choosing-models
 description: >-
   Choose which Claude model and effort a task should run on — a
   capacity-dispatch step when work is about to be delegated or priced. Use when
-  spawning subagents or workflow agents, when authoring a governed multi-PR
+  spawning subagents or workflow agents (where the harness has them), when authoring a governed multi-PR
   series file (e.g. a convoy series.toml governance block, and per-PR tiers
   where the engine supports them), when a planning tool asks for a per-task
   tier (a route-and-budget phase, per-role picks in an execution plan), when

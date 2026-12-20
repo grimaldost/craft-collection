@@ -25,6 +25,8 @@ capability is absent. Patch bump: no routing rule, rubric axis or script changes
   runs each review as its own pass over the task text and the diff; plan mode is "where it
   exists"; the dispatch hazards name Claude Code for the worktree path and the background
   notification, and say what holds elsewhere.
+- **choosing-models:** the description gained the parenthetical "(where the harness has them)"
+  after "subagents or workflow agents", so `AGENTS.md` is regenerated.
 - **choosing-tools:** the dispatch hook section says a harness with no prompt hook injects
   nothing and the procedure still runs.
 - **refresh-models:** the manual-only flag is explained with its degradation (run it only on
