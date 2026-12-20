@@ -47,6 +47,8 @@ SEAMS: tuple[tuple[str, str, str, str], ...] = (
     # engineering-discipline: uv_enforce-pre (the replay collects every command the tests pass to
     # `verdict`) and ruff_format-post-tool-batch (the payloads the tests give `main`)
     (f'{ED_HOOKS}/test_uv_enforce.py', 'verdict', '(command, cwd_has_uv, allow_env)', 'call'),
+    (f'{ED_HOOKS}/uv_enforce.py', 'verdict', '(command, cwd_has_uv, allow_env)', 'call'),
+    (f'{ED_HOOKS}/uv_enforce.py', 'main', '()', 'call'),
     (f'{ED_HOOKS}/test_ruff_format.py', 'ruff_format.main', '(stop_at=None)', 'call'),
     (
         f'{ED_HOOKS}/test_ruff_format.py',
@@ -102,8 +104,9 @@ SEAMS: tuple[tuple[str, str, str, str], ...] = (
     # session-workflow: final_block_gate-stop and -prompt
     (f'{SW_HOOKS}/test_final_block_gate.py', '_hook', '(flag, payload, env)', 'call'),
     (f'{SW_HOOKS}/test_final_block_gate.py', '_child_env', '(state_dir, mode)', 'call'),
-    (f'{SW_HOOKS}/test_final_block_gate.py', 'gate.handle_stop', '(payload, emit=None)', 'call'),
-    (f'{SW_HOOKS}/test_final_block_gate.py', 'gate.handle_prompt_submit', '(payload)', 'call'),
+    (f'{SW_HOOKS}/final_block_gate.py', 'handle_stop', '(payload, emit=None)', 'call'),
+    (f'{SW_HOOKS}/final_block_gate.py', 'handle_prompt_submit', '(payload)', 'call'),
+    (f'{SW_HOOKS}/final_block_gate.py', 'main', '(argv=None)', 'call'),
     # session-workflow: anchor_inject-session-start and -post, driven by three test modules
     (
         f'{SW_ANCHOR}/test_anchor_inject.py',
@@ -118,6 +121,7 @@ SEAMS: tuple[tuple[str, str, str, str], ...] = (
         'call',
     ),
     (f'{SW_ANCHOR}/test_anchor_inject.py', '_base_env', '()', 'call'),
+    (f'{SW_ANCHOR}/anchor_inject.py', 'main', '()', 'call'),
     (
         f'{SW_ANCHOR}/test_anchor_hook_records.py',
         '_run',
@@ -196,6 +200,7 @@ def _importing(folder: Path):
 def _load(path: Path):
     spec = importlib.util.spec_from_file_location(f'_parity_seams_{path.stem}', path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # a dataclass reads its module's namespace while it is built
     spec.loader.exec_module(module)
     return module
 
@@ -238,7 +243,10 @@ def _check_row(root: Path, row: tuple[str, str, str, str], module) -> list[str]:
     leaf = name.split('.')[-1]
     if kind == 'new':
         leaf = name
-    if not _calls_in(root / relpath, leaf):
+    # A seam of a script is called by the test modules beside it, one of a test module by itself.
+    path = root / relpath
+    callers = [path] if path.name.startswith('test_') else sorted(path.parent.glob('test_*.py'))
+    if not any(_calls_in(caller, leaf) for caller in callers):
         problems.append(f'{label} is no longer called by the tests of the module')
     return problems
 
