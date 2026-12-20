@@ -336,7 +336,7 @@ uv python pin 3.14              # Pin project to Python 3.14
 Modern Python projects include configuration files for AI coding assistants.
 These are committed to the repo and provide persistent project context.
 
-- **`CLAUDE.md`** — Read by Claude Code at conversation start (other harnesses read `AGENTS.md`). Include
+- **`CLAUDE.md`** — Read by Claude Code at conversation start (many other harnesses read `AGENTS.md`). Include
   build/test commands, architecture decisions, code style preferences.
   Keep under ~50 concise instructions. Use `/init` to auto-generate where it exists, else write it by hand.
 - **`.cursor/rules/*.mdc`** — Cursor rules with frontmatter-based glob

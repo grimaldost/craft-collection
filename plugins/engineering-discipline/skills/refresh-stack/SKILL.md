@@ -27,6 +27,7 @@ this plugin — resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/python-engineering/`
    ```bash
    python "${CLAUDE_PLUGIN_ROOT}/skills/python-engineering/scripts/check_versions.py" --json
    ```
+   Where the variable is unset, run `../python-engineering/scripts/check_versions.py` relative to this file.
    The `behind` flag marks any tool whose pinned floor is behind a newer
    major/minor. If `behind_count` is 0, report "stack current" and stop.
 
