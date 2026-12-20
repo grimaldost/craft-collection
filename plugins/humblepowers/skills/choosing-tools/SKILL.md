@@ -92,4 +92,5 @@ The plugin ships a UserPromptSubmit hook that runs a lexical router over each
 substantive prompt and names each matching skill by its activation test — a
 question to answer, not a coincidence to notice. It skips skills this install
 lacks, and never reads the cwd's name as trigger vocabulary. On by default;
-`HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0` opts out.
+`HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0` opts out. A harness with no prompt hook
+injects nothing; the procedure above runs at task starts all the same.

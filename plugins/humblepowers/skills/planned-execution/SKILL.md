@@ -50,7 +50,8 @@ default).
 Read the plan once, extract every task with its full text and context, and
 track them (one tracked item per task). Then, per task:
 
-1. **Dispatch a fresh implementer subagent** with the complete task text and
+1. **Dispatch a fresh implementer subagent** (where the harness can spawn one;
+   otherwise follow "Without subagents") with the complete task text and
    scene-setting context — where this task fits, what came before. Never
    make a subagent read the plan file; the controller curates exactly what
    it needs. Answer its questions before it starts, not after it guesses.
@@ -108,7 +109,8 @@ present; these heuristics are the standalone-install fallback.
 In a context without subagent support, the same plan executes inline:
 tracked tasks, steps followed exactly, verification at every checkpoint the
 plan specifies, and a stop — not a guess — at the first blocker or unclear
-instruction.
+instruction. Each review runs as its own pass over the task text and the diff
+alone, in a clean session where one is available.
 
 ## Dispatch prompts
 
@@ -130,5 +132,5 @@ status protocol.
   told is this skill's, in `subagent-prompts.md`: the two skills do not overlap,
   and the operational rules a spawned agent needs belong with the template it
   inherits.
-- Harness plan mode complements this skill: its approved plan is a valid
+- Harness plan mode, where it exists, complements this skill: its approved plan is a valid
   input; the contract above is what makes the artifact executable cold.

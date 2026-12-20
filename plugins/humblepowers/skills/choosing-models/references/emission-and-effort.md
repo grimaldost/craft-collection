@@ -48,6 +48,11 @@ Tier names are not shared across surfaces — emit each surface's own words:
 | planning-tool per-PR tier (e.g. keel) | tier per task | family names — translate, don't assume |
 | direct API tooling | model id | undated API string |
 
+The Agent-tool and workflow rows apply where the harness has those tools. Without
+them, the pair goes into whatever delegation the harness offers (a task, a session
+started with a chosen model); where it takes no model setting, say the spawn
+inherits the session's.
+
 A spawn's model, a workflow `agent()` included, comes from the first of these
 that is set (Claude Code docs, read 2026-10-19): the call's `model`; the agent
 definition's `model` field (`inherit` selects the session model); the
