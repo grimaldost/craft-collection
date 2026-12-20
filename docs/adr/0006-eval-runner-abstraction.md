@@ -1,6 +1,6 @@
 # ADR-0006 — Eval runner abstraction: measure portability, never assume it
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0014 (agent runner per harness)
 - **Date:** 2026-07-16
 
 ## Context
