@@ -961,7 +961,9 @@ def test_prompt_arm_on_a_large_transcript_stays_fast():
     """The largest diagnosed transcript is 65 MB. The arm reads it once, parsing
     only the lines that can hold an owner prompt or a plugin tool call. The 2 s
     figure of the spec is measured on the owner's machine and recorded in the
-    PR; this bound leaves room for a loaded runner."""
+    PR. The bound is on this thread's CPU time (`time.thread_time`), which a
+    loaded runner does not inflate, so it catches a slower reader and not a
+    busy machine."""
     import time
 
     with tempfile.TemporaryDirectory() as td:
@@ -985,11 +987,11 @@ def test_prompt_arm_on_a_large_transcript_stays_fast():
         assert transcript.stat().st_size >= 65_000_000
         payload = {'session_id': 'big', 'transcript_path': str(transcript)}
         with _nudge_env(td, str(_targets(tdp)), min_turns='8'):
-            start = time.perf_counter()
+            start = time.thread_time()
             rc, out = _prompt_run(payload)
-            elapsed = time.perf_counter() - start
+            cpu = time.thread_time() - start
     assert rc == 0 and 'choosing-tools' in _nudge_text(out), out
-    assert elapsed < 5.0, f'65 MB took {elapsed:.2f}s'
+    assert cpu < 5.0, f'65 MB took {cpu:.2f} s of CPU'
 
 
 def test_hooks_json_moves_the_nudge_to_user_prompt_submit():
@@ -1016,7 +1018,8 @@ def test_hooks_json_moves_the_nudge_to_user_prompt_submit():
 def test_stale_body_large_transcript_stays_fast():
     """A long session's transcript runs to tens of MB and the hook has a 10 s
     timeout. 50 MB of tool-result lines with four sparse skill loads must be
-    read well inside it; only the marker lines are parsed."""
+    read well inside it; only the marker lines are parsed. The bound is on this
+    thread's CPU time (`time.thread_time`), which load does not inflate."""
     import time
 
     with tempfile.TemporaryDirectory() as td:
@@ -1039,11 +1042,11 @@ def test_stale_body_large_transcript_stays_fast():
                 fh.write((load if i % 2500 == 1250 else noise) + '\n')
         size = transcript.stat().st_size
         assert size >= 50_000_000, size
-        start = time.perf_counter()
+        start = time.thread_time()
         rc, out = _stale_run(transcript)
-        elapsed = time.perf_counter() - start
+        cpu = time.thread_time() - start
     assert rc == 0 and '0.21.0' in _context(out), out
-    assert elapsed < 5.0, f'{size} bytes took {elapsed:.2f}s'
+    assert cpu < 5.0, f'{size} bytes took {cpu:.2f} s of CPU'
 
 
 def test_hooks_json_wires_the_stale_body_check():
