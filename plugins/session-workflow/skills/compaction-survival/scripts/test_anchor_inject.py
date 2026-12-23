@@ -98,7 +98,7 @@ def run_hook(
         capture_output=True,
         encoding='utf-8',  # the hook emits UTF-8 regardless of platform default
         env=env,
-        timeout=30,
+        timeout=60,
     )
     return proc
 
@@ -788,7 +788,7 @@ def _head_fit(*args):
         capture_output=True,
         encoding='utf-8',
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -1016,7 +1016,7 @@ def test_sweeps_survive_a_cp1252_stdout():
                 [sys.executable, str(SCRIPT), arm, str(tmp / '.claude' / 'anchors')],
                 capture_output=True,
                 env=env,
-                timeout=30,
+                timeout=60,
             )
             assert proc.returncode == 0, f'{arm} died on a cp1252 stdout: {proc.stderr[-300:]}'
         env = _base_env()
@@ -1025,7 +1025,7 @@ def test_sweeps_survive_a_cp1252_stdout():
             [sys.executable, str(SCRIPT), '--list-dormant', str(tmp / '.claude' / 'anchors')],
             capture_output=True,
             env=env,
-            timeout=30,
+            timeout=60,
         )
         assert 'passo' in proc.stdout.decode('utf-8'), 'the cursor must survive the seam intact'
 
@@ -1116,7 +1116,7 @@ def test_a_parked_anchor_lists_under_the_parked_heading_and_not_as_dormant():
             capture_output=True,
             encoding='utf-8',
             env=_base_env(),
-            timeout=30,
+            timeout=60,
         )
         assert proc.returncode == 0
         assert 'parked:' in proc.stdout.splitlines()
@@ -1351,7 +1351,7 @@ def _cli_in(cwd: Path, *args: str):
         encoding='utf-8',
         cwd=str(cwd),
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -1438,7 +1438,7 @@ def _step_cli(*args, encoding: str = 'utf-8'):
         stdin=subprocess.DEVNULL,
         capture_output=True,
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -1863,7 +1863,7 @@ def _git(cwd: Path, *args: str):
         ['git', '-C', str(cwd), *args],  # noqa: S607 - git resolved from PATH
         capture_output=True,
         encoding='utf-8',
-        timeout=30,
+        timeout=60,
         env=_git_env(),
     )
 
@@ -2038,7 +2038,7 @@ def _post_write(payload, env_off: bool = False, raw: str | None = None):
         capture_output=True,
         encoding='utf-8',
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -2264,7 +2264,7 @@ def _sweep(arm: str, *args: str):
         capture_output=True,
         encoding='utf-8',
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 

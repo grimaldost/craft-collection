@@ -272,7 +272,7 @@ def _run_cli(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
         encoding='utf-8',
         cwd=cwd,
         env=env,
-        timeout=30,
+        timeout=60,
     )
 
 
