@@ -220,10 +220,24 @@ def _under(module, *folders: Path) -> bool:
 
 @contextlib.contextmanager
 def _importing(folder: Path):
-    """Put `folder` on the path for an import and leave the interpreter as it was found: the
-    modules the import added from the folder or the repository, and the ones this file loads
-    under its own names, are dropped; a standard-library module stays."""
-    path, modules, bytecode = list(sys.path), set(sys.modules), sys.dont_write_bytecode
+    """Put `folder` on the path for an import and leave the interpreter as it was found.
+
+    A test module imports its hook by plain name, so a module of that name that an earlier test
+    left in `sys.modules` would be taken instead of the one beside it (a scratch copy would
+    never be loaded). The repository's plugin modules and those named like a file of `folder`
+    are set aside for the import and put back after it. The modules the import added from the
+    folder or the repository, and the ones this file loads under its own names, are dropped; a
+    standard-library module stays."""
+    path, bytecode = list(sys.path), sys.dont_write_bytecode
+    stems = {item.stem for item in folder.glob('*.py')}
+    aside = {
+        name: module
+        for name, module in list(sys.modules.items())
+        if name != '__main__' and (name in stems or _under(module, REPO / 'plugins'))
+    }
+    for name in aside:
+        del sys.modules[name]
+    modules = set(sys.modules)
     sys.path.insert(0, str(folder))
     sys.dont_write_bytecode = True
     try:
@@ -234,6 +248,7 @@ def _importing(folder: Path):
         for name in set(sys.modules) - modules:
             if name.startswith('_parity_seams_') or _under(sys.modules[name], folder, REPO):
                 del sys.modules[name]
+        sys.modules.update(aside)
 
 
 def _load(path: Path):
@@ -448,18 +463,21 @@ def test_every_listed_seam_exists_with_the_signature_the_replay_patches():
 
 
 def test_every_module_the_replay_drives_is_in_the_table():
-    modules = {row[0] for row in SEAMS}
-    for needed in (
-        'test_uv_enforce.py',
-        'test_ruff_format.py',
-        'test_series_guard.py',
-        'test_owner_acts_gate.py',
-        'test_governance_notice.py',
-        'test_final_block_gate.py',
-        'test_anchor_inject.py',
-        'test_inject_dispatch.py',
-    ):
-        assert any(m.endswith('/' + needed) for m in modules), f'{needed} has no seam listed'
+    # Written out, not read from the table: a module whose last row is deleted must fail here.
+    driven = {
+        f'{ED_HOOKS}/test_uv_enforce.py',
+        f'{ED_HOOKS}/test_ruff_format.py',
+        f'{SW_HOOKS}/test_series_guard.py',
+        f'{SW_HOOKS}/test_owner_acts_gate.py',
+        f'{SW_HOOKS}/test_governance_notice.py',
+        f'{SW_HOOKS}/test_final_block_gate.py',
+        f'{SW_ANCHOR}/test_anchor_inject.py',
+        f'{SW_ANCHOR}/test_anchor_hook_records.py',
+        f'{SW_ANCHOR}/test_anchor_ownership.py',
+        f'{HP_SCRIPTS}/test_inject_dispatch.py',
+    }
+    listed = {row[0] for row in SEAMS}
+    assert listed == driven, f'no seam listed: {driven - listed}; not named here: {listed - driven}'
 
 
 def test_a_seam_renamed_in_a_scratch_copy_turns_the_check_red():
@@ -599,6 +617,29 @@ def test_a_seam_with_no_call_of_its_own_is_unused_whatever_else_has_its_name():
     )
 
 
+def test_the_copy_is_loaded_when_its_hook_is_already_imported():
+    # What an earlier test leaves behind under pytest: the repository's hook under its own name.
+    before = sys.modules.get('uv_enforce')
+    with _importing(REPO / ED_HOOKS):
+        cached = _load(REPO / ED_HOOKS / 'uv_enforce.py')
+    sys.modules['uv_enforce'] = cached
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _scratch_copy(tmp, ED_HOOKS)
+            target = root / ED_HOOKS / 'uv_enforce.py'
+            text = target.read_text(encoding='utf-8')
+            assert 'def verdict(' in text
+            target.write_text(text.replace('def verdict(', 'def judged(', 1), encoding='utf-8')
+            problems = check_seams(root, only=_only('verdict', 'test_uv_enforce.py'))
+            assert problems, 'the cached hook was checked instead of the copy'
+        assert sys.modules['uv_enforce'] is cached, 'the cached hook was not put back'
+    finally:
+        if before is None:
+            del sys.modules['uv_enforce']
+        else:
+            sys.modules['uv_enforce'] = before
+
+
 def test_a_changed_signature_turns_the_check_red():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / SW_HOOKS
@@ -624,5 +665,6 @@ if __name__ == '__main__':
     test_every_module_the_replay_drives_is_in_the_table()
     test_a_seam_renamed_in_a_scratch_copy_turns_the_check_red()
     test_a_seam_with_no_call_of_its_own_is_unused_whatever_else_has_its_name()
+    test_the_copy_is_loaded_when_its_hook_is_already_imported()
     test_a_changed_signature_turns_the_check_red()
     print(f'ok: the {len(SEAMS)} seams the parity replay patches exist with their signatures')
