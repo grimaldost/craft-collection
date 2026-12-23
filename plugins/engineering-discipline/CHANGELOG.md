@@ -16,6 +16,10 @@ tagged.
   batch ends are formatted, in a project that declares ruff, so a deleted file and a move's
   source drop out. Claude Code's names are read as before: `Write` and `Edit` only, with
   `MultiEdit` and `NotebookEdit` left out.
+- On opencode only a call that ended without error is formatted: the batch's
+  `toolframe.call_outcomes` gives each call's outcome, and a refused, failed, interrupted or
+  unknown call, or any call when those outcomes are missing or do not match the calls, formats
+  nothing.
 - `hooks/tool_call.py`, the reader of a call, is a byte-identical copy of session-workflow's,
   since plugins cannot import each other; `scripts/test_reader_copies_agree.py` fails when the
   two differ. The hooks digest changes.

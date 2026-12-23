@@ -20,6 +20,11 @@ rewrite.
 On another harness, a call keeps that harness's own tool name and is read by its
 `tool_profile` (`tool_call.py`): of the files a `file.modify` call names, the
 `.py` files that exist after the batch are formatted, within the same scope.
+Such a batch carries a `toolframe` object whose `call_outcomes` holds one outcome
+per call, in the order of `tool_calls`; only a call whose outcome is `ok` (it ran
+and ended without error) names files to format. A refused, failed, interrupted or
+unknown call names none, and when `call_outcomes` is missing or does not match
+`tool_calls` one for one, no call does.
 
 The legacy single-payload shape (a top-level `tool_input`, as produced by a
 manual invocation or an older PostToolUse registration) is still accepted,
@@ -87,12 +92,28 @@ def call_files(call: dict) -> list[str]:
     return [p for p in read.paths if p.endswith('.py')]
 
 
+def ended_calls(payload: dict, tool_calls: list) -> list:
+    """The elements of `tool_calls` whose files may be formatted.
+
+    A payload without a `toolframe` object (Claude Code's) keeps every call. One with
+    it keeps the calls whose entry in `toolframe.call_outcomes`, at the call's own
+    index, is `ok`; a missing, non-list or differently sized `call_outcomes` keeps none.
+    """
+    if 'toolframe' not in payload:
+        return tool_calls
+    toolframe = payload.get('toolframe')
+    outcomes = toolframe.get('call_outcomes') if isinstance(toolframe, dict) else None
+    if not isinstance(outcomes, list) or len(outcomes) != len(tool_calls):
+        return []
+    return [call for i, call in enumerate(tool_calls) if outcomes[i] == 'ok']
+
+
 def batch_files(payload: dict) -> list[str]:
     """Deduped `.py` file paths (first-seen order) from a PostToolBatch payload.
 
-    Each element of `tool_calls` is read by `call_files`, which keeps `.py` paths
-    only. Does not touch the filesystem — see `existing_files` for the existence
-    filter.
+    Each element of `tool_calls` that `ended_calls` keeps is read by `call_files`,
+    which keeps `.py` paths only. Does not touch the filesystem — see
+    `existing_files` for the existence filter.
     """
     tool_calls = payload.get('tool_calls')
     if not isinstance(tool_calls, list):
@@ -100,7 +121,7 @@ def batch_files(payload: dict) -> list[str]:
         # nothing to format — never a traceback; the hook always exits 0.
         return []
     seen: list[str] = []
-    for call in tool_calls:
+    for call in ended_calls(payload, tool_calls):
         if not isinstance(call, dict):
             continue
         for f in call_files(call):

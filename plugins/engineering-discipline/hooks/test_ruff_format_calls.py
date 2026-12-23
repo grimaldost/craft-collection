@@ -58,6 +58,11 @@ def _call(tool_name, *operations, tool_input=None):
 
 def _formatted(calls, stop_at):
     """Run main() on a batch of `calls`; return the argv lists it would have run."""
+    return _formatted_payload({'tool_calls': calls}, stop_at)
+
+
+def _formatted_payload(payload, stop_at):
+    """Run main() on a whole PostToolBatch `payload`; return the argv lists it would have run."""
     ran = []
 
     def fake_run(args, **kwargs):
@@ -67,7 +72,7 @@ def _formatted(calls, stop_at):
     old_stdin, old_run = sys.stdin, ruff_format.subprocess.run
     with tempfile.TemporaryDirectory() as state:
         os.environ[STATE_DIR_ENV] = state
-        sys.stdin = io.StringIO(json.dumps({'tool_calls': calls}))
+        sys.stdin = io.StringIO(json.dumps(payload))
         ruff_format.subprocess.run = fake_run
         try:
             assert ruff_format.main(stop_at=stop_at) == 0
@@ -187,6 +192,98 @@ def test_malformed_calls_are_skipped():
     assert batch_files({'tool_calls': [*bad, good]}) == ['/a.py']
 
 
+def _opencode_batch(calls, outcomes):
+    """An opencode PostToolBatch payload: its `toolframe` object holds `call_outcomes`."""
+    return {'tool_calls': calls, 'toolframe': {'call_outcomes': outcomes}}
+
+
+def _bytes(path):
+    with open(path, 'rb') as fh:
+        return fh.read()
+
+
+def test_a_refused_call_formats_nothing():
+    # The adapter refused the write, yet the call reaches the batch with its profile and
+    # the file it names exists, unformatted.
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        before = _bytes(a)
+        payload = _opencode_batch([_call('write', _op('write', a))], ['refused'])
+        assert _formatted_payload(payload, d) == []
+        assert _bytes(a) == before
+
+
+def test_a_failed_call_formats_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        before = _bytes(a)
+        payload = _opencode_batch([_call('edit', _op('edit', a))], ['error'])
+        assert _formatted_payload(payload, d) == []
+        assert _bytes(a) == before
+
+
+def test_an_interrupted_or_unknown_call_formats_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        before = _bytes(a)
+        for outcome in ('interrupted', 'unknown', 'OK', None, 1):
+            payload = _opencode_batch([_call('patch', _op('edit', a))], [outcome])
+            assert _formatted_payload(payload, d) == [], outcome
+        assert _bytes(a) == before
+
+
+def test_a_call_that_ended_without_error_is_formatted():
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        b = _write(os.path.join(d, 'b.py'))
+        c = _write(os.path.join(d, 'c.py'))
+        calls = [
+            _call('write', _op('write', a)),
+            _call('write', _op('write', b)),
+            _call('edit', _op('edit', c)),
+        ]
+        payload = _opencode_batch(calls, ['ok', 'refused', 'ok'])
+        assert _formatted_payload(payload, d) == [['uvx', 'ruff', 'format', a, c]]
+
+
+def test_without_matching_call_outcomes_nothing_is_formatted():
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        calls = [_call('write', _op('write', a))]
+        for toolframe in (
+            {},
+            {'call_outcomes': None},
+            {'call_outcomes': 'ok'},
+            {'call_outcomes': {'0': 'ok'}},
+            {'call_outcomes': []},
+            {'call_outcomes': ['ok', 'ok']},
+            None,
+            'ok',
+        ):
+            payload = {'tool_calls': calls, 'toolframe': toolframe}
+            assert _formatted_payload(payload, d) == [], toolframe
+
+
+def test_a_claude_code_payload_is_read_as_before():
+    # No `toolframe` object: every listed call is read, whatever its outcome was.
+    with tempfile.TemporaryDirectory() as d:
+        _declare_ruff(d)
+        a = _write(os.path.join(d, 'a.py'))
+        b = _write(os.path.join(d, 'b.py'))
+        payload = {
+            'tool_calls': [
+                {'tool_name': 'Write', 'tool_input': {'file_path': a}},
+                {'tool_name': 'Edit', 'tool_input': {'file_path': b}, 'tool_response': 'denied'},
+            ]
+        }
+        assert _formatted_payload(payload, d) == [['uvx', 'ruff', 'format', a, b]]
+
+
 if __name__ == '__main__':
     test_write_and_edit_profiles_are_formatted()
     test_patch_formats_what_exists_after_the_batch()
@@ -195,4 +292,10 @@ if __name__ == '__main__':
     test_claude_code_names_keep_their_reading()
     test_a_call_without_a_file_profile_names_no_file()
     test_malformed_calls_are_skipped()
+    test_a_refused_call_formats_nothing()
+    test_a_failed_call_formats_nothing()
+    test_an_interrupted_or_unknown_call_formats_nothing()
+    test_a_call_that_ended_without_error_is_formatted()
+    test_without_matching_call_outcomes_nothing_is_formatted()
+    test_a_claude_code_payload_is_read_as_before()
     print('ok: all ruff_format call-reading tests passed')
