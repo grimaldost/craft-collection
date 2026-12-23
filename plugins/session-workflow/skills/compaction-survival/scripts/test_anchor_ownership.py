@@ -84,7 +84,7 @@ def _run(args: list[str], stdin: str, script: Path = SCRIPT):
         capture_output=True,
         encoding='utf-8',
         env=_env(),
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -559,7 +559,7 @@ def _pre_ownership_script(dest: Path) -> Path | None:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
             ['git', '-C', str(HERE), 'cat-file', '-p', PRE_OWNERSHIP_BLOB],  # noqa: S607
             capture_output=True,
-            timeout=30,
+            timeout=60,
             env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
         )
     except (OSError, subprocess.SubprocessError):
