@@ -22,6 +22,7 @@ import contextlib
 import io
 import itertools
 import json
+import math
 import os
 import random
 import re
@@ -1929,63 +1930,127 @@ def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook(
     assert ratio <= 1.1, seconds
 
 
-def _largest_check_interval(call) -> float:
-    """The largest interval between two deadline checks while `call()` runs under a deadline
-    that does not pass (its start and its end count), in seconds of this thread's CPU time
-    (`time.thread_time`): a loaded machine stretches wall time between two checks, not the
-    work done between them, and that work is what a slow reader grows."""
-    perf = time.thread_time
-    reads: list[float] = []
+# Loop iterations of Python code that one deadline check of the new reader may cover. A pass
+# checks before every CHECK_EVERY-th item it reads (`_tick`, `_paced`) and loops at most six
+# times per item: its own loop, `_paced`'s, and `program_name`'s four suffixes. Eight times
+# CHECK_EVERY leaves two loops per item of room for the code between two passes.
+_WORK_PER_CHECK = 8 * gate.CHECK_EVERY
+# Items (runs, lines, words) in each input of the longest-pass test: a pass that skips its
+# checks reads them all between two checks, four times what one check may cover.
+_PAST_ONE_CHECK = 4 * _WORK_PER_CHECK
+# Passes that `_checkpoint` counts as one unit, each one walk over a word, a command's words or
+# the text, whose loops are not counted: a descriptor head's subscript (`_bash_descriptor_head`),
+# the text kept between backslash-newline pairs (`scan`'s join) and a wrapper's arguments joined
+# into its command (`_wrapper_inner`'s joins).
+_ONE_UNIT_PASSES = frozenset(
+    {'_bash_descriptor_head', 'scan.<locals>.<genexpr>', '_wrapper_inner.<locals>.<genexpr>'}
+)
 
-    def clock() -> float:
-        now = perf()
-        reads.append(now)
-        return now
 
+class _TooMuchWork(BaseException):
+    """Raised inside the reader once its work since the last deadline check passes
+    `_WORK_PER_CHECK`: the read stops there, and as a BaseException it passes the reader's
+    own `except Exception`."""
+
+
+class _Work:
+    """A spy on the new reader's deadline checks and on the work it does between them.
+
+    The gate's clock is replaced: `_checkpoint` reads it to check the deadline and for nothing
+    else, so each read is one check (and so is `_new_reader_deadline`'s one read, at the start).
+    It returns the number of checks so far, so a deadline is a number of checks, and no clock
+    decides when the reader stops. The work is the loop iterations of Python code, anywhere
+    (`sys.monitoring` JUMP events that go backward), since the last check, except in
+    `_ONE_UNIT_PASSES`. Each check also notes this thread's CPU time, for the one assertion on
+    time that is left (`_GAP_LIMIT`)."""
+
+    def __init__(self) -> None:
+        self.checks = 0
+        self.since = 0  # loop iterations since the last check
+        self.largest = 0  # the most loop iterations between two checks (start and end count)
+        self.cpu = [time.thread_time()]
+
+    def jump(self, code, source: int, target: int):
+        if target >= source:
+            return None  # a forward jump: no loop goes round
+        if code.co_qualname in _ONE_UNIT_PASSES:
+            return sys.monitoring.DISABLE
+        self.since += 1
+        if self.since > _WORK_PER_CHECK:
+            self.largest = max(self.largest, self.since)
+            raise _TooMuchWork
+        return None
+
+    def clock(self) -> float:
+        self.largest = max(self.largest, self.since)
+        self.since = 0
+        self.checks += 1
+        self.cpu.append(time.thread_time())
+        return float(self.checks)
+
+    def largest_cpu(self) -> float:
+        """The largest interval of this thread's CPU time between two checks."""
+        return max(b - a for a, b in itertools.pairwise(self.cpu))
+
+
+@contextlib.contextmanager
+def _counting_work(deadline: float | None = None):
+    """A `_Work` spy for the block. `deadline`, when given, is set as the gate's deadline (a
+    number of checks), for a pass called outside `_read_in_time`, where none is set."""
+    work = _Work()
+    monitoring = sys.monitoring
+    tool = next(k for k in range(6) if monitoring.get_tool(k) is None)
+    monitoring.use_tool_id(tool, 'owner-acts-gate work between checks')
     saved = gate._clock, gate._deadline
-    gate._clock, gate._deadline = clock, perf() + 10_000.0
+    gate._clock = work.clock
+    if deadline is not None:
+        gate._deadline = deadline
+    monitoring.register_callback(tool, monitoring.events.JUMP, work.jump)
+    monitoring.set_events(tool, monitoring.events.JUMP)
     try:
-        start = perf()
-        call()
-        end = perf()
+        yield work
     finally:
+        monitoring.set_events(tool, 0)
+        monitoring.register_callback(tool, monitoring.events.JUMP, None)
+        monitoring.free_tool_id(tool)
+        monitoring.restart_events()  # the locations `jump` disabled
         gate._clock, gate._deadline = saved
-    points = [start, *reads, end]
-    return max(b - a for a, b in itertools.pairwise(points))
+        work.clock()  # the end counts as a check
 
 
-_LONGEST_PASS_LIMIT = 1.0  # CPU seconds between two deadline checks on the longest passes
-
-
-def test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second():
+def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work():
     """A wrapper's quoted argument of several MB kept `_family_tokens` from checking the
     deadline for seconds while it built its lists, and `! ` repeated 500,000 times kept
     `_program_index` from checking it for 0.45 to 0.92 s on one command (2026-11-22
-    verification). Each now checks the deadline as it goes.
+    verification); the gate at 8bb5b37 read 4.8 to 5.0 s of CPU between two checks. Each now
+    checks the deadline as it goes.
 
-    The limit is `_LONGEST_PASS_LIMIT` seconds of this thread's CPU time. On one laptop
-    (2026-12-22, 22 logical CPUs) the largest interval, on `runs`, read 0.09 to 0.14 s idle
-    and 0.31 s with a CPU burner on every logical CPU (hyperthread siblings share a core, so
-    CPU time still stretches under full load), and the gate at 8bb5b37, which this test was
-    written to catch, read 4.8 to 5.0 s idle."""
-    mb = 1024 * 1024
+    Held by state, not by time: between two deadline checks each pass goes round its loops at
+    most `_WORK_PER_CHECK` times, on inputs of `_PAST_ONE_CHECK` items, so a pass that skips its
+    checks does at least four times that. The gate at 8bb5b37 fails here (`runs`, `program
+    index`)."""
+    n = _PAST_ONE_CHECK
     program = 'git config --global user.name foo'
-    bang = gate.scan('! ' * 500_000 + program, 'bash').commands[0]
-    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * 500_000, 'bash').commands[0], 0)
-    slow = []
+    bang = gate.scan('! ' * n + program, 'bash').commands[0]
+    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * n, 'bash').commands[0], 0)
+    heavy = []
     for name, call in (
-        ('runs', lambda: gate._family_tokens('a ' * (4 * mb))),
-        ('lines', lambda: gate._family_tokens('--global\n' * (8 * mb // 9))),
-        ('one run', lambda: gate._family_tokens('a' * (8 * mb) + ' plugin config')),
+        ('runs', lambda: gate._family_tokens('a ' * n)),
+        ('lines', lambda: gate._family_tokens('--global\n' * n)),
+        ('one run', lambda: gate._family_tokens('a' * (8 * n) + ' plugin config')),
         ('program index', lambda: gate._program_index(bang)),
         ('arguments', lambda: gate._args(bang, 0)),
         ('powershell wrapper', lambda: gate._wrapper_inner('pwsh', pwsh)),
         ('registry', lambda: gate._registry_env_act('reg', pwsh)),
     ):
-        interval = _largest_check_interval(call)
-        if interval >= _LONGEST_PASS_LIMIT:
-            slow.append((name, round(interval, 3)))
-    assert slow == [], slow
+        with _counting_work(deadline=math.inf) as work:
+            try:
+                call()
+            except _TooMuchWork:
+                pass
+        if work.largest > _WORK_PER_CHECK:
+            heavy.append((name, work.largest))
+    assert heavy == [], heavy
 
 
 def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
@@ -2152,61 +2217,68 @@ _ADVERSARIAL = {
     'wrapped claude options': lambda n: ('bash', _rep('claude -claude ', n, "bash -c '", "'")),
     'eval': lambda n: ('bash', _rep('a ', n, 'eval eval eval eval eval eval ')),
 }
-_GAP_LIMIT = 0.5  # CPU seconds between two deadline checks of the new reader
-_READ_LIMIT = 5.0  # CPU seconds for the new reader to read 256 KB
+# CPU seconds between two deadline checks of the new reader: the one assertion on time left in
+# these tests. Work done inside one call into C (a regular-expression search, resolving a path
+# on disk) goes round no Python loop, so `_Work` does not see it, and three such units ran for
+# seconds before (a backtracking pattern, 0.84 s on 55 KB; a deep path resolved, 22 s on 32 KB).
+# On one laptop the largest interval read 0.05 s at 256 KB idle; full load stretched CPU time
+# about 4.5 times (2026-12-23).
+_GAP_LIMIT = 0.5
 # Linear, but each governed name in a word is a path resolved on disk, about 1 ms: 256 KB of
-# `CLAUDE.md/` is 26,000 of them, past the budget, so only the interval is held there.
+# `CLAUDE.md/` is 26,000 of them, so the read is given a deadline of CHECK_EVERY checks there,
+# and may stop at it.
 _PAST_THE_BUDGET = frozenset({'path names'})
 
 
-def _checkpoint_gaps(command: str, shell: str, budget: float) -> tuple[float, bool, list]:
-    """The new reader on `command` with a deadline of `budget` seconds: the largest interval
-    between two of its deadline checks (its start and its end count), whether it finished
-    before the deadline, and its acts. The gate's clock, the deadline and the intervals are
-    this thread's CPU time (`time.thread_time`), which load does not inflate."""
-    perf = time.thread_time
-    reads: list[float] = []
-
-    def clock() -> float:
-        now = perf()
-        reads.append(now)
-        return now
-
+def _read_by_state(command: str, shell: str, checks: float = math.inf) -> tuple[str, list, _Work]:
+    """The new reader on `command` under `_counting_work`, with a deadline `checks` deadline
+    checks away: how it stopped ('finished', 'deadline' or 'too much work', when the work
+    between two checks passed `_WORK_PER_CHECK`), its acts and the spy."""
     acts: list = []
-    with _reader_timing(budget=budget, ceiling=10_000.0, clock=clock), _gate_state():
-        start = perf()
+    with _reader_timing(budget=checks, ceiling=math.inf), _gate_state(), _counting_work() as work:
         try:
             acts = gate._read_in_time(command, shell, None, None)
-            finished = True
+            stop = 'finished'
         except gate.ReaderTimeoutError:
-            finished = False
-        points = [start, *reads, perf()]
-    return max(b - a for a, b in itertools.pairwise(points)), finished, acts
+            stop = 'deadline'
+        except _TooMuchWork:
+            stop = 'too much work'
+    return stop, acts, work
 
 
 def test_every_pass_of_the_new_reader_checks_its_deadline_often():
-    """No pass of the new reader runs for long between two checks of its deadline.
+    """No pass of the new reader does much work between two checks of its deadline.
 
     2026-11-21 review: `_setenv_acts` read each `SetEnvironmentVariable(` call's arguments to the
     end of the text when no `)` closed it, with no deadline check, in time that grew with the
     square of the text, so the new reader ran 5 s past its deadline on 61.6 KB. Each pass now
-    checks the deadline at least every few thousand characters or per unit of work, and reads
-    these 256 KB inputs within `_READ_LIMIT` (all but `_PAST_THE_BUDGET`).
+    checks the deadline at least every CHECK_EVERY characters or items, or per unit of work.
+
+    Held by state: on each 256 KB input the reader goes round its loops at most
+    `_WORK_PER_CHECK` times between two checks, and reads the whole input (returns) or, in
+    `_PAST_THE_BUDGET`, stops at its deadline, counted in checks. A pass over these inputs reads
+    over 100,000 characters or words, so one that skips its checks passes the bound. The CPU
+    time between two checks is held under `_GAP_LIMIT` for the work no loop count sees.
     """
-    slow = []
+    heavy = []
     for name, build in _ADVERSARIAL.items():
         shell, command = build(256 * 1024)
-        gap, finished, _acts = _checkpoint_gaps(command, shell, _READ_LIMIT)
-        if gap > _GAP_LIMIT or not (finished or name in _PAST_THE_BUDGET):
-            slow.append((name, round(gap, 3), finished))
-    assert slow == [], slow
+        past = name in _PAST_THE_BUDGET
+        stop, _acts, work = _read_by_state(command, shell, gate.CHECK_EVERY if past else math.inf)
+        ends = ('finished', 'deadline') if past else ('finished',)
+        if stop not in ends or work.largest > _WORK_PER_CHECK or work.largest_cpu() > _GAP_LIMIT:
+            heavy.append((name, stop, work.largest, round(work.largest_cpu(), 3)))
+    assert heavy == [], heavy
 
 
 def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
     """A wrapper's quoted argument of 55 KB, `git config ` repeated, is searched for a family's
     program token without a long pass: the 0.31.1 pattern backtracked over the rest of the line
     from each `git`, 0.84 s with no deadline check (2026-11-21 review), and four times the text
-    took about sixteen times as long. Without `--global` it is no act; with it, family 4."""
+    took about sixteen times as long. That search ran inside one call into C, so the CPU time
+    between two checks (`_GAP_LIMIT`) is what catches it; the work between two checks
+    (`_WORK_PER_CHECK`) catches a pass over the words that skips its checks. Without `--global`
+    it is no act; with it, family 4."""
     for inner, wrapper in (
         ('git config ' * 5000, 'bash -c'),
         ('git config ' * 20000, 'bash -c'),
@@ -2214,8 +2286,11 @@ def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
     ):
         for tail, family_4 in (('', False), ('--global x y', True)):
             command = f"{wrapper} '{inner}{tail}'"
-            gap, finished, acts = _checkpoint_gaps(command, 'bash', _READ_LIMIT)
-            assert finished and gap < _GAP_LIMIT, (wrapper, tail, gap, finished)
+            stop, acts, work = _read_by_state(command, 'bash')
+            gap = work.largest_cpu()
+            assert stop == 'finished', (wrapper, tail, stop, work.largest)
+            assert work.largest <= _WORK_PER_CHECK, (wrapper, tail, work.largest)
+            assert gap < _GAP_LIMIT, (wrapper, tail, gap)
             assert any(a.family == 4 for a in acts) is family_4, (wrapper, tail, acts)
 
 
@@ -2482,7 +2557,7 @@ if __name__ == '__main__':
     test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
     test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
     test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
-    test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second()
+    test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
     test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()
