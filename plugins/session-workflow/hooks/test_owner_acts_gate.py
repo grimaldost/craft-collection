@@ -2028,7 +2028,8 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     Held by state, not by time: between two deadline checks each pass goes round its loops at
     most `_WORK_PER_CHECK` times, on inputs of `_PAST_ONE_CHECK` items, so a pass that skips its
     checks does at least four times that. The gate at 8bb5b37 fails here (`runs`, `program
-    index`)."""
+    index`). A regular-expression search runs in C, where the spy sees no work: the next test
+    holds the windowed searches (`one run` here) by the windows they read."""
     n = _PAST_ONE_CHECK
     program = 'git config --global user.name foo'
     bang = gate.scan('! ' * n + program, 'bash').commands[0]
@@ -2037,7 +2038,7 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     for name, call in (
         ('runs', lambda: gate._family_tokens('a ' * n)),
         ('lines', lambda: gate._family_tokens('--global\n' * n)),
-        ('one run', lambda: gate._family_tokens('a' * (8 * n) + ' plugin config')),
+        ('one run', lambda: gate._family_tokens('a' * (8 * gate.SEARCH_WINDOW) + ' plugin config')),
         ('program index', lambda: gate._program_index(bang)),
         ('arguments', lambda: gate._args(bang, 0)),
         ('powershell wrapper', lambda: gate._wrapper_inner('pwsh', pwsh)),
@@ -2051,6 +2052,61 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
         if work.largest > _WORK_PER_CHECK:
             heavy.append((name, work.largest))
     assert heavy == [], heavy
+
+
+class _Searches:
+    """A stand-in for one of the gate's compiled patterns that notes, for each `search`, the
+    span it reads and the number of deadline checks made before it (`_Work.checks`)."""
+
+    def __init__(self, pattern: re.Pattern, work: _Work) -> None:
+        self.pattern = pattern
+        self.work = work
+        self.calls: list[tuple[int, int]] = []  # (characters read, checks before the search)
+
+    def search(self, value: str, pos: int = 0, endpos: int = sys.maxsize):
+        endpos = min(endpos, len(value))
+        self.calls.append((endpos - pos, self.work.checks))
+        return self.pattern.search(value, pos, endpos)
+
+
+def test_the_windowed_searches_check_the_deadline_once_per_window():
+    """A wrapper's quoted argument of several MB is searched for `setx` (`_family_tokens`) and
+    for a governed file name (`_wrapper_acts`) one `SEARCH_WINDOW` at a time, with a deadline
+    check before each window (`_search_in_windows`). A search of the whole argument at once runs
+    in C, past every check, for as long as the argument is long (0.66 s for 8 MB on one laptop,
+    2026-12-19).
+
+    Held by state, not by time: each pattern is replaced by a stand-in that notes what each
+    search reads, and over an argument of eight windows each search reads at most one window
+    and its reach, the searches cover the argument, and the deadline was checked before each."""
+    value = 'a' * (8 * gate.SEARCH_WINDOW)
+    windows = len(value) // gate.SEARCH_WINDOW
+    reach = 64  # `_search_in_windows`'s default
+    rows = (
+        ('_SETX_TOKEN', lambda: gate._family_tokens(value)),
+        ('_GOVERNED_NAME', lambda: gate._wrapper_acts(None, [gate.Token(value, True)], None, 0)),
+    )
+    wrong = []
+    for name, call in rows:
+        saved = getattr(gate, name)
+        with _counting_work(deadline=math.inf) as work:
+            searches = _Searches(saved, work)
+            setattr(gate, name, searches)
+            try:
+                call()
+            finally:
+                setattr(gate, name, saved)
+        spans = [span for span, _ in searches.calls]
+        checks = [before for _, before in searches.calls]
+        if len(searches.calls) < windows:
+            wrong.append((name, 'searches', len(searches.calls)))
+        if max(spans, default=0) > gate.SEARCH_WINDOW + reach:
+            wrong.append((name, 'longest search', max(spans)))
+        if sum(spans) < len(value):
+            wrong.append((name, 'characters searched', sum(spans)))
+        if any(b <= a for a, b in itertools.pairwise([0, *checks])):
+            wrong.append((name, 'checks before each search', checks))
+    assert wrong == [], wrong
 
 
 def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
@@ -2558,6 +2614,7 @@ if __name__ == '__main__':
     test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
     test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
     test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
+    test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
     test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()
