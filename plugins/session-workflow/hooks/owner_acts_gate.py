@@ -13,7 +13,9 @@ choice; this hook is the mechanism.
 
 How. The UserPromptSubmit arm records, per session, the text of the latest
 owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
-peer message leaves the record as it was) under the plugin's data directory. The
+peer message leaves the record as it was, and so does a prompt an adapter on another
+harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin's data
+directory. The
 PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
 finds four families of act:
 
@@ -131,6 +133,14 @@ except Exception:  # a partial install fails open: the hook does nothing at all
         raise RuntimeError('governed_home.py is missing')
 
     def is_owner_typed(prompt: object) -> bool:  # type: ignore[no-redef]
+        return False
+
+
+try:  # the payload form of the rule; without it no prompt is recorded, so nothing is authorized
+    from prompt_kind import is_owner_typed_payload
+except Exception:
+
+    def is_owner_typed_payload(payload: object) -> bool:  # type: ignore[no-redef]
         return False
 
 
@@ -1732,7 +1742,7 @@ def handle_prompt_submit(payload: dict) -> None:
         return
     session_id = payload.get('session_id')
     prompt = payload.get('prompt')
-    if session_id and isinstance(prompt, str) and is_owner_typed(prompt):
+    if session_id and isinstance(prompt, str) and is_owner_typed_payload(payload):
         record_prompt(session_id, prompt)
 
 

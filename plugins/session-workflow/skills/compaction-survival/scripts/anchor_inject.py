@@ -29,7 +29,9 @@ Lifecycle gates (T22a hardening):
   better-ranked anchor (the start directory wins a tie), and name both when
   they differ: a run that changed directory armed its
   anchor in the first. startup, and an unreadable transcript, use the payload
-  cwd alone.
+  cwd alone. A payload with no `transcript_path`, as an adapter on another
+  harness sends, takes the start directory from `toolframe.start_folder` when it
+  carries one.
 
 When the anchors directory exists it also creates `<anchors>/.gitignore` containing `*`
 if that file is missing (never touching one that exists), so anchors and this hook's
@@ -48,7 +50,12 @@ code.
 `--post-write` is the PostToolUse(Write|Edit|MultiEdit) arm of the same script: after a
 write to an open anchor it warns when the HEAD is over the budget or within 10% of it,
 creates the same `.gitignore`, and appends an `anchor-write` record to the central log.
-It shares the opt-out below and exits 0 on every path.
+It shares the opt-out below and exits 0 on every path. Claude Code's tool names, and a
+payload whose `tool_input.file_path` names an open anchor, are read by that field. Any
+other call is read through the plugin's shared call reader (`hooks/tool_call.py`), which
+gives the paths of a `file.modify` profile's operations, the shape an adapter on another
+harness sends; each open anchor among them that exists after the call counts as written
+(a deleted anchor and a move's source do not), and one JSON object carries the warnings.
 
 Ownership: the same arm records the payload's `session_id` as the last writer of the
 anchor in `<anchors>/.owners.json` (filename to session id, replaced atomically);
@@ -223,8 +230,25 @@ class CwdMove(NamedTuple):
 CONTINUING_SOURCES = ('compact', 'resume', 'clear')
 
 
+def start_directory(transcript_path: object, start_folder: object = None) -> Path | None:
+    """The directory a continuing session started in. With a `transcript_path` (a
+    non-empty string), its first `cwd` record, as `start_cwd` reads it, even when it
+    cannot be read; without one, `start_folder` when it is a non-empty string: the
+    folder an adapter on another harness names in `toolframe.start_folder`, since that
+    harness keeps no Claude Code transcript. None otherwise."""
+    if isinstance(transcript_path, str) and transcript_path:
+        return start_cwd(transcript_path)
+    if isinstance(start_folder, str) and start_folder:
+        return Path(start_folder)
+    return None
+
+
 def resolve_anchors(
-    cwd: Path, source: str, transcript_path: object, session_id: str = ''
+    cwd: Path,
+    source: str,
+    transcript_path: object,
+    session_id: str = '',
+    start_folder: object = None,
 ) -> tuple[Path, list[Path], CwdMove | None]:
     """(anchors dir used, its open anchors, the move or None). On a continuing
     source whose transcript names a start directory other than `cwd`, both
@@ -233,10 +257,11 @@ def resolve_anchors(
     directory wins unless the current one is strictly better, so a stale, landed,
     parked or non-anchor file there cannot hide a live track here, and an anchor
     `session_id` owns ranks above one it does not, in either directory. Every other
-    case is the payload-cwd lookup alone."""
+    case is the payload-cwd lookup alone. The start directory comes from
+    `start_directory`: the transcript, else `start_folder`."""
     here = cwd / '.claude' / 'anchors'
     open_here = find_open_anchors(here)
-    start = start_cwd(transcript_path) if source in CONTINUING_SOURCES else None
+    start = start_directory(transcript_path, start_folder) if source in CONTINUING_SOURCES else None
     if start is None or start == cwd:
         return here, open_here, None
     there = start / '.claude' / 'anchors'
@@ -1267,33 +1292,39 @@ def post_write_main() -> int:
         payload = json.loads(sys.stdin.read() or '{}')
     except json.JSONDecodeError:
         return 0
-    tool_input = payload.get('tool_input') if isinstance(payload, dict) else None
-    anchor = _is_open_anchor_path(
-        tool_input.get('file_path') if isinstance(tool_input, dict) else None
-    )
-    if anchor is None:
+    if not isinstance(payload, dict):
         return 0
-    try:
-        text = anchor.read_text(encoding='utf-8', errors='ignore')
-    except OSError:
-        # Still a write to an open anchor: its record says so, with no HEAD size.
-        append_central(_write_record(payload, anchor, None, False))
+    anchors = written_anchors(payload)
+    if not anchors:
         return 0
-    ensure_gitignore(anchor.parent)
     session_id = payload.get('session_id')
-    if isinstance(session_id, str) and session_id:
-        record_owner(anchor, session_id)
-    head, _ = split_head(text)
+    # One row per anchor: [anchor, HEAD size or None when unreadable, warning or None].
+    rows: list[list] = []
     warned = False
     try:
-        if len(head) < POST_WRITE_WARN_FRACTION * MAX_CONTEXT_CHARS:
+        for anchor in anchors:
+            try:
+                text = anchor.read_text(encoding='utf-8', errors='ignore')
+            except OSError:
+                # Still a write to an open anchor: its record says so, with no HEAD size.
+                rows.append([anchor, None, None])
+                continue
+            ensure_gitignore(anchor.parent)
+            if isinstance(session_id, str) and session_id:
+                record_owner(anchor, session_id)
+            head, _ = split_head(text)
+            rows.append([anchor, len(head), None])
+            if len(head) >= POST_WRITE_WARN_FRACTION * MAX_CONTEXT_CHARS:
+                rows[-1][2] = build_post_write_warning(anchor, text)
+        warnings = [row[2] for row in rows if row[2]]
+        if not warnings:
             return 0
         print(
             json.dumps(
                 {
                     'hookSpecificOutput': {
                         'hookEventName': 'PostToolUse',
-                        'additionalContext': build_post_write_warning(anchor, text),
+                        'additionalContext': '\n\n'.join(warnings),
                     }
                 },
                 ensure_ascii=False,
@@ -1303,7 +1334,52 @@ def post_write_main() -> int:
         return 0
     finally:
         # After the print, so `warned` says whether the warning reached stdout.
-        append_central(_write_record(payload, anchor, len(head), warned))
+        for anchor, head_chars, warning in rows:
+            append_central(_write_record(payload, anchor, head_chars, warned and bool(warning)))
+
+
+# Claude Code's file tools: read by their `tool_input` field, never by a profile.
+CLAUDE_CODE_FILE_TOOLS = ('Write', 'Edit', 'MultiEdit', 'NotebookEdit')
+
+
+def _call_reader():
+    """`tool_call.read_call` from the plugin's hooks/ folder, or None when it does not
+    import (a copy of this script outside its plugin): Claude Code's reading still works."""
+    hooks = str(Path(__file__).resolve().parents[3] / 'hooks')
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    try:
+        from tool_call import read_call
+    except Exception:
+        return None
+    return read_call
+
+
+def written_anchors(payload: dict) -> list[Path]:
+    """The open anchors a PostToolUse payload's call wrote, in the call's order.
+
+    `tool_input.file_path` is read first, as it always was: when it names an open anchor,
+    that anchor alone. Claude Code's file tools stop there. Any other call is read through
+    the shared call reader: of the paths of a `file` call, the open anchors that exist
+    after the call, without repeats."""
+    tool_input = payload.get('tool_input')
+    named = _is_open_anchor_path(
+        tool_input.get('file_path') if isinstance(tool_input, dict) else None
+    )
+    if named is not None:
+        return [named]
+    if payload.get('tool_name') in CLAUDE_CODE_FILE_TOOLS:
+        return []
+    read_call = _call_reader()
+    call = read_call(payload) if read_call is not None else None
+    if call is None or call.kind != 'file':
+        return []
+    anchors: list[Path] = []
+    for raw in call.paths:
+        anchor = _is_open_anchor_path(raw)
+        if anchor is not None and anchor not in anchors and anchor.is_file():
+            anchors.append(anchor)
+    return anchors
 
 
 def _write_record(payload: dict, anchor: Path, head_chars: int | None, warned: bool) -> dict:
@@ -1427,8 +1503,13 @@ def _session_start(run: dict) -> int:
     # cwd is the second. Telemetry goes to whichever anchors dir was used.
     session_id = payload.get('session_id')
     session_id = session_id if isinstance(session_id, str) else ''
+    extension = payload.get('toolframe')
     anchors_dir, open_anchors, moved = resolve_anchors(
-        cwd, source, payload.get('transcript_path'), session_id
+        cwd,
+        source,
+        payload.get('transcript_path'),
+        session_id,
+        start_folder=extension.get('start_folder') if isinstance(extension, dict) else None,
     )
     run.update(anchors_dir=anchors_dir, open_anchors=open_anchors)
     prune_owners(anchors_dir)

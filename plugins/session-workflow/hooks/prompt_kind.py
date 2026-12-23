@@ -4,6 +4,7 @@
 
     is_owner_typed(payload.get('prompt'))  # True only for text the owner sent
     is_synthetic(payload.get('prompt'))    # the complement; a non-string is synthetic
+    is_owner_typed_payload(payload)        # the same rule, read from the whole payload
 
 A subagent hand-back, a cross-session message, a task notification, a system
 notification and a desktop side-session event reach the session through
@@ -25,6 +26,13 @@ Shapes added here beyond humblepowers' (found in the eleven transcripts diagnose
 on 2026-10-25, reported as a humblepowers follow-up): the desktop side-session event
 (`<side-sessions-event>` after the reminders) and the first prompt of a session that
 another session started (`Background (from the session that started this one):`).
+
+On another harness, an adapter that runs these hooks may send a prompt of its own through the
+same UserPromptSubmit entry, and names where each prompt came from in its extension object:
+`toolframe.prompt_origin` is `adapter` for a prompt the adapter sent, `command` for a command the
+person ran, and `harness` for a prompt the harness delivered. `is_owner_typed_payload` reads the
+whole payload: false for `adapter`, else `is_owner_typed` of its `prompt`. A Claude Code payload
+has no `toolframe` object, so the payload form gives the string rule's answer for it.
 
 Pure: no I/O, no environment. Stdlib only.
 """
@@ -75,3 +83,18 @@ def is_synthetic(prompt: object) -> bool:
 def is_owner_typed(prompt: object) -> bool:
     """True when `prompt` is text the owner sent (typed, pasted, or a slash command)."""
     return not is_synthetic(prompt)
+
+
+def is_owner_typed_payload(payload: object) -> bool:
+    """True when the payload's `prompt` is text the owner sent, read with the adapter's marker.
+
+    False when `toolframe.prompt_origin` is `adapter` (a prompt the adapter sent, which no
+    person typed) and for a payload that is not an object; otherwise `is_owner_typed` of the
+    payload's `prompt`, so `harness`, `command`, any other value and no marker at all read the
+    prompt as before."""
+    if not isinstance(payload, dict):
+        return False
+    extension = payload.get('toolframe')
+    if isinstance(extension, dict) and extension.get('prompt_origin') == 'adapter':
+        return False
+    return is_owner_typed(payload.get('prompt'))

@@ -6,6 +6,42 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.33.0] - 2026-12-23
+
+Four hook scripts and the shared owner-typed rule read the payloads an adapter sends when
+it runs these hooks on another harness. Minor bump: new behaviour for payloads that carry a
+`tool_profile` or the `toolframe` extension object; a Claude Code payload, which carries
+neither, gets every decision it got before, and no existing test file changed.
+
+### Added
+
+- **`prompt_kind.is_owner_typed_payload(payload)`**: the owner-typed rule read from the
+  whole payload. False when `toolframe.prompt_origin` is `adapter` (a prompt the adapter
+  sent itself), else `is_owner_typed` of the payload's `prompt`. `is_owner_typed` keeps its
+  name and meaning.
+- **Per-harness notes** in the README, section "On other harnesses".
+
+### Changed
+
+- **The owner-acts gate's prompt arm, the pending-asks gate and the feedback nudge** call
+  the payload form. A prompt the adapter sent is not recorded as the owner's latest
+  prompt, keeps the pending-asks ledger as a task notification does, and gets no feedback
+  nudge, which keeps its slot. A `harness` or `command` prompt is read as before.
+- **anchor_inject's post-write arm** reads a call under any tool name other than Claude
+  Code's through the shared call reader (`hooks/tool_call.py`): each open anchor among a
+  `file.modify` profile's paths that exists after the call gets the size warning (one JSON
+  object for all of them) and its owner record; a deleted anchor and a move's source are
+  no write. Claude Code's names keep reading `tool_input.file_path`.
+- **anchor_inject's SessionStart arm** takes the folder a continuing session started in
+  from `toolframe.start_folder` when the payload has no `transcript_path`; a transcript
+  path, readable or not, is read as before.
+
+### Unchanged
+
+- feedback_nudge's two arms still read Claude Code's transcript and plugin cache; with no
+  readable transcript both stay silent and spend nothing, now tested on harness payloads.
+- governance_notice: no code change; it watches the same governed home as before.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
