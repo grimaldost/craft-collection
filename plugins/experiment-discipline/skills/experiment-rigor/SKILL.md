@@ -14,8 +14,10 @@ declarable** — a reader who cannot reconstruct what was manipulated, where, an
 how it was measured has found a defect; a wide confidence interval is an honest
 result.
 
-Paths below are relative to `${CLAUDE_PLUGIN_ROOT}/skills/experiment-rigor/`, and
-PyYAML is the scripts' only non-stdlib dependency — run them as the gates do:
+Paths below are relative to `${CLAUDE_PLUGIN_ROOT}/skills/experiment-rigor/` (fall
+back to the folder holding this file if the variable isn't set, as in a harness that
+does not export it), and PyYAML is the scripts' only non-stdlib dependency — run them as
+the gates do:
 
 ```bash
 uv run --no-project --with pyyaml -- python \
