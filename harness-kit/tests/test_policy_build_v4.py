@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from harness_kit.policy import PermissionRule, Permissions, load_policy
 from kit_fixtures import SAMPLE_POLICY, SRC, run_module
 
+STOPPED_CLOCK_KIT = Path(__file__).resolve().parent / 'stopped_clock_kit.py'
+
 _STATE = tempfile.TemporaryDirectory()
 
 CHECK = 'def check(act, observation):\n    return {"result": "no-match"}\n'
@@ -62,7 +64,7 @@ def _kit(*args: str) -> subprocess.CompletedProcess:
     env['PYTHONPATH'] = str(SRC)
     env['KIT_STATE_ROOT'] = _STATE.name
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, '-m', 'harness_kit', *args],
+        [sys.executable, str(STOPPED_CLOCK_KIT), *args],
         capture_output=True,
         text=True,
         encoding='utf-8',

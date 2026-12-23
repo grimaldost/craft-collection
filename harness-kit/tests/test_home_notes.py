@@ -34,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from harness_kit import harnesses
 from kit_fixtures import SAMPLE_POLICY, SRC, run_module
 
+STOPPED_CLOCK_KIT = Path(__file__).resolve().parent / 'stopped_clock_kit.py'
+
 ENDPOINT = 'http://127.0.0.1:43210'
 HARNESSES = ('claude-code', 'opencode')
 CHECK = 'def check(act, observation):\n    return {"result": "no-match"}\n'
@@ -46,7 +48,7 @@ def _kit(*args: str) -> subprocess.CompletedProcess:
     env.pop('PYTHONIOENCODING', None)
     env['PYTHONPATH'] = str(SRC)
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, '-m', 'harness_kit', *args],
+        [sys.executable, str(STOPPED_CLOCK_KIT), *args],
         capture_output=True,
         text=True,
         encoding='utf-8',

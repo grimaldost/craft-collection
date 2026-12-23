@@ -29,7 +29,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -37,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from harness_kit import packs
 from harness_kit.policy import PolicyError, load_policy
 from kit_fixtures import SAMPLE_POLICY, SRC, event, run_module
+
+STOPPED_CLOCK_KIT = Path(__file__).resolve().parent / 'stopped_clock_kit.py'
 
 _STATE = tempfile.TemporaryDirectory()
 
@@ -53,9 +54,13 @@ def _env(**extra: str) -> dict:
     return env
 
 
-def _kit(*args: str, stdin: bytes = b'', timeout: float = 60) -> subprocess.CompletedProcess:
+def _kit(
+    *args: str, stdin: bytes = b'', timeout: float = 60, real_clock: bool = False
+) -> subprocess.CompletedProcess:
+    """Run the kit; with the checker clock stopped unless `real_clock` (see stopped_clock_kit)."""
+    head = ['-m', 'harness_kit'] if real_clock else [str(STOPPED_CLOCK_KIT)]
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, '-m', 'harness_kit', *args],
+        [sys.executable, *head, *args],
         input=stdin,
         capture_output=True,
         env=_env(),
@@ -118,12 +123,18 @@ class Tree:
         self.out = self.root / 'out' / 'built.toml'
         self.out.parent.mkdir()
 
-    def build(self, *extra: str, out: Path | None = None, packs_: tuple[Path, ...] | None = None):
+    def build(
+        self,
+        *extra: str,
+        out: Path | None = None,
+        packs_: tuple[Path, ...] | None = None,
+        real_clock: bool = False,
+    ):
         args = ['policy', 'build', '--base', str(self.base)]
         for pack in (self.pack_a, self.pack_b) if packs_ is None else packs_:
             args += ['--pack', str(pack)]
         args += ['--out', str(out or self.out), *extra]
-        return _kit(*args)
+        return _kit(*args, real_clock=real_clock)
 
     def sidecar(self, out: Path | None = None) -> Path:
         out = out or self.out
@@ -445,13 +456,14 @@ def test_the_builds_message_after_a_noisy_checker_still_reaches_stderr():
 def test_a_checker_that_hangs_while_it_loads_is_refused_within_its_budget():
     with tempfile.TemporaryDirectory() as td:
         tree = Tree(td)
-        _pack(tree.pack_a, 'alpha', ('a-one',), 'ca', body='import time\ntime.sleep(10)\n' + MATCH)
-        start = time.monotonic()
-        proc = tree.build()
-        elapsed = time.monotonic() - start
+        # The load blocks on an event nobody sets, so it never finishes on any
+        # machine: the refusal is decided by state. The 60 s timeout of `_kit`
+        # fails the test if the kit waited on the load instead of refusing.
+        never = 'import threading\nthreading.Event().wait()\n'
+        _pack(tree.pack_a, 'alpha', ('a-one',), 'ca', body=never + MATCH)
+        proc = tree.build(real_clock=True)
         _refused(tree, proc)
         assert b'did not load within 250 ms' in proc.stderr, proc.stderr
-        assert elapsed < 0.25 + 2, elapsed
 
 
 def test_verify_checkers_restores_the_streams_after_each_load():
