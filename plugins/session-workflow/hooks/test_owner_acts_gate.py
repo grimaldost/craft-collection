@@ -1884,22 +1884,39 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
         assert remote == [], remote
 
 
-def _hook_rounds(command: str, env: dict) -> dict[str, list[float]]:
-    """The 0.31.0 hook and this hook on `command`, run as subprocesses in the order 0.31.0,
-    new, new, 0.31.0; each run must deny. Their CPU times by version (`_hook_run`)."""
+_RATIO_ROUNDS = 3  # rounds of the two hooks in each CPU ratio comparison
+
+
+def _least_round_ratio(env: dict, command: str) -> tuple[float, dict[str, list[float]]]:
+    """The 0.31.0 hook and this hook on `command`, run as subprocesses in turn, 0.31.0 then
+    new, `_RATIO_ROUNDS` times; each run must deny, and the 0.31.0 hook's least CPU time must be
+    `_measured`. The least ratio of new to 0.31.0 CPU time within one round (`_hook_run`), and
+    every reading.
+
+    Load adds CPU time to a run unevenly (a hyperthread sibling's work, cache contention):
+    with one reading of each, the setenv test once read new 8.56 s against 0.31.0 5.31 s, a
+    ratio of 1.61, on code that then passed 3 runs of 3 alone. The two runs of one round
+    share a spell of load, which runs of different rounds do not: under a burner on every
+    logical CPU, the least reading of each side, taken from different rounds, read 2.20 s
+    against 1.125 s (1.96) on a 24 KB word, while the least ratio within a round read 1.14
+    (2026-12-23). A hook that does twice the work reads above 1.5 in every round idle."""
     seconds: dict[str, list[float]] = {'0.31.0': [], 'new': []}
-    for version in ('0.31.0', 'new', 'new', '0.31.0'):
-        decision, took = _hook_run(FROZEN_FILE if version == '0.31.0' else SCRIPT, env, command)
-        assert decision == 'deny', (version, decision)
-        seconds[version].append(took)
-    return seconds
+    for _ in range(_RATIO_ROUNDS):
+        for version, script in (('0.31.0', FROZEN_FILE), ('new', SCRIPT)):
+            decision, took = _hook_run(script, env, command)
+            assert decision == 'deny', (version, decision)
+            seconds[version].append(took)
+    _measured(min(seconds['0.31.0']))
+    ratio = min(new / base for base, new in zip(seconds['0.31.0'], seconds['new'], strict=True))
+    return ratio, seconds
 
 
 def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook():
     """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
     68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
     (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
-    now decides first, so the new reader does not run here; compared by ratio, in one run."""
+    now decides first, so the new reader does not run here; compared by ratio, the least ratio
+    of interleaved runs (`_least_round_ratio`)."""
     command = (
         ''.join(f'setx A{k} 1;' for k in range(18000))
         + '\n'
@@ -1908,9 +1925,8 @@ def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook(
     )
     tmp, box = _sandbox()
     with tmp:
-        seconds = _hook_rounds(command, box.env())
-    _measured(sum(seconds['0.31.0']))
-    assert sum(seconds['new']) <= 1.1 * sum(seconds['0.31.0']), seconds
+        ratio, seconds = _least_round_ratio(box.env(), command)
+    assert ratio <= 1.1, seconds
 
 
 def _largest_check_interval(call) -> float:
@@ -2071,7 +2087,8 @@ def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
     2026-11-21, one laptop, through the hook: 24,000 digits before `>` took 10.8 s and the
     0.31.0 hook 0.3 s; a plain word of 16,000 characters, 10.3 s and 5.1 s. The new reader
     now reads a long word in linear time and runs after the 0.31.0 reader, within its budget.
-    The two hooks run in the same test, one after the other, and are compared by ratio.
+    The two hooks run in the same test, in turn, and are compared by ratio, the least ratio of
+    a round (`_least_round_ratio`).
     """
     program = 'git config --global user.name foo'
     commands = (program + ' ' + '1' * 24000 + '>f', program + ' ' + 'a' * 16000)
@@ -2079,11 +2096,8 @@ def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
     with tmp:
         env = box.env()
         for command in commands:
-            base, base_seconds = _hook_run(FROZEN_FILE, env, command)
-            new, new_seconds = _hook_run(SCRIPT, env, command)
-            assert (base, new) == ('deny', 'deny'), (base, new)
-            _measured(base_seconds)
-            assert new_seconds <= 1.5 * base_seconds, (len(command), new_seconds, base_seconds)
+            ratio, seconds = _least_round_ratio(env, command)
+            assert ratio <= 1.5, (len(command), seconds)
 
 
 _SETENV_CALL = '[Environment]::SetEnvironmentVariable('
@@ -2094,17 +2108,14 @@ def test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_t
 
     2026-11-21 review, through the hook, interleaved: the 0.31.0 hook denied the 61.6 KB command
     in about 5 s and the gate took 9.7 to 10.2 s, once past its deadline. Each call's arguments
-    were read to the end of the text, a pass with no deadline check (`_setenv_acts`).
+    were read to the end of the text, a pass with no deadline check (`_setenv_acts`). Compared
+    by ratio, the least ratio of interleaved runs (`_least_round_ratio`).
     """
     command = (_SETENV_CALL + 'a,b,c ') * 1400
     tmp, box = _sandbox()
     with tmp:
-        env = box.env()
-        base, base_seconds = _hook_run(FROZEN_FILE, env, command)
-        new, new_seconds = _hook_run(SCRIPT, env, command)
-    assert (base, new) == ('deny', 'deny'), (base, new)
-    _measured(base_seconds)
-    assert new_seconds <= 1.5 * base_seconds, (new_seconds, base_seconds)
+        ratio, seconds = _least_round_ratio(box.env(), command)
+    assert ratio <= 1.5, seconds
 
 
 def _rep(segment: str, size: int, head: str = '', tail: str = '') -> str:
