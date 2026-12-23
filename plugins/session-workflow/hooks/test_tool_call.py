@@ -10,8 +10,8 @@ profile is `shell`:
 
 - for each `toolframe.shell` value (a Git Bash path, a PowerShell 7 path, `unknown`, absent),
   a deny case and an allow case of each gate;
-- the divergences harness-kit's series and owner-acts pack tests list (their `LISTED_ROWS`,
-  read from those files when the tests run), each in the direction listed there:
+- the divergences listed for the series and owner-acts rules (`SERIES_LISTED_ROWS` and
+  `OWNER_LISTED_ROWS` below), each in the direction listed there:
   `series_guard` denies only when the reading in each dialect denies, and `owner_acts_gate`
   denies when the reading in either dialect denies;
 - the PowerShell `KEEL_SERIES` declaration, a `file.modify` write to a governed file, the
@@ -24,7 +24,6 @@ Stdlib-runnable: `python plugins/session-workflow/hooks/test_tool_call.py` print
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import io
 import json
@@ -43,11 +42,8 @@ import series_guard as guard
 import tool_call
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
 SERIES = HERE / 'series_guard.py'
 OWNER = HERE / 'owner_acts_gate.py'
-SERIES_PACK_TEST = ROOT / 'harness-kit' / 'packs' / 'series' / 'test_series_rule.py'
-OWNER_PACK_TEST = ROOT / 'harness-kit' / 'packs' / 'owner-acts' / 'test_owner_acts_rule.py'
 SESSION = 'tool-call-test-0001'
 
 GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
@@ -78,19 +74,27 @@ _CLEARED = (
 # ------------------------------------------------------------------ fixtures
 
 
-def listed_rows(pack_test: Path) -> tuple[tuple[str, str, str], ...]:
-    """The `LISTED_ROWS` literal of a harness-kit pack test, read from its source without
-    importing it (importing builds the pack's policy)."""
-    tree = ast.parse(pack_test.read_text(encoding='utf-8'), filename=str(pack_test))
-    for node in tree.body:
-        target = node.target if isinstance(node, ast.AnnAssign) else None
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-        if isinstance(target, ast.Name) and target.id == 'LISTED_ROWS' and node.value:
-            rows = ast.literal_eval(node.value)
-            assert rows, f'{pack_test} lists no row'
-            return rows
-    raise AssertionError(f'{pack_test} has no LISTED_ROWS')
+# The series rule's divergence: the core denies it and the two-dialect reading lets it pass.
+SERIES_LISTED_ROWS: tuple[tuple[str, str, str], ...] = (
+    (
+        'Set-Location ..\\or; gh pr create --fill',
+        'powershell',
+        'The bash reading takes the backslash as an escape, reads the folder as ..or, which holds'
+        ' no repository, and so finds no create in a recorded repository.',
+    ),
+)
+
+# The owner-acts rule's divergence: the core allows it and the second dialect's reading denies it.
+OWNER_LISTED_ROWS: tuple[tuple[str, str, str], ...] = (
+    (
+        "cat > fix.ps1 <<'EOF'\nclaude plugin update x@y\nsetx FOO 1\n"
+        "[Environment]::SetEnvironmentVariable('BAR', '1', 'User')\n"
+        'git config --global user.name "A B"\nEOF',
+        'powershell',
+        'A Bash heredoc writes a script to a file; the PowerShell reading has no heredoc and reads'
+        ' the body lines as commands, each opening with an owner act.',
+    ),
+)
 
 
 def typed(event: str, command: str, cwd: Path, shell: str | None = None, **extra) -> dict:
@@ -422,7 +426,7 @@ def test_owner_acts_gate_on_a_shell_profile_decides_for_each_shell_value():
 def test_series_guard_allows_the_listed_rows_under_two_dialects():
     """The series pack lists commands the core denies and the two-dialect reading lets pass:
     `series_guard` denies a typed call only when the reading in each dialect denies."""
-    rows = listed_rows(SERIES_PACK_TEST)
+    rows = SERIES_LISTED_ROWS
     for command, dialect, _reason in rows:
         for shell in ('unknown', None):
             with world() as w:
@@ -437,7 +441,7 @@ def test_series_guard_allows_the_listed_rows_under_two_dialects():
 def test_owner_acts_gate_denies_the_listed_rows_under_two_dialects():
     """The owner-acts pack lists commands the core allows and the second dialect's reading
     denies: `owner_acts_gate` denies a typed call when the reading in either dialect denies."""
-    rows = listed_rows(OWNER_PACK_TEST)
+    rows = OWNER_LISTED_ROWS
     for command, dialect, _reason in rows:
         other = 'bash' if dialect == 'powershell' else 'powershell'
         with world() as w:

@@ -59,9 +59,12 @@ subagent that did not see the session, briefed to refute. Escalate to Level 2 or
    Re-reviewing a revised artifact: re-review mode and stop rule in
    `references/prompt-template.md`.
 5. **Fire them — mechanism by ladder level.** Levels 1–2: one fresh reviewer per
-   lens, concurrently (Claude Code: one message, multiple Agent calls). Level 3:
-   drive the lenses through the Workflow tool;
-   mechanism and fallback in `references/running-a-panel.md`. **Show the plan first** — lenses, agent count, rough cost —
+   lens, concurrently through the harness's subagent primitive (Claude Code: one
+   message, multiple Agent calls); without one, run the lenses one after another
+   in clean contexts. Level 3: drive the lenses through a multi-agent script tool
+   where the harness has one (Claude Code: the Workflow tool); without it, use the
+   Levels 1–2 mechanism. Mechanism and fallback in `references/running-a-panel.md`.
+   **Show the plan first** — lenses, agent count, rough cost —
    and get a go-ahead; never fire silently. A **durable pre-authorization**
    counts as the go-ahead: show the plan, cite the grant, and fire — an
    autonomous session that insists on a fresh ask deadlocks the panel. Snapshot
@@ -120,7 +123,7 @@ The quartet works for anything; the packs sharpen it. Mix and match.
 
 ## What this does NOT do
 
-- Audit a large file corpus — that is the Workflow tool's fan-out over
-  partitions.
+- Audit a large file corpus — that is a multi-agent fan-out over partitions
+  (Claude Code: the Workflow tool).
 - Auto-fire — it proposes and waits for the go-ahead.
 - Reach consensus by averaging — disagreement is the signal, not noise.

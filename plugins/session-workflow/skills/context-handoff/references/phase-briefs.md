@@ -88,7 +88,7 @@ on.
    rates carry their numerator and denominator, and small samples get exact
    intervals.
 2. `session-workflow:evaluate-skill` is manual-only: the owner runs `/evaluate-skill`
-   when what is measured is a skill's triggering or its output.
+   (by name where the harness has no slash form) when what is measured is a skill's triggering or its output.
 3. `humblepowers:verification-before-completion`: every number in the result
    comes from a counting command read whole.
 

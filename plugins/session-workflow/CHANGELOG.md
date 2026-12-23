@@ -6,6 +6,44 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.32.1] - 2026-12-20
+
+The plugin's skills now say what each does on a harness that lacks the Claude Code
+mechanism it names, and the hook tests no longer read a file outside the plugin. Patch
+bump: wording and a test fixture only; no hook, script or name changed, so the hooks'
+behaviour and the plugin's hooks digest are unchanged.
+
+### Changed
+
+- **Each harness-bound step names its degradation.** review-panel says to run the lenses
+  one after another in clean contexts where there is no subagent primitive, and to use the
+  Levels 1-2 mechanism where there is no multi-agent script tool; evaluate-skill says that
+  without a headless runner it stops after the layout and datasets, and drops "Claude Code
+  only" from its description; llm-signature says to pass `--model` and `--no-harness` where
+  the session is not Claude Code; toolkit-awareness says what `--check-serving` needs and
+  what to write where there are no slash commands or automatic subagents; compaction-survival,
+  context-handoff, tool-feedback and feedback-triage name their fallbacks for an unset
+  plugin-root variable, a missing slash form, a missing compaction command and a missing
+  home folder; feedback-triage and consolidate-knowledge say how to keep to manual-only use
+  where the harness has no `disable-model-invocation` flag. The descriptions of
+  evaluate-skill, context-handoff and toolkit-awareness changed in wording, and the
+  index in `AGENTS.md` follows them. journaling-sessions names no harness mechanism and is
+  unchanged.
+- **Word budgets raised by the text added** (`scripts/word_budget.json`, body words):
+  compaction-survival 1237 to 1299, consolidate-knowledge 932 to 966, context-handoff 1913
+  to 1937, evaluate-skill 850 to 914, feedback-triage 1782 to 1827, llm-signature 412 to
+  486, review-panel 1183 to 1221, tool-feedback 1187 to 1211, toolkit-awareness 527 to 566.
+  Each raise is new degradation text and nothing was displaced.
+  The references carry no ceiling.
+
+### Fixed
+
+- **`hooks/test_tool_call.py` holds the listed rows it checks.** The two tests that check
+  the divergences of the two-dialect reading read the rows from two test files in another
+  folder of the repository; the rows are now written in the test file (`SERIES_LISTED_ROWS`
+  and `OWNER_LISTED_ROWS`), unchanged, so the file runs where that folder is absent. The
+  assertions and every other test are as before.
+
 ## [0.32.0] - 2026-12-08
 
 The series guard and the owner-acts gate now read a shell call from another harness by its

@@ -13,14 +13,14 @@
   "plugins/humblepowers/skills/systematic-debugging/SKILL.md": 945,
   "plugins/humblepowers/skills/test-driven-development/SKILL.md": 1012,
   "plugins/humblepowers/skills/verification-before-completion/SKILL.md": 800,
-  "plugins/session-workflow/skills/compaction-survival/SKILL.md": 1237,
-  "plugins/session-workflow/skills/consolidate-knowledge/SKILL.md": 932,
-  "plugins/session-workflow/skills/context-handoff/SKILL.md": 1913,
-  "plugins/session-workflow/skills/evaluate-skill/SKILL.md": 850,
-  "plugins/session-workflow/skills/feedback-triage/SKILL.md": 1782,
+  "plugins/session-workflow/skills/compaction-survival/SKILL.md": 1299,
+  "plugins/session-workflow/skills/consolidate-knowledge/SKILL.md": 966,
+  "plugins/session-workflow/skills/context-handoff/SKILL.md": 1937,
+  "plugins/session-workflow/skills/evaluate-skill/SKILL.md": 914,
+  "plugins/session-workflow/skills/feedback-triage/SKILL.md": 1827,
   "plugins/session-workflow/skills/journaling-sessions/SKILL.md": 1761,
-  "plugins/session-workflow/skills/llm-signature/SKILL.md": 412,
-  "plugins/session-workflow/skills/review-panel/SKILL.md": 1183,
-  "plugins/session-workflow/skills/tool-feedback/SKILL.md": 1187,
-  "plugins/session-workflow/skills/toolkit-awareness/SKILL.md": 527
+  "plugins/session-workflow/skills/llm-signature/SKILL.md": 486,
+  "plugins/session-workflow/skills/review-panel/SKILL.md": 1221,
+  "plugins/session-workflow/skills/tool-feedback/SKILL.md": 1211,
+  "plugins/session-workflow/skills/toolkit-awareness/SKILL.md": 566
 }

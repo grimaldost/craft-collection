@@ -1,6 +1,6 @@
 ---
 name: evaluate-skill
-description: Use when you want to behaviorally evaluate a Claude Code skill — measure whether it auto-activates on the prompts it should and stays quiet on near-misses (trigger recall and specificity), whether its output actually satisfies its own discipline (correct-usage), and whether it beats the no-skill baseline (with/without) — producing a scorecard with confidence intervals. Triggers on "evaluate this skill", "test my skill", "does my skill fire", "measure or benchmark skill performance", "is my description triggering", "build an eval for this skill", or running "/evaluate-skill". Claude Code only — it spawns many headless `claude -p` runs, so it is cost-gated; show the plan first. Not for a one-off manual spot-check, for judging a skill's design qualitatively (that is a fresh-eyes panel, not a behavioral eval), or for listing which skills are installed (that is toolkit-awareness).
+description: Use when you want to behaviorally evaluate a skill — measure whether it auto-activates on the prompts it should and stays quiet on near-misses (trigger recall and specificity), whether its output actually satisfies its own discipline (correct-usage), and whether it beats the no-skill baseline (with/without) — producing a scorecard with confidence intervals. Triggers on "evaluate this skill", "test my skill", "does my skill fire", "measure or benchmark skill performance", "is my description triggering", "build an eval for this skill", or running "/evaluate-skill". It spawns many headless runs (`claude -p` on Claude Code; with no headless runner it can only author the datasets), so it is cost-gated; show the plan first. Not for a one-off manual spot-check, for judging a skill's design qualitatively (that is a fresh-eyes panel, not a behavioral eval), or for listing which skills are installed (that is toolkit-awareness).
 disable-model-invocation: true
 user-invocable: true
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep
@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 
 # Evaluate Skill
 
-Behaviorally evaluate a Claude Code skill — not by reading it (that is a design
+Behaviorally evaluate a skill — not by reading it (that is a design
 review), but by **running it headless many times and measuring what it does**. The
 engine that produced this collection's own scorecards ships in `scripts/`; this
 skill points it at any skill.
@@ -17,7 +17,8 @@ skill points it at any skill.
 
 1. **Triggering** — does the skill auto-activate on prompts it should (recall) and
    stay quiet on near-misses it shouldn't (specificity)? Each prompt is run headless
-   with the plugin loaded; the run is a hit if the Skill tool fired.
+   with the plugin loaded; the run is a hit if the Skill tool (the harness's skill
+   loader) fired.
 2. **Correct-usage** — when it fires, does the output satisfy the skill's own
    discipline? An LLM judge scores the WITH-skill output against a rubric you write.
 3. **With/without** — does the skill beat the no-skill baseline? A swap-order
@@ -41,6 +42,12 @@ This is **heavyweight** — it spawns dozens of headless `claude -p` runs. Show 
 plan and rough cost (≈ spawns × per-run budget) and get a go-ahead before firing.
 The spawn backend is headless Claude Code today: the engine's `AgentRunner` seam
 admits other backends, but every trigger number is measured on Claude Code only.
+Without a headless runner, stop after the layout and datasets below; the runs wait
+for a backend.
+
+It is manual-only: the `disable-model-invocation` flag keeps it out of the model's
+reach on Claude Code, and where a harness has no such flag, run it only when the
+user names it.
 
 ## Setup — an `evals/` layout in the target project
 
@@ -98,8 +105,9 @@ with/without per-task table.
 - **Frontmatter colon-space** — a `": "` inside a single-line `description:` scalar
   silently breaks the skill so it never loads; the eval catches it as an instant,
   total recall collapse. Use an em-dash or a `>` folded block.
-- **Headless slash commands** — `/foo` in `claude -p` is literal text, so
-  slash-triggered skills read as misses headless even when they work interactively.
+- **Headless slash commands** — `/foo` in `claude -p` (the shipped backend) is literal text, so
+  slash-triggered skills read as misses headless even when they work interactively;
+  a backend that expands slash commands has no such misses.
 
 ## What this does NOT do
 

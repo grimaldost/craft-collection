@@ -7,6 +7,10 @@ user-invocable: true
 
 # Consolidate Knowledge
 
+Manual-only: the `disable-model-invocation` flag keeps it out of the model's reach
+on Claude Code; where a harness has no such flag, run it only when the user names
+it, as `/consolidate-knowledge` or by name.
+
 Distill a corpus of raw journal entries into **durable, higher-level guidance** — the
 pass that turns many specific captures into a few reinforced generalizations.
 `journaling-sessions` produces the raw input (one idea per entry, reasoning inline,

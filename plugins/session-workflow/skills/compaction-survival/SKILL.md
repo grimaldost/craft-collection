@@ -78,7 +78,9 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
 ## The protocol
 
 1. **Create the anchor at the start of the run**, in `.claude/anchors/` under the
-   directory the session started in, before the first irreversible step, so there
+   directory the session started in (the folder the re-injection script reads,
+   whatever the harness; where `${CLAUDE_PLUGIN_ROOT}` is unset, run the scripts
+   from this skill's folder), before the first irreversible step, so there
    is something to resume from immediately. Arming is also the sweep moment — read
    `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/compaction-survival/scripts/anchor_inject.py" --list-dormant <anchors dir>` and close, adopt or park
    any track it names. A subagent anchors in its own work folder, never there; see
@@ -118,12 +120,15 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
 
 ## Explicit surfaces
 
-- Invoked directly (`/compaction-survival`), arm the protocol now: create or
+- Invoked directly (`/compaction-survival`, or the skill's name where the harness
+  has no slash form), arm the protocol now: create or
   refresh the anchor immediately from the current conversation state, then
   follow the update-and-re-read cadence for the rest of the run.
 - **`/anchor`** (session-workflow command) is the owner's one-off backstop: a
   single snapshot on demand, with or without this protocol armed — the
-  deliberate checkpoint before a manual `/compact`. The model does not invoke
+  deliberate checkpoint before a manual `/compact` (the harness's own compaction
+  command, or a context reset). Without plugin commands, ask in prose for the
+  snapshot. The model does not invoke
   it, and closes an anchor by the step 7 rename. It replaces asking in prose
   for the state to be persisted; it does not replace the cadence, which is
   what protects against *automatic* compactions that arrive unannounced.
@@ -131,7 +136,8 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
   out. A SessionStart hook on `compact`, `resume`, `clear`, and `startup`
   re-injects the newest **active** anchor's HEAD into fresh context, so the
   re-read stops depending on the model remembering the protocol; without
-  session-start hooks, the manual re-read is the whole mechanism. `startup`
+  session-start hooks (the event is Claude Code's), the manual re-read is the
+  whole mechanism. `startup`
   (crash restart) injects only an anchor updated within 6h (a pointer if it
   wrote none). Ranking, pointers, cuts: `references/anchor-spec.md`.
 - **Cold start without the plugin surface** — a session whose plugin snapshot
@@ -140,8 +146,8 @@ injection budget: [`references/anchor-spec.md`](references/anchor-spec.md).
   hook registration, a verify-by-piping step). Because that recipe is unreachable
   exactly when the skill is absent, keep the compact minimal contract — anchor
   path, the `<!-- anchor:tail -->` split, a cursor with a next action, the
-  `.closed.md` rename — in the CLAUDE.md protocol snippet, where a menu-less
-  session still has it.
+  `.closed.md` rename — in the CLAUDE.md protocol snippet (the harness's standing
+  instructions file, such as AGENTS.md), where a menu-less session still has it.
 
 ## Common failure modes
 

@@ -1,6 +1,6 @@
 ---
 name: context-handoff
-description: Author a paste-ready, self-contained brief that hands work to a fresh context — a new Claude Code session, a spawned task, a teammate, or an issue ticket. Use whenever current work must be packaged so a receiver with zero shared context can take it cold — "package this up for a fresh session", "bundle this for another agent", "write a standalone brief / a self-contained handoff", "spin this off", "hand this off", "offload this", "branch off", "new session for this", "author a persisted backlog / worklist doc for a future session", "subtask", "fork", "spinoff" — when curating a context slice to continue or delegate work elsewhere, or running "/context-handoff". Three modes — SUBTASK (bounded brief, an artifact comes back), FORK (continues independently, nothing returns), and BACKLOG (a persisted repo doc a future session opens to pick up any item). For in-session parallel work where results flow back automatically, prefer the Task tool / subagents — this skill is for handoffs that cross a boundary the harness won't bridge (a fresh session, a human, a ticket).
+description: Author a paste-ready, self-contained brief that hands work to a fresh context — a new agent session, a spawned task, a teammate, or an issue ticket. Use whenever current work must be packaged so a receiver with zero shared context can take it cold — "package this up for a fresh session", "bundle this for another agent", "write a standalone brief / a self-contained handoff", "spin this off", "hand this off", "offload this", "branch off", "new session for this", "author a persisted backlog / worklist doc for a future session", "subtask", "fork", "spinoff" — when curating a context slice to continue or delegate work elsewhere, or running "/context-handoff". Three modes — SUBTASK (bounded brief, an artifact comes back), FORK (continues independently, nothing returns), and BACKLOG (a persisted repo doc a future session opens to pick up any item). For in-session parallel work where results flow back automatically, prefer the harness's in-session subagents — this skill is for handoffs that cross a boundary the harness won't bridge (a fresh session, a human, a ticket).
 ---
 
 # Context Handoff
@@ -18,8 +18,9 @@ the judgment about what to include.
 
 ## When to use this vs. the Task tool
 
-In-session parallel work belongs to the Task tool; this is for a handoff crossing
-a boundary the harness won't bridge — a brand-new session, a background task you
+In-session parallel work belongs to the Task tool (Claude Code's subagent
+primitive; without one, run the work inline or hand it off here); this is for a
+handoff crossing a boundary the harness won't bridge — a brand-new session, a background task you
 paste a result back from, a human teammate, an issue. The deliverable is portable
 text someone acts on with zero prior context.
 
@@ -49,7 +50,7 @@ independently actionable item-by-item.
 
 ## Invocation
 
-The skill itself is invocable as `/context-handoff`; the words below are trigger
+The skill itself is invocable as `/context-handoff` (by name where the harness has no slash form); the words below are trigger
 phrases in ordinary requests, not slash commands (none of them ship as one).
 
 | Trigger | Mode |

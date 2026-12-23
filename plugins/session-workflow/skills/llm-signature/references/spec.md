@@ -47,8 +47,7 @@ Agent-Stack: claude-code@2.1.211; engineering-discipline@2.1.0 (craft-collection
   state, so `--plugin-dir` dev-session plugins are not represented, and a
   plugin updated mid-session reports its current version.
 - **The marketplace label is a reference, not a URL.** `(craft-collection)`
-  resolves via `claude plugin marketplace list` or the adopting repo's
-  README/resolution table. Commits carry short stable keys; the repo carries
+  resolves via `claude plugin marketplace list` or the adopting repo's README/resolution table (the table alone where the CLI is absent). Commits carry short stable keys; the repo carries
   the mapping to marketplace pages.
 - **The scrub is anchored to the vendor's identity, not to a name.** Only
   flush-left `Co-Authored-By` lines carrying an `@anthropic.com` address or a
@@ -78,8 +77,8 @@ Agent-Stack: claude-code@2.1.211; engineering-discipline@2.1.0 (craft-collection
 | Field | Source | Notes |
 |-------|--------|-------|
 | model | session transcript, last main-loop `assistant` message | `--model` / `--transcript` override; auto-discovery below |
-| harness | `claude --version` | omit with `--no-harness` |
-| plugins | `claude plugin list --json` | enabled only; `id` = `plugin@marketplace` |
+| harness | `claude --version` | omit with `--no-harness`; absent without the `claude` CLI |
+| plugins | `claude plugin list --json` | enabled only; `id` = `plugin@marketplace`; none without the `claude` CLI |
 
 **Auto-discovery is verified, and best-effort by design.** A live session
 (`CLAUDECODE` set) is required; candidate transcripts are nominated by
@@ -128,7 +127,7 @@ line (`git commit --verbose`), and exits 0 on any failure. The recipe guards
 its own preconditions so a missing `uv` or a moved plugin can never abort a
 commit either. `${CLAUDE_PLUGIN_ROOT}` does not exist in git's environment —
 substitute the installed plugin path (shown by `claude plugin list` as
-`installPath`):
+`installPath`; without that CLI, the folder the plugin was installed or cloned to):
 
 ```bash
 # .git/hooks/prepare-commit-msg  (chmod +x)
