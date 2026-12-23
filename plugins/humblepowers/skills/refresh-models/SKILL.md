@@ -12,11 +12,15 @@ The update leg of the choosing-models freshness loop. Detection compares data
 sources already in the session; **this command does the reasoning** — reading
 release notes and deciding what, if anything, the tier table should say
 differently. Never auto-apply threshold or doctrine edits; propose, then let
-the user approve.
+the user approve. The skill is manual-only: `disable-model-invocation` keeps a
+harness that reads it from loading the skill unprompted, and where the harness
+ignores the flag, run it only when the user asks for it by name or as
+`/refresh-models`.
 
 The data file lives in the sibling `choosing-models` skill of this plugin —
-resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/models.toml` (fall
-back to the path relative to this file if the variable isn't set). Project
+resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/models.toml`. This
+path, and the script paths below, fall back to the path relative to this file if
+the variable isn't set. Project
 overrides of that file are refreshed the same way, in their own location.
 
 ## Workflow
@@ -31,8 +35,9 @@ overrides of that file are refreshed the same way, in their own location.
    It exits 1 and names the absent model when the session is running on
    something the tier data does not list — the environment tripwire, as a
    command. Then compare `models.toml` against the platform's model reference
-   (the claude-api skill's table, or the published models page via WebFetch) for
-   the drift a single id cannot show: a current model missing from the table, a
+   (the claude-api skill's table, or the published models page via a web-fetch
+   tool, or a page the user pastes where there is none) for the drift a single
+   id cannot show: a current model missing from the table, a
    listed model no longer current, or `review_by` in the past. No drift and not
    past `review_by` → report "lineup current" and stop.
 

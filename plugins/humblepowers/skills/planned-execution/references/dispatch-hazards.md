@@ -22,7 +22,8 @@ and the second is the one that surprises people:
 
 ## An isolated worktree nests, so `../` siblings do not resolve
 
-A per-agent worktree lives at `repo/.claude/worktrees/<agent>/`, so a sibling
+Where the harness gives each agent a worktree (on Claude Code it lives at
+`repo/.claude/worktrees/<agent>/`), it nests inside the repository, so a sibling
 dependency declared as `../other-repo` resolves inside the worktree tree and
 fails. Declare it in the brief, use whatever provisioning the environment offers,
 and do not reach for a junction, a symlink, or a bulk copy of the sibling repos —
@@ -40,10 +41,12 @@ prevent it by committing each phase from an otherwise-clean tree.
 
 ## A backgrounded gate ends the subagent's turn
 
-The harness notifies the *parent* when a background task finishes, not the child
-that started it, so a subagent that backgrounds a long gate and ends its turn
+On Claude Code the harness notifies the *parent* when a background task
+finishes, not the child that started it, so a subagent that backgrounds a long gate and ends its turn
 waiting is never woken: it takes a manual resume message. Observed five times in
 one session on pytest, suite and build runs of 5-15 minutes, costing about six
 manual interventions. The implementer template carries the rule
 (`subagent-prompts.md`); the same session recorded zero recurrences once the
-instruction was in the prompt.
+instruction was in the prompt. Without background tasks the notification gap does
+not arise, but a subagent must still not end its turn while a gate it started is
+running.

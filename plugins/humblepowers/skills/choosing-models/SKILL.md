@@ -3,7 +3,7 @@ name: choosing-models
 description: >-
   Choose which Claude model and effort a task should run on — a
   capacity-dispatch step when work is about to be delegated or priced. Use when
-  spawning subagents or workflow agents, when authoring a governed multi-PR
+  spawning subagents or workflow agents (where the harness has them), when authoring a governed multi-PR
   series file (e.g. a convoy series.toml governance block, and per-PR tiers
   where the engine supports them), when a planning tool asks for a per-task
   tier (a route-and-budget phase, per-role picks in an execution plan), when
@@ -96,14 +96,18 @@ unaided choice rises as the decider gets dearer. So:
 Effort defaults, each surface's own tier vocabulary, and the two tripwires that
 say when the table has stopped being trustworthy:
 [references/emission-and-effort.md](references/emission-and-effort.md). Read it
-when writing a tier out, not while deciding one.
+when writing a tier out, not while deciding one. Where the harness has no spawn
+tool or per-spawn model setting, write the pair into the brief or plan for
+whoever starts the work, and count a run that cannot be told its model as
+inheriting the session's.
 
 ## Data and overrides
 
 `models.toml` owns the thresholds, tier assignments, aliases, provenance and
 cost observations; its header carries the thin-file rule and the
 **project-override chain** — a project copy wins over the plugin's.
-`/refresh-models` updates all of it.
+`/refresh-models` updates all of it (without slash commands, load the
+refresh-models skill by name).
 
 ## Boundaries
 

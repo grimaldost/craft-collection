@@ -8,6 +8,37 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.18.5] - 2026-12-20
+
+Each harness-bound capability in the skills now states what the skill does where the
+capability is absent. Patch bump: no routing rule, rubric axis or script changes, and
+`skills/choosing-tools/scripts/` is unchanged.
+
+### Changed
+
+- **choosing-models:** where the harness has no spawn tool or per-spawn model setting, the
+  (model, effort) pair goes into the brief or plan, and a run that cannot be told its model
+  counts as inheriting the session's; the emission table says its Agent-tool and workflow
+  rows apply only where those tools exist; `/refresh-models` names the skill to load where
+  there are no slash commands.
+- **planned-execution:** the implementer dispatch points to "Without subagents", which now
+  runs each review as its own pass over the task text and the diff; plan mode is "where it
+  exists"; the dispatch hazards name Claude Code for the worktree path and the background
+  notification, and say what holds elsewhere.
+- **choosing-models:** the description gained the parenthetical "(where the harness has them)"
+  after "subagents or workflow agents", so `AGENTS.md` is regenerated.
+- **choosing-tools:** the dispatch hook section says a harness with no prompt hook injects
+  nothing and the procedure still runs.
+- **refresh-models:** the manual-only flag is explained with its degradation (run it only on
+  the user's request where the flag is ignored), and the models page is read through a
+  web-fetch tool or a page the user pastes.
+
+### Budgets
+
+`scripts/word_budget.json` rises by the words added, a pure addition with nothing
+displaced: choosing-models 786 to 833, choosing-tools 771 to 788, planned-execution 1029 to
+1065, refresh-models 549 to 601. No reference budget changes.
+
 ## [0.18.4] - 2026-12-07
 
 Two corrections and a removal in the `choosing-models` and `test-driven-development`
