@@ -53,6 +53,7 @@ HERE = Path(__file__).resolve().parent
 KIT = HERE.parents[1]
 ROOT = HERE.parents[2]
 SRC = KIT / 'src'
+STOPPED_CLOCK_KIT = KIT / 'tests' / 'stopped_clock_kit.py'
 HOOKS = ROOT / 'plugins' / 'session-workflow' / 'hooks'
 for _folder in (SRC, HOOKS):
     if str(_folder) not in sys.path:
@@ -62,6 +63,10 @@ import series_guard  # noqa: E402
 import test_series_guard  # noqa: E402
 from harness_kit import checkers, notes, packs, state  # noqa: E402
 from harness_kit.policy import load_policy  # noqa: E402
+
+if str(STOPPED_CLOCK_KIT.parent) not in sys.path:
+    sys.path.append(str(STOPPED_CLOCK_KIT.parent))
+from stopped_clock_kit import stopped_clock  # noqa: E402
 
 GATE = 'SESSION_WORKFLOW_SERIES_GUARD'
 DATA = 'CLAUDE_PLUGIN_DATA'
@@ -92,7 +97,8 @@ def _policy(pack: Path, where: Path):
     where.mkdir(parents=True, exist_ok=True)
     base = where / 'base.toml'
     base.write_bytes(b'version = 1\n\n[launcher]\ntest_roots = []\nforbidden_roots = []\n')
-    out, _ = packs.build(base, [pack], where / 'policy.toml')
+    with stopped_clock():
+        out, _ = packs.build(base, [pack], where / 'policy.toml')
     return load_policy(out)
 
 
@@ -644,7 +650,7 @@ def _kit_env(tree: Path, run_id: str | None = None) -> dict:
 
 def _kit(tree: Path, *args: str, stdin: bytes = b'', run_id: str | None = None):
     return subprocess.run(  # noqa: S603 - this interpreter, fixed argv, no shell
-        [sys.executable, '-m', 'harness_kit', *args],
+        [sys.executable, str(STOPPED_CLOCK_KIT), *args],
         input=stdin,
         capture_output=True,
         env=_kit_env(tree, run_id),

@@ -346,6 +346,19 @@ def test_try_load_waits_no_longer_than_the_budget():
         assert reason and time.monotonic() - start < 1.0, reason
 
 
+def test_a_checker_that_never_finishes_is_refused_by_state_not_by_elapsed_time():
+    # The checker blocks on an event nobody sets, so no machine speed lets it
+    # finish: the refusal holds however long the wait took.
+    never = 'import threading\nthreading.Event().wait()\n'
+    with tempfile.TemporaryDirectory() as td:
+        f = Folder(td)
+        reason = checkers.try_load(_checker_of(f, never + MATCH, budget_ms=100))
+        assert reason == f"checker 'c{f.n}' did not load within 100 ms", reason
+        hung = 'import threading\ndef check(act, observation):\n    threading.Event().wait()\n'
+        v = _verdict(_policy(f.checker(hung, budget_ms=100), _rule(f'c{f.n}', governed=True)))
+        assert (v['verdict'], v['rule']) == ('unknown', 'r'), v
+
+
 def test_try_load_and_the_judge_share_one_load():
     with tempfile.TemporaryDirectory() as td:
         f = Folder(td)
