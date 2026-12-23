@@ -31,8 +31,10 @@ On another harness, an adapter that runs these hooks may send a prompt of its ow
 same UserPromptSubmit entry, and names where each prompt came from in its extension object:
 `toolframe.prompt_origin` is `adapter` for a prompt the adapter sent, `command` for a command the
 person ran, and `harness` for a prompt the harness delivered. `is_owner_typed_payload` reads the
-whole payload: false for `adapter`, else `is_owner_typed` of its `prompt`. A Claude Code payload
-has no `toolframe` object, so the payload form gives the string rule's answer for it.
+whole payload and fails closed: with a `toolframe` key, only an object whose `prompt_origin` is
+`harness` or `command` lets `is_owner_typed` of its `prompt` decide; anything else is not the
+owner's. A Claude Code payload has no `toolframe` key, so the payload form gives the string
+rule's answer for it.
 
 Pure: no I/O, no environment. Stdlib only.
 """
@@ -85,16 +87,26 @@ def is_owner_typed(prompt: object) -> bool:
     return not is_synthetic(prompt)
 
 
+# The adapter's prompt origins that can carry the owner's words: a prompt the harness
+# delivered and a command the person ran. Every other origin is no person's words.
+OWNER_PROMPT_ORIGINS = ('harness', 'command')
+
+
 def is_owner_typed_payload(payload: object) -> bool:
     """True when the payload's `prompt` is text the owner sent, read with the adapter's marker.
 
-    False when `toolframe.prompt_origin` is `adapter` (a prompt the adapter sent, which no
-    person typed) and for a payload that is not an object; otherwise `is_owner_typed` of the
-    payload's `prompt`, so `harness`, `command`, any other value and no marker at all read the
-    prompt as before."""
+    Fails closed: when the payload has a `toolframe` key, the prompt can be the owner's only
+    when `toolframe` is an object whose `prompt_origin` is exactly `harness` or `command`;
+    `adapter` (a prompt the adapter sent, which no person typed), any other value, a missing
+    value or a `toolframe` that is not an object is not the owner's. A payload that is not an
+    object is not the owner's either. Otherwise `is_owner_typed` of the payload's `prompt`, so
+    a Claude Code payload, with no `toolframe` key, reads the prompt as before."""
     if not isinstance(payload, dict):
         return False
-    extension = payload.get('toolframe')
-    if isinstance(extension, dict) and extension.get('prompt_origin') == 'adapter':
-        return False
+    if 'toolframe' in payload:
+        extension = payload['toolframe']
+        if not isinstance(extension, dict):
+            return False
+        if extension.get('prompt_origin') not in OWNER_PROMPT_ORIGINS:
+            return False
     return is_owner_typed(payload.get('prompt'))

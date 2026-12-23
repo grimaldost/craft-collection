@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sys
 import time
@@ -233,13 +234,15 @@ CONTINUING_SOURCES = ('compact', 'resume', 'clear')
 def start_directory(transcript_path: object, start_folder: object = None) -> Path | None:
     """The directory a continuing session started in. With a `transcript_path` (a
     non-empty string), its first `cwd` record, as `start_cwd` reads it, even when it
-    cannot be read; without one, `start_folder` when it is a non-empty string: the
+    cannot be read; without one, `start_folder` when it is an absolute path: the
     folder an adapter on another harness names in `toolframe.start_folder`, since that
-    harness keeps no Claude Code transcript. None otherwise."""
+    harness keeps no Claude Code transcript, with its `..` and `.` resolved lexically so
+    `<cwd>/sub/..` compares equal to `<cwd>`. A relative value says nothing about where
+    the session started and is ignored. None otherwise."""
     if isinstance(transcript_path, str) and transcript_path:
         return start_cwd(transcript_path)
-    if isinstance(start_folder, str) and start_folder:
-        return Path(start_folder)
+    if isinstance(start_folder, str) and start_folder and Path(start_folder).is_absolute():
+        return Path(os.path.normpath(start_folder))
     return None
 
 
@@ -1212,11 +1215,17 @@ _TOP_BULLET = re.compile(r'^[-*]\s')
 def _is_open_anchor_path(raw: object) -> Path | None:
     """The anchor path a write touched, or None when it is not an open anchor:
     `*/.claude/anchors/*.md` and not `*.closed.md`. Backslashes are normalised first,
-    because a Windows tool payload carries them whatever the host is."""
+    because a Windows tool payload carries them whatever the host is, and `..` and `.`
+    are then resolved lexically, so the file's parent must itself be the `anchors`
+    folder of a `.claude` folder: `.claude/anchors/../../note.md` names `note.md`, not
+    an anchor, and its folder never gets the anchors' `.gitignore`."""
     if not isinstance(raw, str) or not raw:
         return None
-    path = raw.replace('\\', '/')
+    path = posixpath.normpath(raw.replace('\\', '/'))
     if '/.claude/anchors/' not in path or not path.endswith('.md') or path.endswith('.closed.md'):
+        return None
+    parts = path.split('/')
+    if len(parts) < 3 or parts[-2] != 'anchors' or parts[-3] != '.claude':
         return None
     return Path(path)
 

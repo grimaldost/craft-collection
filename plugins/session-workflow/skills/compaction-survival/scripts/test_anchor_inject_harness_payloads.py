@@ -220,6 +220,56 @@ def test_claude_code_names_keep_reading_tool_input_file_path():
         assert _owners(named.parent) == {'named.md': SESSION}
 
 
+def test_a_dotdot_path_through_an_anchors_folder_is_no_anchor_write():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        project = base / 'proj'
+        docs = project / 'docs'
+        (docs / '.claude' / 'anchors').mkdir(parents=True)
+        note = docs / 'note.md'  # where the path lands once its '..' are resolved
+        note.write_text('notes\n', encoding='utf-8')
+        real = _anchor(project, 'run.md', 'the real track')
+        sneaky = str(docs / '.claude' / 'anchors') + '/../../note.md'
+        payload = _file_call(
+            'patch',
+            [{'kind': 'write', 'path': sneaky}, {'kind': 'edit', 'path': str(real)}],
+            {'patchText': '*** Begin Patch\n*** End Patch'},
+            project,
+        )
+        proc = _run(['--post-write'], payload)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        for folder in (docs, project, docs / '.claude', docs / '.claude' / 'anchors'):
+            assert not (folder / '.gitignore').exists(), folder
+            assert not (folder / '.owners.json').exists(), folder
+        assert _owners(real.parent) == {'run.md': SESSION}
+
+
+def test_a_dotdot_file_path_is_no_anchor_write_for_claude_code_either():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        docs = base / 'docs'
+        (docs / '.claude' / 'anchors').mkdir(parents=True)
+        note = docs / 'note.md'
+        note.write_text('notes\n', encoding='utf-8')
+        sneaky = str(docs / '.claude' / 'anchors') + '/../../note.md'
+        payload = _file_call('Write', [], {'file_path': sneaky, 'content': 'x'}, base)
+        proc = _run(['--post-write'], payload)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert not (docs / '.gitignore').exists()
+        assert not (docs / '.owners.json').exists()
+
+
+def test_a_dotdot_that_lands_in_an_anchors_folder_is_an_anchor_write():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        anchor = _anchor(base, 'run.md', 'the real track')
+        (base / 'sub').mkdir()
+        raw = str(base / 'sub') + '/../.claude/anchors/run.md'
+        payload = _file_call('write', [{'kind': 'write', 'path': raw}], {'filePath': raw}, base)
+        assert _run(['--post-write'], payload).returncode == 0
+        assert _owners(anchor.parent) == {'run.md': SESSION}
+
+
 # --- the SessionStart arm ---------------------------------------------------------
 
 
@@ -286,6 +336,31 @@ def test_an_odd_start_folder_value_is_ignored():
             assert proc.returncode == 0 and proc.stdout == '', (value, proc)
 
 
+def test_a_relative_or_dotdot_start_folder_reports_no_move():
+    import anchor_inject as ai
+
+    with tempfile.TemporaryDirectory() as d:
+        cwd = Path(d) / 'here'
+        (cwd / 'sub').mkdir(parents=True)
+        for value in ('.', 'here', str(cwd / 'sub') + '/..', str(cwd) + '/./'):
+            _, _, moved = ai.resolve_anchors(cwd, 'resume', None, '', start_folder=value)
+            assert moved is None, (value, moved)
+
+
+def test_an_absolute_start_folder_elsewhere_still_reports_the_move():
+    import anchor_inject as ai
+
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        cwd, start = base / 'here', base / 'start'
+        cwd.mkdir()
+        _anchor(start, 'run.md', 'armed where the session started')
+        raw = str(base / 'here') + '/../start'
+        here_dir, opened, moved = ai.resolve_anchors(cwd, 'resume', None, '', start_folder=raw)
+        assert moved is not None and moved.start == start, moved
+        assert here_dir == start / '.claude' / 'anchors' and [a.name for a in opened] == ['run.md']
+
+
 if __name__ == '__main__':
     test_a_profile_write_to_a_large_open_anchor_warns_and_records_its_owner()
     test_a_profile_edit_to_a_small_open_anchor_records_its_owner_silently()
@@ -295,8 +370,13 @@ if __name__ == '__main__':
     test_a_deleted_anchor_and_a_file_outside_the_anchors_are_no_anchor_write()
     test_a_closed_anchor_written_through_a_profile_is_ignored()
     test_claude_code_names_keep_reading_tool_input_file_path()
+    test_a_dotdot_path_through_an_anchors_folder_is_no_anchor_write()
+    test_a_dotdot_file_path_is_no_anchor_write_for_claude_code_either()
+    test_a_dotdot_that_lands_in_an_anchors_folder_is_an_anchor_write()
     test_the_start_folder_finds_the_anchor_after_the_folder_moved()
     test_without_the_start_folder_the_moved_session_finds_nothing()
     test_a_transcript_path_wins_over_the_start_folder()
     test_an_odd_start_folder_value_is_ignored()
+    test_a_relative_or_dotdot_start_folder_reports_no_move()
+    test_an_absolute_start_folder_elsewhere_still_reports_the_move()
     print('ok: anchor_inject reads file profiles and the start folder of another harness')

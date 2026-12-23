@@ -16,9 +16,11 @@ neither, gets every decision it got before, and no existing test file changed.
 ### Added
 
 - **`prompt_kind.is_owner_typed_payload(payload)`**: the owner-typed rule read from the
-  whole payload. False when `toolframe.prompt_origin` is `adapter` (a prompt the adapter
-  sent itself), else `is_owner_typed` of the payload's `prompt`. `is_owner_typed` keeps its
-  name and meaning.
+  whole payload. It fails closed: when the payload has a `toolframe` key, the prompt can be
+  the owner's only when `toolframe` is an object whose `prompt_origin` is exactly `harness`
+  or `command`, and then by `is_owner_typed` of the payload's `prompt`; `adapter` (a prompt
+  the adapter sent itself), any other value, a missing value or a `toolframe` that is not an
+  object is not the owner's. `is_owner_typed` keeps its name and meaning.
 - **Per-harness notes** in the README, section "On other harnesses".
 
 ### Changed
@@ -26,7 +28,8 @@ neither, gets every decision it got before, and no existing test file changed.
 - **The owner-acts gate's prompt arm, the pending-asks gate and the feedback nudge** call
   the payload form. A prompt the adapter sent is not recorded as the owner's latest
   prompt, keeps the pending-asks ledger as a task notification does, and gets no feedback
-  nudge, which keeps its slot. A `harness` or `command` prompt is read as before.
+  nudge, which keeps its slot, and so does a prompt with any origin other than `harness` or
+  `command`. A `harness` or `command` prompt is read as before.
 - **anchor_inject's post-write arm** reads a call under any tool name other than Claude
   Code's through the shared call reader (`hooks/tool_call.py`): each open anchor among a
   `file.modify` profile's paths that exists after the call gets the size warning (one JSON
@@ -34,7 +37,23 @@ neither, gets every decision it got before, and no existing test file changed.
   no write. Claude Code's names keep reading `tool_input.file_path`.
 - **anchor_inject's SessionStart arm** takes the folder a continuing session started in
   from `toolframe.start_folder` when the payload has no `transcript_path`; a transcript
-  path, readable or not, is read as before.
+  path, readable or not, is read as before. Only an absolute start folder counts, compared
+  with its `..` and `.` resolved; a relative one is ignored, so no move is reported that did
+  not happen.
+
+### Fixed
+
+- **anchor_inject's anchor-path check** resolves `..` and `.` before it decides, and counts a
+  path only when its folder is the `anchors` folder of a `.claude` folder. This also corrects
+  0.32.0 and earlier, where a write path with `..` after `.claude/anchors/` could make the
+  hook write a `.gitignore` containing `*` and an `.owners.json` into an ordinary folder,
+  hiding that folder from git.
+
+### Compatibility
+
+- On opencode, 0.33.0 runs only under a toolframe bridge whose list names this version; a
+  bridge whose list names only an earlier version runs none of its entries and refuses the
+  calls it watches.
 
 ### Unchanged
 

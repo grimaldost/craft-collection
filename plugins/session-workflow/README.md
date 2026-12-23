@@ -329,7 +329,8 @@ and an extension object, `toolframe`. What each hook does with such a payload:
 
 - **The owner-typed rule** (`hooks/prompt_kind.py`) has a payload form,
   `is_owner_typed_payload`: a prompt the adapter sent itself (`toolframe.prompt_origin`
-  `adapter`) is never the owner's; a `harness` or `command` prompt, and a Claude Code
+  `adapter`) is never the owner's, and neither is one with any other origin, no origin, or a
+  `toolframe` that is not an object; a `harness` or `command` prompt, and a Claude Code
   payload, are read by the text rule as before. The owner-acts gate records no prompt the
   adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
   sentence; the pending-asks gate keeps its ledger across it, as across a task
@@ -339,7 +340,7 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   write, edit or patch to an open anchor gets the size warning and records the anchor's
   owner; a deleted anchor and a move's source count as no write. The adapter supplies no
   `transcript_path`, so a continuing session takes the folder it started in from
-  `toolframe.start_folder`.
+  `toolframe.start_folder` (an absolute path; a relative one is ignored).
 - **The feedback nudge and the stale skill-body check** read Claude Code's transcript and
   plugin cache. With no readable transcript, which is every payload from a harness that
   keeps none, both print nothing and spend nothing, and the adapter lists them as not

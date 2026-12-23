@@ -4,8 +4,10 @@ On a harness other than Claude Code, an adapter that runs these hooks may send a
 own (a continuation, a plugin's message) through the same UserPromptSubmit entry as a prompt the
 person typed, and says so in its extension object: `toolframe.prompt_origin` is `adapter` for
 such a prompt, `command` for a command the person ran, and `harness` for a prompt the harness
-delivered. The payload form is false for `adapter` and otherwise the string rule of the prompt,
-so a Claude Code payload, which has no `toolframe` object, is read exactly as before.
+delivered. When a payload has a `toolframe` key, its prompt can be the owner's only when
+`toolframe` is an object whose `prompt_origin` is exactly `harness` or `command`, and then by the
+string rule; any other origin or shape is not the owner's. A Claude Code payload, which has no
+`toolframe` key, is read exactly as before.
 
 Stdlib-runnable: `python plugins/session-workflow/hooks/test_prompt_kind_payload.py` prints `ok:`.
 """
@@ -54,10 +56,28 @@ def test_harness_and_command_prompts_follow_the_string_rule():
         assert not pk.is_owner_typed_payload(_payload(None, origin))
 
 
-def test_an_unknown_origin_or_an_odd_extension_follows_the_string_rule():
-    for extension in ({'prompt_origin': 'other'}, {'prompt_origin': None}, {}, 'adapter', [1]):
-        assert pk.is_owner_typed_payload(_payload(OWNER_TEXT, extension=extension)), extension
-        assert not pk.is_owner_typed_payload(_payload(HAND_BACK, extension=extension)), extension
+ODD_EXTENSIONS = (
+    {'prompt_origin': 'Adapter'},
+    {'prompt_origin': ['adapter']},
+    {'prompt_origin': 'other'},
+    {'prompt_origin': None},
+    {'prompt_origin': 1},
+    {'harness': 'opencode'},
+    {},
+    None,
+    'adapter',
+    'harness',
+    [1],
+    7,
+)
+
+
+def test_an_unknown_origin_or_an_odd_extension_is_never_owner_typed():
+    for extension in ODD_EXTENSIONS:
+        payload = _payload(OWNER_TEXT)
+        payload['toolframe'] = extension
+        assert pk.is_owner_typed(OWNER_TEXT)
+        assert not pk.is_owner_typed_payload(payload), extension
 
 
 def test_a_payload_that_is_not_an_object_is_not_owner_typed():
@@ -75,7 +95,7 @@ if __name__ == '__main__':
     test_a_claude_code_payload_reads_as_the_string_rule()
     test_an_adapter_prompt_is_never_owner_typed()
     test_harness_and_command_prompts_follow_the_string_rule()
-    test_an_unknown_origin_or_an_odd_extension_follows_the_string_rule()
+    test_an_unknown_origin_or_an_odd_extension_is_never_owner_typed()
     test_a_payload_that_is_not_an_object_is_not_owner_typed()
     test_the_string_rule_keeps_its_name_and_meaning()
     print('ok: prompt_kind reads a payload whose prompt the adapter sent as not owner-typed')

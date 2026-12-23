@@ -4,9 +4,10 @@ An adapter that runs this hook on another harness marks each prompt it delivers 
 `toolframe.prompt_origin`: `adapter` for a prompt it sent itself, `command` for a command the
 person ran, `harness` for a prompt the harness delivered. A prompt the adapter sent is no
 person's words, so the gate must not record it as the owner's latest prompt: it can neither
-authorize an act nor replace the sentence that did. `harness` and `command` prompts are read
-as before, by the owner-typed rule of `prompt_kind.py`, and a Claude Code payload, which has no
-`toolframe` object, keeps its decisions.
+authorize an act nor replace the sentence that did. Only `harness` and `command` prompts are
+read as the owner's, by the owner-typed rule of `prompt_kind.py`: any other origin, a missing one
+or a `toolframe` that is not an object authorizes nothing. A Claude Code payload, which has no
+`toolframe` key, keeps its decisions.
 
 Every case runs the hook as published, in a subprocess, against a temporary governed home.
 Stdlib-runnable: `python plugins/session-workflow/hooks/test_owner_acts_gate_prompt_origin.py`
@@ -75,6 +76,27 @@ class Box:
             payload['toolframe'] = {'harness': 'opencode', 'prompt_origin': origin}
         proc = self.run(payload, '--prompt-submit')
         assert proc.returncode == 0 and proc.stdout == b'', proc
+
+    def prompt_with_extension(self, text: str, extension: object) -> None:
+        payload = {
+            'session_id': SESSION,
+            'cwd': str(self.repo),
+            'hook_event_name': 'UserPromptSubmit',
+            'prompt': text,
+            'toolframe': extension,
+        }
+        proc = self.run(payload, '--prompt-submit')
+        assert proc.returncode == 0 and proc.stdout == b'', proc
+
+    def write_claude_md(self) -> subprocess.CompletedProcess:
+        payload = {
+            'session_id': SESSION,
+            'cwd': str(self.repo),
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Write',
+            'tool_input': {'file_path': str(self.home / 'CLAUDE.md'), 'content': 'x'},
+        }
+        return self.run(payload, '--pre-tool-use')
 
     def edit_claude_md(self) -> subprocess.CompletedProcess:
         payload = {
@@ -155,9 +177,47 @@ def test_a_claude_code_payload_keeps_its_decisions():
         _denied(box.edit_claude_md())
 
 
+ODD_EXTENSIONS = (
+    {'harness': 'opencode', 'prompt_origin': 'Adapter'},
+    {'harness': 'opencode', 'prompt_origin': ['adapter']},
+    {'harness': 'opencode'},
+    {'harness': 'opencode', 'prompt_origin': None},
+    {'harness': 'opencode', 'prompt_origin': 1},
+    'harness',
+    None,
+)
+
+
+def test_an_odd_origin_or_extension_authorizes_no_write():
+    for extension in ODD_EXTENSIONS:
+        tmp, box = _box()
+        with tmp:
+            box.prompt_with_extension(AUTHORIZING, extension)
+            assert box.recorded() is None, extension
+            _denied(box.write_claude_md())
+
+
+def test_harness_and_command_prompts_authorize_a_write():
+    for origin in ('harness', 'command'):
+        tmp, box = _box()
+        with tmp:
+            box.prompt_with_extension(AUTHORIZING, {'harness': 'opencode', 'prompt_origin': origin})
+            _allowed(box.write_claude_md())
+
+
+def test_a_claude_code_payload_authorizes_a_write_as_before():
+    tmp, box = _box()
+    with tmp:
+        box.prompt(AUTHORIZING, None)
+        _allowed(box.write_claude_md())
+
+
 if __name__ == '__main__':
     test_an_adapter_prompt_is_not_recorded_and_authorizes_nothing()
     test_an_adapter_prompt_does_not_replace_the_owners_sentence()
     test_harness_and_command_prompts_are_recorded_as_the_owners()
     test_a_claude_code_payload_keeps_its_decisions()
+    test_an_odd_origin_or_extension_authorizes_no_write()
+    test_harness_and_command_prompts_authorize_a_write()
+    test_a_claude_code_payload_authorizes_a_write_as_before()
     print('ok: the owner-acts gate records no prompt the adapter sent')
