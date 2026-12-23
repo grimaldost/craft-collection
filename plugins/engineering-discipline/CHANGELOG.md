@@ -6,6 +6,20 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.7.0] - 2026-12-23
+
+### Added
+
+- **`ruff_format` formats the files another harness's file tools changed.** A call under a
+  tool name Claude Code does not have (`write`, `edit`, `patch`) is read by its
+  `tool_profile`: of the paths a `file.modify` call names, the `.py` files that exist once the
+  batch ends are formatted, in a project that declares ruff, so a deleted file and a move's
+  source drop out. Claude Code's names are read as before: `Write` and `Edit` only, with
+  `MultiEdit` and `NotebookEdit` left out.
+- `hooks/tool_call.py`, the reader of a call, is a byte-identical copy of session-workflow's,
+  since plugins cannot import each other; `scripts/test_reader_copies_agree.py` fails when the
+  two differ. The hooks digest changes.
+
 ## [0.6.5] - 2026-12-20
 
 ### Changed
