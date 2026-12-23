@@ -1,6 +1,6 @@
 # ADR-0003 — Hooks: pure core + per-harness adapters, pre-commit as the universal floor
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0013 (typed bridge adapters)
 - **Date:** 2026-07-16
 
 ## Context
