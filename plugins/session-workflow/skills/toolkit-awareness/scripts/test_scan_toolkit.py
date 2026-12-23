@@ -6,7 +6,11 @@ dependency required, so the script ships self-verifiable).
 
 from __future__ import annotations
 
+import contextlib
+import os
+import shutil
 import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from scan_toolkit import (
@@ -15,8 +19,33 @@ from scan_toolkit import (
     _plugins_from_json,
     _read_frontmatter,
     _source_manifest_version,
-    scan,
 )
+from scan_toolkit import scan as _scan
+
+
+@contextlib.contextmanager
+def _no_claude_cli() -> Iterator[str]:
+    """PATH holds only an empty folder for the block, so the scan's `claude plugin ...` calls
+    find no CLI and take their CLI-absent branch, as on a CI runner: no test starts the
+    real `claude`, and none depends on what the person running the suite has installed.
+    Yields the folder."""
+    with tempfile.TemporaryDirectory() as empty:
+        prior = os.environ.get('PATH')
+        os.environ['PATH'] = empty
+        try:
+            assert shutil.which('claude') is None, shutil.which('claude')
+            yield empty
+        finally:
+            if prior is None:
+                os.environ.pop('PATH', None)
+            else:
+                os.environ['PATH'] = prior
+
+
+def scan(roots: list[Path]) -> dict[str, list[dict]]:
+    """`scan_toolkit.scan` with no `claude` CLI on PATH (`_no_claude_cli`)."""
+    with _no_claude_cli():
+        return _scan(roots)
 
 
 def _make_tree(root: Path) -> None:
@@ -367,33 +396,78 @@ def test_utf8_stdout_survives_cp1252_pipe():
             '---\nname: uni\ndescription: setas — e → aqui.\n---\nbody\n',
             encoding='utf-8',
         )
-        env = dict(os.environ)
-        env['PYTHONIOENCODING'] = 'cp1252'
-        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, str(script), '--root', str(root)],
-            capture_output=True,
-            env=env,
-            timeout=120,
-        )
+        # No `claude` on the child's PATH: the UTF-8 text comes from the skill file above, and
+        # the CLI's absence is a branch the script already takes, so the real CLI is never
+        # started and the output does not depend on the plugins installed here.
+        with _no_claude_cli():
+            env = dict(os.environ)
+            env['PYTHONIOENCODING'] = 'cp1252'
+            proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [sys.executable, str(script), '--root', str(root)],
+                capture_output=True,
+                env=env,
+                cwd=root,
+                timeout=120,
+            )
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
     assert '→'.encode() in proc.stdout
     assert '—'.encode() in proc.stdout
 
 
-def _git(*args: str, cwd: Path) -> None:
+def _git(*args: str, cwd: Path, config: Path) -> None:
+    """A git child kept from the person's own git configuration: `config` (an empty scratch
+    file) is its global configuration, the system one is not read, and it never prompts
+    or asks a credential manager. A global `commit.gpgsign` or credential helper would
+    otherwise sign these commits or query a keyring."""
     import subprocess
 
     from scan_toolkit import _git_env
 
+    env = _git_env()  # a hook's GIT_DIR would aim these at the outer repo
+    env.update(
+        GIT_CONFIG_GLOBAL=str(config),
+        GIT_CONFIG_NOSYSTEM='1',
+        GIT_TERMINAL_PROMPT='0',
+        GCM_INTERACTIVE='never',
+    )
     subprocess.run(  # noqa: S603 - fixed argv, no shell
         ['git', *args],  # noqa: S607 - git resolved from PATH
         cwd=cwd,
         check=True,
         capture_output=True,
         text=True,
-        timeout=30,
-        env=_git_env(),  # a hook's GIT_DIR would aim these at the outer repo
+        encoding='utf-8',
+        timeout=60,  # a hang guard only
+        env=env,
     )
+
+
+@contextlib.contextmanager
+def _git_world(base: Path) -> Iterator[Callable[..., None]]:
+    """A `_git` bound to an empty scratch global configuration under `base`, for the block;
+    and, for the git children the scanner itself starts (`_source_behind_upstream`, whose
+    `_git_env` drops every GIT_* variable), a home folder that holds no git configuration
+    (HOME, USERPROFILE, XDG_CONFIG_HOME) and GCM_INTERACTIVE=never."""
+    home = base / 'home'
+    home.mkdir()
+    config = home / '.gitconfig'
+    config.write_text('', encoding='utf-8')
+    names = ('HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'GCM_INTERACTIVE')
+    prior = {name: os.environ.get(name) for name in names}
+    os.environ.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / '.config'))
+    os.environ['GCM_INTERACTIVE'] = 'never'
+    try:
+
+        def git(*args: str, cwd: Path) -> None:
+            _git(*args, cwd=cwd, config=config)
+
+        yield git
+    finally:
+        for name, value in prior.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def test_source_behind_upstream_counts_fetched_not_merged():
@@ -408,21 +482,21 @@ def test_source_behind_upstream_counts_fetched_not_merged():
     if not shutil.which('git'):
         print('skip: git unavailable, behind-upstream test not run')
         return
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory() as d, _git_world(Path(d)) as git:
         base = Path(d)
         origin, work, src = base / 'origin.git', base / 'work', base / 'src'
         ident = ('-c', 'user.email=t@t', '-c', 'user.name=t')
-        _git('init', '--bare', '-b', 'main', str(origin), cwd=base)
-        _git('init', '-b', 'main', str(work), cwd=base)
-        _git(*ident, 'commit', '--allow-empty', '-m', 'c1', cwd=work)
-        _git('remote', 'add', 'origin', str(origin), cwd=work)
-        _git('push', '-q', 'origin', 'main', cwd=work)
-        _git('clone', '-q', str(origin), str(src), cwd=base)
+        git('init', '--bare', '-b', 'main', str(origin), cwd=base)
+        git('init', '-b', 'main', str(work), cwd=base)
+        git(*ident, 'commit', '--allow-empty', '-m', 'c1', cwd=work)
+        git('remote', 'add', 'origin', str(origin), cwd=work)
+        git('push', '-q', 'origin', 'main', cwd=work)
+        git('clone', '-q', str(origin), str(src), cwd=base)
         assert _source_behind_upstream(src) == 0  # freshly cloned: up to date
-        _git(*ident, 'commit', '--allow-empty', '-m', 'c2', cwd=work)
-        _git(*ident, 'commit', '--allow-empty', '-m', 'c3', cwd=work)
-        _git('push', '-q', 'origin', 'main', cwd=work)
-        _git('fetch', '-q', cwd=src)
+        git(*ident, 'commit', '--allow-empty', '-m', 'c2', cwd=work)
+        git(*ident, 'commit', '--allow-empty', '-m', 'c3', cwd=work)
+        git('push', '-q', 'origin', 'main', cwd=work)
+        git('fetch', '-q', cwd=src)
         assert _source_behind_upstream(src) == 2
         caveats = _stale_checkout_caveats({'market': str(src)})
         assert len(caveats) == 1
@@ -443,19 +517,19 @@ def test_source_behind_upstream_ignores_inherited_git_dir():
     if not shutil.which('git'):
         print('skip: git unavailable, inherited-GIT_DIR test not run')
         return
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory() as d, _git_world(Path(d)) as git:
         base = Path(d)
         origin, work, src = base / 'origin.git', base / 'work', base / 'src'
         ident = ('-c', 'user.email=t@t', '-c', 'user.name=t')
-        _git('init', '--bare', '-b', 'main', str(origin), cwd=base)
-        _git('init', '-b', 'main', str(work), cwd=base)
-        _git(*ident, 'commit', '--allow-empty', '-m', 'c1', cwd=work)
-        _git('remote', 'add', 'origin', str(origin), cwd=work)
-        _git('push', '-q', 'origin', 'main', cwd=work)
-        _git('clone', '-q', str(origin), str(src), cwd=base)
-        _git(*ident, 'commit', '--allow-empty', '-m', 'c2', cwd=work)
-        _git('push', '-q', 'origin', 'main', cwd=work)
-        _git('fetch', '-q', cwd=src)
+        git('init', '--bare', '-b', 'main', str(origin), cwd=base)
+        git('init', '-b', 'main', str(work), cwd=base)
+        git(*ident, 'commit', '--allow-empty', '-m', 'c1', cwd=work)
+        git('remote', 'add', 'origin', str(origin), cwd=work)
+        git('push', '-q', 'origin', 'main', cwd=work)
+        git('clone', '-q', str(origin), str(src), cwd=base)
+        git(*ident, 'commit', '--allow-empty', '-m', 'c2', cwd=work)
+        git('push', '-q', 'origin', 'main', cwd=work)
+        git('fetch', '-q', cwd=src)
 
         prior = os.environ.get('GIT_DIR')
         os.environ['GIT_DIR'] = str(work / '.git')  # what a hook leaks in

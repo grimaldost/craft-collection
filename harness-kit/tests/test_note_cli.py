@@ -39,6 +39,8 @@ from harness_kit import state
 from kit_fixtures import SRC, event, run_module
 from test_notes import OUTCOME, PROMPT
 
+STOPPED_CLOCK_KIT = Path(__file__).resolve().parent / 'stopped_clock_kit.py'
+
 RECEIPT_KEYS = ['kit_note_receipt', 'outcome', 'reason', 'recorders']
 LINE_KEYS = [
     'ts_utc',
@@ -69,7 +71,7 @@ def _env(root: Path | str, **extra: str) -> dict:
 
 def _kit(stdin: bytes, *args: str, env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, '-m', 'harness_kit', *args],
+        [sys.executable, str(STOPPED_CLOCK_KIT), *args],
         input=stdin,
         capture_output=True,
         env=env,

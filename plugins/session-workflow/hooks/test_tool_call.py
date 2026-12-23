@@ -32,7 +32,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import tracemalloc
 from pathlib import Path
 
@@ -501,34 +500,54 @@ def test_owner_acts_gate_denies_a_file_modify_write_to_a_governed_file_without_a
         assert decision(w.run(OWNER, '--pre-tool-use', payload)) == 'allow'
 
 
+class _ManualClock:
+    """A clock for the gate that moves only when a test moves it (`advance`), so a deadline
+    passes at a point the test sets, however loaded the machine is."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
 @contextlib.contextmanager
-def _timing(budget: float, ceiling: float):
-    saved = gate.NEW_READER_BUDGET, gate.HOOK_CEILING
-    gate.NEW_READER_BUDGET, gate.HOOK_CEILING = budget, ceiling
+def _timing(budget: float, ceiling: float, clock: _ManualClock):
+    saved = gate.NEW_READER_BUDGET, gate.HOOK_CEILING, gate._clock
+    gate.NEW_READER_BUDGET, gate.HOOK_CEILING, gate._clock = budget, ceiling, clock
     try:
         yield
     finally:
-        gate.NEW_READER_BUDGET, gate.HOOK_CEILING = saved
+        gate.NEW_READER_BUDGET, gate.HOOK_CEILING, gate._clock = saved
+
+
+_UNIT = 0.005  # seconds of the gate's clock one unit of `_WorkingReader`'s work takes
 
 
 class _WorkingReader:
-    """A new reader that works the given seconds per call (one value per call, the last one
-    repeated), passing the gate's checkpoint between units of work as the real reader does,
-    and finds nothing. `runs` holds (dialect, seconds worked, stopped) per call."""
+    """A new reader with the given seconds of work per call on `clock` (one value per call,
+    the last one repeated), in units of `_UNIT`, passing the gate's checkpoint before each
+    unit as the real reader does; it finds nothing. `runs` holds (dialect, seconds worked,
+    stopped) per call: stopped is True when the checkpoint ended the work before it was
+    done."""
 
-    def __init__(self, *caps: float):
-        self.caps, self.runs = caps, []
+    def __init__(self, clock: _ManualClock, *caps: float):
+        self.clock, self.caps, self.runs = clock, caps, []
 
     def __call__(self, command, shell, cwd, depth=0):
         cap = self.caps[min(len(self.runs), len(self.caps) - 1)]
-        start, stopped = time.perf_counter(), True
+        units, done, stopped = round(cap / _UNIT), 0, True
         try:
-            while time.perf_counter() - start < cap:
+            while done < units:
                 gate._checkpoint()
-                time.sleep(0.005)
+                self.clock.advance(_UNIT)
+                done += 1
             stopped = False
         finally:
-            self.runs.append((shell, time.perf_counter() - start, stopped))
+            self.runs.append((shell, done * _UNIT, stopped))
         return []
 
 
@@ -589,27 +608,34 @@ def _reason(proc) -> str:
     return json.loads(proc.stdout.decode('utf-8'))['hookSpecificOutput']['permissionDecisionReason']
 
 
-# A generous sanity bound on one in-process run: the stops below are shown by the reading's
-# recorded state (which reading ran, and whether it stopped before its reader's work was
-# done), never by a tight wall-clock bound a loaded laptop could breach.
-SANITY_S = 30.0
+# The stops below are shown by the reading's recorded state (which reading ran, whether it
+# stopped before its reader's work was done, and how much of the gate's clock it used), on a
+# clock only the stand-in reader moves; no verdict depends on elapsed time.
+
+
+def _ran(reader: _WorkingReader, expected: list[tuple[str, float, bool]]) -> None:
+    """`reader.runs` is `expected`: the same dialects and stops, each reading's seconds worked
+    within one unit of the expected seconds of the gate's clock."""
+    runs = reader.runs
+    assert [(shell, stopped) for shell, _, stopped in runs] == [
+        (shell, stopped) for shell, _, stopped in expected
+    ], runs
+    for (_, worked, _), (_, seconds, _) in zip(runs, expected, strict=True):
+        assert abs(worked - seconds) <= _UNIT + 1e-9, (runs, expected)
 
 
 def test_owner_acts_gate_denies_a_typed_call_whose_first_reading_its_budget_stops():
     """The reader works 3 s, the budget is 0.3 s and the ceiling 6 s: a first reading that
     stops before its 3 s of work is stopped by the budget."""
     assert gate._frozen_reader() is not None  # the 0.31.0 copy loaded before the timed run
-    reader = _WorkingReader(3.0)
-    with world() as w, _timing(budget=0.3, ceiling=6.0), _new_reader(reader):
+    clock = _ManualClock()
+    reader = _WorkingReader(clock, 3.0)
+    with world() as w, _timing(budget=0.3, ceiling=6.0, clock=clock), _new_reader(reader):
         _inproc(w, native('UserPromptSubmit', 'x', {}, w.work, prompt=GO_ON), '--prompt-submit')
-        start = time.perf_counter()
         proc = _inproc(w, typed('PreToolUse', 'echo ok', w.work, 'unknown'), '--pre-tool-use')
-        elapsed = time.perf_counter() - start
         assert decision(proc) == 'deny'
-        assert [(shell, stopped) for shell, _, stopped in reader.runs] == [('bash', True)], (
-            reader.runs
-        )
-        assert elapsed < SANITY_S, elapsed
+        # stopped at its 0.3 s budget, with most of its 3 s of work and of the ceiling left
+        _ran(reader, [('bash', 0.3, True)])
         assert _stops(w.owner_log()) == [('new', 'ReaderTimeoutError')], w.owner_log()
         assert _reader_stops(w.owner_log()) == [('bash', 'deny', None)], w.owner_log()
         assert 'ran out of time or failed' in _reason(proc)
@@ -624,18 +650,14 @@ def test_owner_acts_gate_denies_a_typed_call_whose_second_reading_the_ceiling_st
     """The first reading works 0.3 s and the second 30 s, under a 60 s budget and a 3 s
     ceiling: a second reading that stops before its 30 s of work is stopped by the ceiling."""
     assert gate._frozen_reader() is not None  # the 0.31.0 copy loaded before the timed run
-    reader = _WorkingReader(0.3, 30.0)
-    with world() as w, _timing(budget=60.0, ceiling=3.0), _new_reader(reader):
+    clock = _ManualClock()
+    reader = _WorkingReader(clock, 0.3, 30.0)
+    with world() as w, _timing(budget=60.0, ceiling=3.0, clock=clock), _new_reader(reader):
         _inproc(w, native('UserPromptSubmit', 'x', {}, w.work, prompt=GO_ON), '--prompt-submit')
-        start = time.perf_counter()
         proc = _inproc(w, typed('PreToolUse', 'echo ok', w.work), '--pre-tool-use')
-        elapsed = time.perf_counter() - start
         assert decision(proc) == 'deny'
-        assert [(shell, stopped) for shell, _, stopped in reader.runs] == [
-            ('bash', False),
-            ('powershell', True),
-        ], reader.runs
-        assert elapsed < SANITY_S, elapsed
+        # the second reading stopped where the 3 s ceiling fell, with its 60 s budget left
+        _ran(reader, [('bash', 0.3, False), ('powershell', 2.7, True)])
         assert _stops(w.owner_log()) == [('new', 'ReaderTimeoutError')], w.owner_log()
         assert _reader_stops(w.owner_log()) == [('powershell', 'deny', None)], w.owner_log()
 

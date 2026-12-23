@@ -22,6 +22,7 @@ import contextlib
 import io
 import itertools
 import json
+import math
 import os
 import random
 import re
@@ -1136,17 +1137,21 @@ def _frozen_reader(reader):
 
 class _FakeReader:
     """A stand-in for the 0.31.0 module: `shell_acts` returns `acts` or raises `error`, after
-    `delay` seconds; each call appends '0.31.0' to `order` when one is given."""
+    moving `clock` (a `_ManualClock`) on by `delay` seconds when one is given; each call
+    appends '0.31.0' to `order` when one is given."""
 
-    def __init__(self, acts=(), error: Exception | None = None, delay: float = 0.0, order=None):
+    def __init__(
+        self, acts=(), error: Exception | None = None, delay: float = 0.0, order=None, clock=None
+    ):
         self.acts, self.error, self.calls = list(acts), error, []
-        self.delay, self.order = delay, order
+        self.delay, self.order, self.clock = delay, order, clock
 
     def shell_acts(self, command, shell, cwd, depth=0):
         self.calls.append((command, shell, depth))
         if self.order is not None:
             self.order.append('0.31.0')
-        time.sleep(self.delay)
+        if self.clock is not None:
+            self.clock.advance(self.delay)
         if self.error is not None:
             raise self.error
         return list(self.acts)
@@ -1461,25 +1466,47 @@ def _new_reader(reader):
         gate.read_shell_acts = real
 
 
-class _SlowReader:
-    """A new reader that works for `cap` seconds, passing the gate's checkpoint between units
-    of work as the real reader does, then finds an act of its own (`late@reader`)."""
+class _ManualClock:
+    """A clock for the gate that moves only when a test moves it (`advance`), so a deadline
+    passes at a point the test sets, however loaded the machine is."""
 
-    def __init__(self, cap: float = 3.0, order=None):
-        self.cap, self.order, self.runs = cap, order, []
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+_UNIT = 0.005  # seconds of the gate's clock one unit of a stand-in reader's work takes
+
+
+class _SlowReader:
+    """A new reader with `cap` seconds of work on `clock` (a `_ManualClock`), in units of
+    `_UNIT`, passing the gate's checkpoint before each unit as the real reader does; then it
+    finds an act of its own (`late@reader`). `runs` holds (seconds worked, stopped) per call:
+    stopped is True when the checkpoint ended the work before it was done."""
+
+    def __init__(self, clock: _ManualClock, cap: float = 3.0, order=None):
+        self.clock, self.cap, self.order, self.runs = clock, cap, order, []
 
     def __call__(self, command, shell, cwd, depth=0):
         if self.order is not None:
             self.order.append('new')
-        start = time.perf_counter()
+        units, done = round(self.cap / _UNIT), 0
+        stopped = True
         try:
-            while time.perf_counter() - start < self.cap:
+            while done < units:
                 checkpoint = getattr(gate, '_checkpoint', None)
                 if checkpoint is not None:
                     checkpoint()
-                time.sleep(0.005)
+                self.clock.advance(_UNIT)
+                done += 1
+            stopped = False
         finally:
-            self.runs.append(time.perf_counter() - start)
+            self.runs.append((done * _UNIT, stopped))
         return [gate.Act(2, 'shell', 'late@reader', 'claude plugin install late@reader')]
 
 
@@ -1495,9 +1522,9 @@ class _StepClock:
         return self.now
 
 
-def _pre_tool_use_inproc(box: Sandbox, command: str) -> tuple[subprocess.CompletedProcess, float]:
+def _pre_tool_use_inproc(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process (never the replayed
-    `Sandbox.run`), and its wall time in seconds."""
+    `Sandbox.run`)."""
     raw = json.dumps(
         {
             'session_id': SESSION,
@@ -1508,9 +1535,16 @@ def _pre_tool_use_inproc(box: Sandbox, command: str) -> tuple[subprocess.Complet
             'tool_input': {'command': command},
         }
     ).encode('utf-8')
-    start = time.perf_counter()
-    proc = box._run_inproc(raw, ['--pre-tool-use'])
-    return proc, time.perf_counter() - start
+    return box._run_inproc(raw, ['--pre-tool-use'])
+
+
+def _stopped_after(slow: _SlowReader, seconds: float) -> None:
+    """`slow` ran once and its checkpoint stopped it, with work left, within one unit of
+    `seconds` of the gate's clock: the deadline, not the end of its work, ended it."""
+    assert len(slow.runs) == 1, slow.runs
+    worked, stopped = slow.runs[0]
+    assert stopped and worked < slow.cap, slow.runs
+    assert abs(worked - seconds) <= _UNIT + 1e-9, (seconds, slow.runs)
 
 
 def _timeouts(log: list[dict]) -> list[tuple[str, str]]:
@@ -1527,15 +1561,15 @@ def test_a_new_reader_past_its_budget_stops_and_the_0_31_0_verdict_stands():
     """
     # the git config act is authorized, so the 0.31.0 reader's verdict is allow and the new
     # reader runs (where that verdict is deny, it does not run at all)
-    slow = _SlowReader()
+    clock = _ManualClock()
+    slow = _SlowReader(clock)
     tmp, box = _sandbox(inproc=True)
-    with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+    with tmp, _reader_timing(budget=0.3, ceiling=5.0, clock=clock), _new_reader(slow):
         box.prompt(_GIT_CONFIG_OK)
-        proc, elapsed = _pre_tool_use_inproc(box, 'git config --global user.name foo')
+        proc = _pre_tool_use_inproc(box, 'git config --global user.name foo')
         _allowed_silently(proc)
         log = box.log()
-    assert elapsed < 0.3 + 0.7, elapsed
-    assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+    _stopped_after(slow, 0.3)
     assert _decisions(log) == [(4, 'allow')], log
     assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
     assert _reader_failures(log, 'new') == [], log
@@ -1556,22 +1590,22 @@ def test_the_new_reader_runs_only_in_the_time_the_0_31_0_reader_leaves():
     git = gate.Act(4, 'shell', 'user.name', 'git config --global user.name')
     for delay, runs in ((0.7, True), (1.3, False)):
         order: list[str] = []
-        slow = _SlowReader(order=order)
+        clock = _ManualClock()
+        slow = _SlowReader(clock, order=order)
         tmp, box = _sandbox(inproc=True)
         with (
             tmp,
-            _reader_timing(budget=5.0, ceiling=1.0),
+            _reader_timing(budget=5.0, ceiling=1.0, clock=clock),
             _new_reader(slow),
-            _frozen_reader(_FakeReader([git], delay=delay, order=order)),
+            _frozen_reader(_FakeReader([git], delay=delay, order=order, clock=clock)),
         ):
             box.prompt(_GIT_CONFIG_OK)
-            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            proc = _pre_tool_use_inproc(box, 'echo ok')
             _allowed_silently(proc)
             log = box.log()
         assert order == (['0.31.0', 'new'] if runs else ['0.31.0']), (delay, order)
-        assert elapsed < max(delay, 1.0) + 0.4, (delay, elapsed)
-        if runs:
-            assert slow.runs[0] < 1.0 - delay + 0.3, (delay, slow.runs)
+        if runs:  # stopped by the ceiling with most of its 5 s budget left
+            _stopped_after(slow, 1.0 - delay)
         assert _decisions(log) == [(4, 'allow')], log
         assert _timeouts(log) == [('new', 'ReaderTimeoutError')], (delay, log)
 
@@ -1588,7 +1622,7 @@ def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
     harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
     reading, which runs the new reader again and decides without the hook's deadline."""
-    return _pre_tool_use_inproc(box, command)[0]
+    return _pre_tool_use_inproc(box, command)
 
 
 class _CountingReader:
@@ -1679,15 +1713,15 @@ def test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why():
         (GO_ON, 'echo ok', []),
         (_GIT_CONFIG_OK, 'git config --global user.name foo', [(4, 'allow')]),
     ):
-        slow = _SlowReader()
+        clock = _ManualClock()
+        slow = _SlowReader(clock)
         tmp, box = _sandbox(inproc=True)
-        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(slow):
+        with tmp, _reader_timing(budget=0.3, ceiling=5.0, clock=clock), _new_reader(slow):
             box.prompt(prompt)
-            proc, elapsed = _pre_tool_use_inproc(box, command)
+            proc = _pre_tool_use_inproc(box, command)
             _allowed_silently(proc)
             log = box.log()
-        assert elapsed < 0.3 + 0.7, elapsed
-        assert len(slow.runs) == 1 and slow.runs[0] < 0.3 + 0.5, slow.runs
+        _stopped_after(slow, 0.3)
         assert _decisions(log) == decisions, log
         assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
         tmp, box = _sandbox(inproc=True)
@@ -1702,24 +1736,33 @@ def test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why():
     # six acts of the new reader alone, each taking 0.15 s to authorize, against 0.3 s
     many = [gate.Act(3, 'shell', f'V{k}', f'setx V{k}') for k in range(6)]
     real = gate.authorizing_sentence
+    clock = _ManualClock()
+    authorized: list[str] = []
 
     def slow_authorizing(prompt, act):
         if act.key and act.key.startswith('V'):
-            time.sleep(0.15)
+            authorized.append(act.key)
+            clock.advance(0.15)
             return None
         return real(prompt, act)
 
     tmp, box = _sandbox(inproc=True)
     gate.authorizing_sentence = slow_authorizing
     try:
-        with tmp, _reader_timing(budget=0.3, ceiling=5.0), _new_reader(_CountingReader(many)):
+        with (
+            tmp,
+            _reader_timing(budget=0.3, ceiling=5.0, clock=clock),
+            _new_reader(_CountingReader(many)),
+        ):
             box.prompt(GO_ON)
-            proc, elapsed = _pre_tool_use_inproc(box, 'echo ok')
+            proc = _pre_tool_use_inproc(box, 'echo ok')
             _allowed_silently(proc)
             log = box.log()
     finally:
         gate.authorizing_sentence = real
-    assert elapsed < 0.3 + 0.15 + 0.4, elapsed
+    # the deadline stopped the deciding with acts left: no more than the 0.3 s budget and
+    # the one act under way when it passed
+    assert len(authorized) * 0.15 <= 0.3 + 0.15 < len(many) * 0.15, authorized
     assert _decisions(log) == [], log
     assert _timeouts(log) == [('new', 'ReaderTimeoutError')], log
 
@@ -1842,22 +1885,39 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
         assert remote == [], remote
 
 
-def _hook_rounds(command: str, env: dict) -> dict[str, list[float]]:
-    """The 0.31.0 hook and this hook on `command`, run as subprocesses in the order 0.31.0,
-    new, new, 0.31.0; each run must deny. Their wall times by version."""
+_RATIO_ROUNDS = 3  # rounds of the two hooks in each CPU ratio comparison
+
+
+def _least_round_ratio(env: dict, command: str) -> tuple[float, dict[str, list[float]]]:
+    """The 0.31.0 hook and this hook on `command`, run as subprocesses in turn, 0.31.0 then
+    new, `_RATIO_ROUNDS` times; each run must deny, and the 0.31.0 hook's least CPU time must be
+    `_measured`. The least ratio of new to 0.31.0 CPU time within one round (`_hook_run`), and
+    every reading.
+
+    Load adds CPU time to a run unevenly (a hyperthread sibling's work, cache contention):
+    with one reading of each, the setenv test once read new 8.56 s against 0.31.0 5.31 s, a
+    ratio of 1.61, on code that then passed 3 runs of 3 alone. The two runs of one round
+    share a spell of load, which runs of different rounds do not: under a burner on every
+    logical CPU, the least reading of each side, taken from different rounds, read 2.20 s
+    against 1.125 s (1.96) on a 24 KB word, while the least ratio within a round read 1.14
+    (2026-12-23). A hook that does twice the work reads above 1.5 in every round idle."""
     seconds: dict[str, list[float]] = {'0.31.0': [], 'new': []}
-    for version in ('0.31.0', 'new', 'new', '0.31.0'):
-        decision, took = _hook_run(FROZEN_FILE if version == '0.31.0' else SCRIPT, env, command)
-        assert decision == 'deny', (version, decision)
-        seconds[version].append(took)
-    return seconds
+    for _ in range(_RATIO_ROUNDS):
+        for version, script in (('0.31.0', FROZEN_FILE), ('new', SCRIPT)):
+            decision, took = _hook_run(script, env, command)
+            assert decision == 'deny', (version, decision)
+            seconds[version].append(took)
+    _measured(min(seconds['0.31.0']))
+    ratio = min(new / base for base, new in zip(seconds['0.31.0'], seconds['new'], strict=True))
+    return ratio, seconds
 
 
 def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook():
     """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
     68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
     (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
-    now decides first, so the new reader does not run here; compared by ratio, in one run."""
+    now decides first, so the new reader does not run here; compared by ratio, the least ratio
+    of interleaved runs (`_least_round_ratio`)."""
     command = (
         ''.join(f'setx A{k} 1;' for k in range(18000))
         + '\n'
@@ -1866,56 +1926,187 @@ def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook(
     )
     tmp, box = _sandbox()
     with tmp:
-        seconds = _hook_rounds(command, box.env())
-    assert sum(seconds['new']) <= 1.1 * sum(seconds['0.31.0']), seconds
+        ratio, seconds = _least_round_ratio(box.env(), command)
+    assert ratio <= 1.1, seconds
 
 
-def _largest_check_interval(call) -> float:
-    """The largest interval, in seconds, between two deadline checks while `call()` runs under
-    a deadline that does not pass (its start and its end count)."""
-    perf = time.perf_counter
-    reads: list[float] = []
+# Loop iterations of Python code that one deadline check of the new reader may cover. A pass
+# checks before every CHECK_EVERY-th item it reads (`_tick`, `_paced`) and loops at most six
+# times per item: its own loop, `_paced`'s, and `program_name`'s four suffixes. Eight times
+# CHECK_EVERY leaves two loops per item of room for the code between two passes.
+_WORK_PER_CHECK = 8 * gate.CHECK_EVERY
+# Items (runs, lines, words) in each input of the longest-pass test: a pass that skips its
+# checks reads them all between two checks, four times what one check may cover.
+_PAST_ONE_CHECK = 4 * _WORK_PER_CHECK
+# Passes that `_checkpoint` counts as one unit, each one walk over a word, a command's words or
+# the text, whose loops are not counted: a descriptor head's subscript (`_bash_descriptor_head`),
+# the text kept between backslash-newline pairs (`scan`'s join) and a wrapper's arguments joined
+# into its command (`_wrapper_inner`'s joins).
+_ONE_UNIT_PASSES = frozenset(
+    {'_bash_descriptor_head', 'scan.<locals>.<genexpr>', '_wrapper_inner.<locals>.<genexpr>'}
+)
 
-    def clock() -> float:
-        now = perf()
-        reads.append(now)
-        return now
 
+class _TooMuchWork(BaseException):
+    """Raised inside the reader once its work since the last deadline check passes
+    `_WORK_PER_CHECK`: the read stops there, and as a BaseException it passes the reader's
+    own `except Exception`."""
+
+
+class _Work:
+    """A spy on the new reader's deadline checks and on the work it does between them.
+
+    The gate's clock is replaced: `_checkpoint` reads it to check the deadline and for nothing
+    else, so each read is one check (and so is `_new_reader_deadline`'s one read, at the start).
+    It returns the number of checks so far, so a deadline is a number of checks, and no clock
+    decides when the reader stops. The work is the loop iterations of Python code, anywhere
+    (`sys.monitoring` JUMP events that go backward), since the last check, except in
+    `_ONE_UNIT_PASSES`. Each check also notes this thread's CPU time, for the one assertion on
+    time that is left (`_GAP_LIMIT`)."""
+
+    def __init__(self) -> None:
+        self.checks = 0
+        self.since = 0  # loop iterations since the last check
+        self.largest = 0  # the most loop iterations between two checks (start and end count)
+        self.cpu = [time.thread_time()]
+
+    def jump(self, code, source: int, target: int):
+        if target >= source:
+            return None  # a forward jump: no loop goes round
+        if code.co_qualname in _ONE_UNIT_PASSES:
+            return sys.monitoring.DISABLE
+        self.since += 1
+        if self.since > _WORK_PER_CHECK:
+            self.largest = max(self.largest, self.since)
+            raise _TooMuchWork
+        return None
+
+    def clock(self) -> float:
+        self.largest = max(self.largest, self.since)
+        self.since = 0
+        self.checks += 1
+        self.cpu.append(time.thread_time())
+        return float(self.checks)
+
+    def largest_cpu(self) -> float:
+        """The largest interval of this thread's CPU time between two checks."""
+        return max(b - a for a, b in itertools.pairwise(self.cpu))
+
+
+@contextlib.contextmanager
+def _counting_work(deadline: float | None = None):
+    """A `_Work` spy for the block. `deadline`, when given, is set as the gate's deadline (a
+    number of checks), for a pass called outside `_read_in_time`, where none is set."""
+    work = _Work()
+    monitoring = sys.monitoring
+    tool = next(k for k in range(6) if monitoring.get_tool(k) is None)
+    monitoring.use_tool_id(tool, 'owner-acts-gate work between checks')
     saved = gate._clock, gate._deadline
-    gate._clock, gate._deadline = clock, perf() + 10_000.0
+    gate._clock = work.clock
+    if deadline is not None:
+        gate._deadline = deadline
+    monitoring.register_callback(tool, monitoring.events.JUMP, work.jump)
+    monitoring.set_events(tool, monitoring.events.JUMP)
     try:
-        start = perf()
-        call()
-        end = perf()
+        yield work
     finally:
+        monitoring.set_events(tool, 0)
+        monitoring.register_callback(tool, monitoring.events.JUMP, None)
+        monitoring.free_tool_id(tool)
+        monitoring.restart_events()  # the locations `jump` disabled
         gate._clock, gate._deadline = saved
-    points = [start, *reads, end]
-    return max(b - a for a, b in itertools.pairwise(points))
+        work.clock()  # the end counts as a check
 
 
-def test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second():
+def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work():
     """A wrapper's quoted argument of several MB kept `_family_tokens` from checking the
     deadline for seconds while it built its lists, and `! ` repeated 500,000 times kept
     `_program_index` from checking it for 0.45 to 0.92 s on one command (2026-11-22
-    verification). Each now checks the deadline as it goes."""
-    mb = 1024 * 1024
+    verification); the gate at 8bb5b37 read 4.8 to 5.0 s of CPU between two checks. Each now
+    checks the deadline as it goes.
+
+    Held by state, not by time: between two deadline checks each pass goes round its loops at
+    most `_WORK_PER_CHECK` times, on inputs of `_PAST_ONE_CHECK` items, so a pass that skips its
+    checks does at least four times that. The gate at 8bb5b37 fails here (`runs`, `program
+    index`). A regular-expression search runs in C, where the spy sees no work: the next test
+    holds the windowed searches (`one run` here) by the windows they read."""
+    n = _PAST_ONE_CHECK
     program = 'git config --global user.name foo'
-    bang = gate.scan('! ' * 500_000 + program, 'bash').commands[0]
-    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * 500_000, 'bash').commands[0], 0)
-    slow = []
+    bang = gate.scan('! ' * n + program, 'bash').commands[0]
+    pwsh = gate._args(gate.scan('pwsh ' + 'a ' * n, 'bash').commands[0], 0)
+    heavy = []
     for name, call in (
-        ('runs', lambda: gate._family_tokens('a ' * (4 * mb))),
-        ('lines', lambda: gate._family_tokens('--global\n' * (8 * mb // 9))),
-        ('one run', lambda: gate._family_tokens('a' * (8 * mb) + ' plugin config')),
+        ('runs', lambda: gate._family_tokens('a ' * n)),
+        ('lines', lambda: gate._family_tokens('--global\n' * n)),
+        ('one run', lambda: gate._family_tokens('a' * (8 * gate.SEARCH_WINDOW) + ' plugin config')),
         ('program index', lambda: gate._program_index(bang)),
         ('arguments', lambda: gate._args(bang, 0)),
         ('powershell wrapper', lambda: gate._wrapper_inner('pwsh', pwsh)),
         ('registry', lambda: gate._registry_env_act('reg', pwsh)),
     ):
-        interval = _largest_check_interval(call)
-        if interval >= 0.3:
-            slow.append((name, round(interval, 3)))
-    assert slow == [], slow
+        with _counting_work(deadline=math.inf) as work:
+            try:
+                call()
+            except _TooMuchWork:
+                pass
+        if work.largest > _WORK_PER_CHECK:
+            heavy.append((name, work.largest))
+    assert heavy == [], heavy
+
+
+class _Searches:
+    """A stand-in for one of the gate's compiled patterns that notes, for each `search`, the
+    span it reads and the number of deadline checks made before it (`_Work.checks`)."""
+
+    def __init__(self, pattern: re.Pattern, work: _Work) -> None:
+        self.pattern = pattern
+        self.work = work
+        self.calls: list[tuple[int, int]] = []  # (characters read, checks before the search)
+
+    def search(self, value: str, pos: int = 0, endpos: int = sys.maxsize):
+        endpos = min(endpos, len(value))
+        self.calls.append((endpos - pos, self.work.checks))
+        return self.pattern.search(value, pos, endpos)
+
+
+def test_the_windowed_searches_check_the_deadline_once_per_window():
+    """A wrapper's quoted argument of several MB is searched for `setx` (`_family_tokens`) and
+    for a governed file name (`_wrapper_acts`) one `SEARCH_WINDOW` at a time, with a deadline
+    check before each window (`_search_in_windows`). A search of the whole argument at once runs
+    in C, past every check, for as long as the argument is long (0.66 s for 8 MB on one laptop,
+    2026-12-19).
+
+    Held by state, not by time: each pattern is replaced by a stand-in that notes what each
+    search reads, and over an argument of eight windows each search reads at most one window
+    and its reach, the searches cover the argument, and the deadline was checked before each."""
+    value = 'a' * (8 * gate.SEARCH_WINDOW)
+    windows = len(value) // gate.SEARCH_WINDOW
+    reach = 64  # `_search_in_windows`'s default
+    rows = (
+        ('_SETX_TOKEN', lambda: gate._family_tokens(value)),
+        ('_GOVERNED_NAME', lambda: gate._wrapper_acts(None, [gate.Token(value, True)], None, 0)),
+    )
+    wrong = []
+    for name, call in rows:
+        saved = getattr(gate, name)
+        with _counting_work(deadline=math.inf) as work:
+            searches = _Searches(saved, work)
+            setattr(gate, name, searches)
+            try:
+                call()
+            finally:
+                setattr(gate, name, saved)
+        spans = [span for span, _ in searches.calls]
+        checks = [before for _, before in searches.calls]
+        if len(searches.calls) < windows:
+            wrong.append((name, 'searches', len(searches.calls)))
+        if max(spans, default=0) > gate.SEARCH_WINDOW + reach:
+            wrong.append((name, 'longest search', max(spans)))
+        if sum(spans) < len(value):
+            wrong.append((name, 'characters searched', sum(spans)))
+        if any(b <= a for a, b in itertools.pairwise([0, *checks])):
+            wrong.append((name, 'checks before each search', checks))
+    assert wrong == [], wrong
 
 
 def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
@@ -1941,8 +2132,39 @@ def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
         ], box.log()
 
 
+def _child_cpu_seconds(proc: subprocess.Popen) -> float:
+    """The CPU time, user and kernel, of `proc`, a child that has ended and whose process
+    handle is still open (Windows); elsewhere `_hook_run` reads it from the children's
+    resource usage."""
+    import ctypes
+    from ctypes import wintypes
+
+    times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    handle = wintypes.HANDLE(int(proc._handle))  # type: ignore[attr-defined]
+    if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ticks = sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in times[2:])
+    return ticks / 10_000_000  # FILETIME counts 100 ns
+
+
+def _measured(base_seconds: float) -> None:
+    """The 0.31.0 hook's CPU time is large enough for a ratio to mean something: a reading of
+    a few clock steps (15.6 ms on Windows) is a launcher's, not the hook's, and against it any
+    ratio passes or fails by chance."""
+    assert base_seconds >= 0.1, f'the 0.31.0 hook measured {base_seconds} s of CPU'
+
+
 def _hook_run(script: Path, env: dict, command: str) -> tuple[str, float]:
-    """One PreToolUse run of a hook script as a subprocess: its decision and wall time."""
+    """One PreToolUse run of a hook script as a subprocess: its decision and its CPU time in
+    seconds, user and kernel. The ratio tests compare CPU time, not wall time: a loaded
+    machine stretches one run's wall time and not the other's, while the work each hook
+    does, which is what they bound, does not change with load. The child is the base
+    interpreter (`sys._base_executable`): a virtual environment's `python.exe` on Windows is
+    a launcher that starts the interpreter as its own child, and its CPU time would be the
+    launcher's, near zero."""
     raw = json.dumps(
         {
             'session_id': SESSION,
@@ -1952,17 +2174,30 @@ def _hook_run(script: Path, env: dict, command: str) -> tuple[str, float]:
             'cwd': str(HERE),
         }
     ).encode('utf-8')
-    start = time.perf_counter()
-    proc = subprocess.run(  # noqa: S603 - fixed argv
-        [sys.executable, str(script), '--pre-tool-use'],
-        input=raw,
-        capture_output=True,
+    if os.name != 'nt':
+        import resource
+
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    interpreter = getattr(sys, '_base_executable', None) or sys.executable
+    with subprocess.Popen(  # noqa: S603 - fixed argv
+        [interpreter, str(script), '--pre-tool-use'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         env=env,
-        timeout=120,
-    )
-    seconds = time.perf_counter() - start
-    assert proc.returncode == 0, proc
-    out = json.loads(proc.stdout.decode('utf-8')) if proc.stdout.strip() else {}
+    ) as child:
+        try:
+            stdout, stderr = child.communicate(raw, timeout=120)  # a hang guard only
+        except subprocess.TimeoutExpired:
+            child.kill()
+            raise
+        if os.name == 'nt':
+            seconds = _child_cpu_seconds(child)
+        else:
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            seconds = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+    assert child.returncode == 0, (child.returncode, stdout, stderr)
+    out = json.loads(stdout.decode('utf-8')) if stdout.strip() else {}
     decision = out.get('hookSpecificOutput', {}).get('permissionDecision', 'allow')
     return decision, seconds
 
@@ -1973,7 +2208,8 @@ def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
     2026-11-21, one laptop, through the hook: 24,000 digits before `>` took 10.8 s and the
     0.31.0 hook 0.3 s; a plain word of 16,000 characters, 10.3 s and 5.1 s. The new reader
     now reads a long word in linear time and runs after the 0.31.0 reader, within its budget.
-    The two hooks run in the same test, one after the other, and are compared by ratio.
+    The two hooks run in the same test, in turn, and are compared by ratio, the least ratio of
+    a round (`_least_round_ratio`).
     """
     program = 'git config --global user.name foo'
     commands = (program + ' ' + '1' * 24000 + '>f', program + ' ' + 'a' * 16000)
@@ -1981,10 +2217,8 @@ def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
     with tmp:
         env = box.env()
         for command in commands:
-            base, base_seconds = _hook_run(FROZEN_FILE, env, command)
-            new, new_seconds = _hook_run(SCRIPT, env, command)
-            assert (base, new) == ('deny', 'deny'), (base, new)
-            assert new_seconds <= 1.5 * base_seconds, (len(command), new_seconds, base_seconds)
+            ratio, seconds = _least_round_ratio(env, command)
+            assert ratio <= 1.5, (len(command), seconds)
 
 
 _SETENV_CALL = '[Environment]::SetEnvironmentVariable('
@@ -1995,16 +2229,14 @@ def test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_t
 
     2026-11-21 review, through the hook, interleaved: the 0.31.0 hook denied the 61.6 KB command
     in about 5 s and the gate took 9.7 to 10.2 s, once past its deadline. Each call's arguments
-    were read to the end of the text, a pass with no deadline check (`_setenv_acts`).
+    were read to the end of the text, a pass with no deadline check (`_setenv_acts`). Compared
+    by ratio, the least ratio of interleaved runs (`_least_round_ratio`).
     """
     command = (_SETENV_CALL + 'a,b,c ') * 1400
     tmp, box = _sandbox()
     with tmp:
-        env = box.env()
-        base, base_seconds = _hook_run(FROZEN_FILE, env, command)
-        new, new_seconds = _hook_run(SCRIPT, env, command)
-    assert (base, new) == ('deny', 'deny'), (base, new)
-    assert new_seconds <= 1.5 * base_seconds, (new_seconds, base_seconds)
+        ratio, seconds = _least_round_ratio(box.env(), command)
+    assert ratio <= 1.5, seconds
 
 
 def _rep(segment: str, size: int, head: str = '', tail: str = '') -> str:
@@ -2041,60 +2273,68 @@ _ADVERSARIAL = {
     'wrapped claude options': lambda n: ('bash', _rep('claude -claude ', n, "bash -c '", "'")),
     'eval': lambda n: ('bash', _rep('a ', n, 'eval eval eval eval eval eval ')),
 }
-_GAP_LIMIT = 0.5  # seconds between two deadline checks of the new reader
-_READ_LIMIT = 5.0  # seconds for the new reader to read 256 KB
+# CPU seconds between two deadline checks of the new reader: the one assertion on time left in
+# these tests. Work done inside one call into C (a regular-expression search, resolving a path
+# on disk) goes round no Python loop, so `_Work` does not see it, and three such units ran for
+# seconds before (a backtracking pattern, 0.84 s on 55 KB; a deep path resolved, 22 s on 32 KB).
+# On one laptop the largest interval read 0.05 s at 256 KB idle; full load stretched CPU time
+# about 4.5 times (2026-12-23).
+_GAP_LIMIT = 0.5
 # Linear, but each governed name in a word is a path resolved on disk, about 1 ms: 256 KB of
-# `CLAUDE.md/` is 26,000 of them, past the budget, so only the interval is held there.
+# `CLAUDE.md/` is 26,000 of them, so the read is given a deadline of CHECK_EVERY checks there,
+# and may stop at it.
 _PAST_THE_BUDGET = frozenset({'path names'})
 
 
-def _checkpoint_gaps(command: str, shell: str, budget: float) -> tuple[float, bool, list]:
-    """The new reader on `command` with a deadline of `budget` seconds: the largest interval
-    between two of its deadline checks (its start and its end count), whether it finished
-    before the deadline, and its acts."""
-    perf = time.perf_counter
-    reads: list[float] = []
-
-    def clock() -> float:
-        now = perf()
-        reads.append(now)
-        return now
-
+def _read_by_state(command: str, shell: str, checks: float = math.inf) -> tuple[str, list, _Work]:
+    """The new reader on `command` under `_counting_work`, with a deadline `checks` deadline
+    checks away: how it stopped ('finished', 'deadline' or 'too much work', when the work
+    between two checks passed `_WORK_PER_CHECK`), its acts and the spy."""
     acts: list = []
-    with _reader_timing(budget=budget, ceiling=10_000.0, clock=clock), _gate_state():
-        start = perf()
+    with _reader_timing(budget=checks, ceiling=math.inf), _gate_state(), _counting_work() as work:
         try:
             acts = gate._read_in_time(command, shell, None, None)
-            finished = True
+            stop = 'finished'
         except gate.ReaderTimeoutError:
-            finished = False
-        points = [start, *reads, perf()]
-    return max(b - a for a, b in itertools.pairwise(points)), finished, acts
+            stop = 'deadline'
+        except _TooMuchWork:
+            stop = 'too much work'
+    return stop, acts, work
 
 
 def test_every_pass_of_the_new_reader_checks_its_deadline_often():
-    """No pass of the new reader runs for long between two checks of its deadline.
+    """No pass of the new reader does much work between two checks of its deadline.
 
     2026-11-21 review: `_setenv_acts` read each `SetEnvironmentVariable(` call's arguments to the
     end of the text when no `)` closed it, with no deadline check, in time that grew with the
     square of the text, so the new reader ran 5 s past its deadline on 61.6 KB. Each pass now
-    checks the deadline at least every few thousand characters or per unit of work, and reads
-    these 256 KB inputs within `_READ_LIMIT` (all but `_PAST_THE_BUDGET`).
+    checks the deadline at least every CHECK_EVERY characters or items, or per unit of work.
+
+    Held by state: on each 256 KB input the reader goes round its loops at most
+    `_WORK_PER_CHECK` times between two checks, and reads the whole input (returns) or, in
+    `_PAST_THE_BUDGET`, stops at its deadline, counted in checks. A pass over these inputs reads
+    over 100,000 characters or words, so one that skips its checks passes the bound. The CPU
+    time between two checks is held under `_GAP_LIMIT` for the work no loop count sees.
     """
-    slow = []
+    heavy = []
     for name, build in _ADVERSARIAL.items():
         shell, command = build(256 * 1024)
-        gap, finished, _acts = _checkpoint_gaps(command, shell, _READ_LIMIT)
-        if gap > _GAP_LIMIT or not (finished or name in _PAST_THE_BUDGET):
-            slow.append((name, round(gap, 3), finished))
-    assert slow == [], slow
+        past = name in _PAST_THE_BUDGET
+        stop, _acts, work = _read_by_state(command, shell, gate.CHECK_EVERY if past else math.inf)
+        ends = ('finished', 'deadline') if past else ('finished',)
+        if stop not in ends or work.largest > _WORK_PER_CHECK or work.largest_cpu() > _GAP_LIMIT:
+            heavy.append((name, stop, work.largest, round(work.largest_cpu(), 3)))
+    assert heavy == [], heavy
 
 
 def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
     """A wrapper's quoted argument of 55 KB, `git config ` repeated, is searched for a family's
     program token without a long pass: the 0.31.1 pattern backtracked over the rest of the line
     from each `git`, 0.84 s with no deadline check (2026-11-21 review), and four times the text
-    took about sixteen times as long. Without `--global` it is no act; with it, family 4."""
+    took about sixteen times as long. That search ran inside one call into C, so the CPU time
+    between two checks (`_GAP_LIMIT`) is what catches it; the work between two checks
+    (`_WORK_PER_CHECK`) catches a pass over the words that skips its checks. Without `--global`
+    it is no act; with it, family 4."""
     for inner, wrapper in (
         ('git config ' * 5000, 'bash -c'),
         ('git config ' * 20000, 'bash -c'),
@@ -2102,8 +2342,11 @@ def test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time():
     ):
         for tail, family_4 in (('', False), ('--global x y', True)):
             command = f"{wrapper} '{inner}{tail}'"
-            gap, finished, acts = _checkpoint_gaps(command, 'bash', _READ_LIMIT)
-            assert finished and gap < _GAP_LIMIT, (wrapper, tail, gap, finished)
+            stop, acts, work = _read_by_state(command, 'bash')
+            gap = work.largest_cpu()
+            assert stop == 'finished', (wrapper, tail, stop, work.largest)
+            assert work.largest <= _WORK_PER_CHECK, (wrapper, tail, work.largest)
+            assert gap < _GAP_LIMIT, (wrapper, tail, gap)
             assert any(a.family == 4 for a in acts) is family_4, (wrapper, tail, acts)
 
 
@@ -2123,9 +2366,21 @@ def test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normali
             assert gate.governed_target(detour, None, gate.MAX_SHELL_PATH) == 'CLAUDE.md'
             assert gate.governed_target(detour, None) == 'CLAUDE.md'
             deep = base + '/' + 'a/' * 600 + 'CLAUDE.md'
-            start = time.perf_counter()
-            assert gate.governed_target(deep, None, gate.MAX_SHELL_PATH) is None
-            assert time.perf_counter() - start < 0.05
+            # never resolved on disk: no path key is made for the deep word, only for the
+            # governed files it is compared with
+            keyed: list[str] = []
+            real_path_key = gate._path_key
+
+            def path_key(path, resolve=True):
+                keyed.append(os.fspath(path))
+                return real_path_key(path, resolve)
+
+            gate._path_key = path_key
+            try:
+                assert gate.governed_target(deep, None, gate.MAX_SHELL_PATH) is None
+            finally:
+                gate._path_key = real_path_key
+            assert all(len(k) <= gate.MAX_SHELL_PATH for k in keyed), [len(k) for k in keyed]
             assert gate.governed_target(base + '/CLAUDE.md', None, gate.MAX_SHELL_PATH)
             assert [
                 (a.family, a.arm) for a in gate.read_shell_acts(f'touch {deep}', 'bash', None)
@@ -2358,7 +2613,8 @@ if __name__ == '__main__':
     test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
     test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
     test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
-    test_the_longest_passes_check_the_deadline_within_a_fraction_of_a_second()
+    test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
+    test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
     test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()

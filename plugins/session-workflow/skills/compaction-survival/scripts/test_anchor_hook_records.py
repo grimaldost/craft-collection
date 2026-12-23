@@ -73,7 +73,7 @@ def _run(script: Path, stdin: str, data: Path, args=(), extra: dict | None = Non
         capture_output=True,
         encoding='utf-8',
         env=_env(data, extra),
-        timeout=30,
+        timeout=60,
     )
 
 
@@ -109,7 +109,7 @@ def _before_script(dest: Path) -> Path | None:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
             ['git', '-C', str(HERE), 'cat-file', '-p', BEFORE_RECORDS_BLOB],  # noqa: S607
             capture_output=True,
-            timeout=30,
+            timeout=60,
             env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
         )
     except (OSError, subprocess.SubprocessError):
@@ -460,7 +460,7 @@ def test_an_undecodable_or_unparseable_stdin_is_a_bad_payload():
             input=b'{"source": "compact", "x": "\xff"}',
             capture_output=True,
             env=_env(data),
-            timeout=30,
+            timeout=60,
         )
         assert proc.returncode == 0 and proc.stdout == b'', (proc.stdout, proc.stderr)
         _one(_central(data), 'bad-payload', '', 'unknown')

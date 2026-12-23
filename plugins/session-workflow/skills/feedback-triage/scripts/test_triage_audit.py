@@ -564,9 +564,9 @@ for heading in (
     '### T1 (' + 'ATTACK + HIGH; ' * 2000 + 'x)',
     '### T1 (' + ('+' + '*' * 20) * 200 + 'x',
 ):
-    start = time.perf_counter()
+    start = time.thread_time()
     ta.routed_rows(heading + '\\n')
-    print(f'{heading[:12]!r} {time.perf_counter() - start:.4f}', flush=True)
+    print(f'{heading[:12]!r} {time.thread_time() - start:.4f}', flush=True)
 """
 
 
@@ -579,10 +579,10 @@ def test_a_hostile_heading_is_read_in_linear_time():
             [sys.executable, '-c', _HOSTILE_TIMING, str(SCRIPT.parent)],
             capture_output=True,
             encoding='utf-8',
-            timeout=20,
+            timeout=60,  # a hang guard only; the verdict is each heading's CPU time
         )
     except subprocess.TimeoutExpired as exc:
-        raise AssertionError(f'hostile headings did not finish in 20 s: {exc.stdout!r}') from exc
+        raise AssertionError(f'hostile headings did not finish in 60 s: {exc.stdout!r}') from exc
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.splitlines()
     assert len(lines) == 5, proc.stdout
