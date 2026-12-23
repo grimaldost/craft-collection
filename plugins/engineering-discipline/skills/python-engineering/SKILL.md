@@ -336,9 +336,9 @@ uv python pin 3.14              # Pin project to Python 3.14
 Modern Python projects include configuration files for AI coding assistants.
 These are committed to the repo and provide persistent project context.
 
-- **`CLAUDE.md`** — Read by Claude Code at conversation start. Include
+- **`CLAUDE.md`** — Read by Claude Code at conversation start (many other harnesses read `AGENTS.md`). Include
   build/test commands, architecture decisions, code style preferences.
-  Keep under ~50 concise instructions. Use `/init` to auto-generate.
+  Keep under ~50 concise instructions. Use `/init` to auto-generate where it exists, else write it by hand.
 - **`.cursor/rules/*.mdc`** — Cursor rules with frontmatter-based glob
   matching (e.g., scope rules to `app/routers/*.py`).
 - **`.github/copilot-instructions.md`** — Repo-level instructions for
@@ -385,7 +385,7 @@ Exhaustive templates and patterns — read on demand:
 
 > **last-reviewed: 2026-06-04.** Pinned versions live in `stack.toml` — the
 > single source of truth this skill cites instead of repeating numbers in prose.
-> When exact current versions matter, verify against PyPI / context7 at the
+> When exact current versions matter, verify against PyPI / context7 (where mounted) at the
 > point of use; a pinned floor can lag the latest release.
 
 Bundled scripts (`scripts/`):
@@ -398,7 +398,7 @@ python scripts/check_versions.py         # compare stack.toml pins to latest on 
 
 **Freshness loop (Tier 3).** `check_versions.py` detects drift (exits non-zero
 when a pin is behind a newer minor/major); a monthly CI cron opens a drift
-issue; the **`/refresh-stack`** command reviews each changelog and proposes the
+issue; the **`/refresh-stack`** command (ask for the refresh-stack skill by name where there are no slash commands) reviews each changelog and proposes the
 `stack.toml` + guidance updates for you to approve — mechanical bumps applied on
 approval, guidance edits never auto-applied. See `references/currency_review.md`
 for the full review checklist.

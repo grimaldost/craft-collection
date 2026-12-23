@@ -6,6 +6,21 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.6.5] - 2026-12-20
+
+### Changed
+
+- **The skills state what they need from the harness and what they do without it.**
+  `refresh-stack` says that its manual-only frontmatter flag and its slash command are Claude
+  Code mechanisms and that elsewhere it starts only when the user asks for it by name; it names
+  the sibling skill folder to use when `CLAUDE_PLUGIN_ROOT` is unset, and the page fetch and
+  the context7 lookup each have a fallback (any fetching tool or `curl`; PyPI and the
+  changelogs). `python-engineering` notes that `CLAUDE.md` is Claude Code's file, that many
+  other harnesses read `AGENTS.md`, and that `/init` and `/refresh-stack` have a manual
+  equivalent where there are no slash commands; its `ai_config.md` reference says the same of
+  `/init`. No script and no hook changes; the hooks digest is unchanged. Word budgets raised by
+  the text added: `refresh-stack` 484 to 543, `python-engineering` 2314 to 2341.
+
 ## [0.6.4] - 2026-12-08
 
 ### Fixed
