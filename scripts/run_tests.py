@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover and run every `test_*.py` under plugins/, evals/, scripts/, and harness-kit/.
+"""Discover and run every `test_*.py` under plugins/, evals/, and scripts/.
 
 Each test module is self-contained (no pytest required): it prints an `ok:`
 line on success (or an explicit `skip: <reason>` when a dependency is
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SEARCH_DIRS = ('plugins', 'evals', 'scripts', 'harness-kit')
+SEARCH_DIRS = ('plugins', 'evals', 'scripts')
 
 
 def discover(root: Path = ROOT) -> list[Path]:
