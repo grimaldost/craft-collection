@@ -38,9 +38,14 @@ records = [
 # next patch version, the lowest version a next release can have, so the first release made
 # under the convention is the first one judged. A new plugin adds its own row, with `since` at
 # its first version.
+#
+# engineering-discipline's floor is raised past that, to 0.7.0: the release commits of 0.6.4 and
+# 0.6.5 also change content outside the release metadata. Their tags are annotated, sit on the
+# right merge commits and are not rewritten. The floor also leaves 0.6.2, whose release commit
+# went in through a fix pull request, and 0.6.3 unjudged.
 [release]
 tag_prefix = [
-    { prefix = "plugins/engineering-discipline/", tag = "engineering-discipline--v", since = "engineering-discipline--v0.6.2" },
+    { prefix = "plugins/engineering-discipline/", tag = "engineering-discipline--v", since = "engineering-discipline--v0.7.0" },
     { prefix = "plugins/experiment-discipline/", tag = "experiment-discipline--v", since = "experiment-discipline--v0.3.6" },
     { prefix = "plugins/humblepowers/", tag = "humblepowers--v", since = "humblepowers--v0.18.1" },
     { prefix = "plugins/session-workflow/", tag = "session-workflow--v", since = "session-workflow--v0.26.1" },

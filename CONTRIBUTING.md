@@ -369,8 +369,16 @@ Tag each release with the grammar `claude plugin tag` produces — an annotated
 `<plugin>--v<X.Y.Z>`:
 
 ```bash
-claude plugin tag plugins/<plugin> --push   # tags HEAD after validating plugin.json
+claude plugin tag plugins/<plugin>   # tags HEAD after validating plugin.json; does not push
+GITHUB_REPOSITORY=grimaldost/craft-collection \
+  uvx --from "git+https://github.com/grimaldost/railform@<pin>" railform release-check
+git push origin <plugin>--v<X.Y.Z>   # only after the check passes
 ```
+
+Run `railform release-check` locally before publishing a tag, as above, with
+`<pin>` the commit `.github/workflows/ci.yml` pins. Push at most three tags at
+once: GitHub starts no workflows for a push of more than three tags, and on
+2026-12-23 a push of four started none.
 
 Open the release PR from `release/<plugin>-<version>`. Tag its **merge commit**,
 on `main`, right after the merge — one placement, never two, so a gate can
@@ -382,7 +390,8 @@ repository's own: every released version has a tag) and
 sits on the merge commit of its release PR, and a `release:` commit touches
 only release metadata). The release check judges a plugin's tags from the
 `since` of its row in `railform.toml` on, the plugin's next patch version at
-adoption, so the tags laid before the `release/` convention are not judged; a
+adoption, so the tags laid before the `release/` convention are not judged (a
+row raised since then says why in `railform.toml`); a
 new plugin adds its own `release.tag_prefix` row with `since` at its first
 version. Annotated tags only: a lightweight tag records no tagger date, so
 release timing becomes unrecoverable after the fact. Two older tag families
