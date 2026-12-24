@@ -2,7 +2,8 @@
 
 The skills are plain Agent Skills (`SKILL.md` + `references/` + `scripts/`);
 Claude Code is one consumer, not a requirement. This page is the map for every
-other harness. Decisions behind it: `docs/adr/0001`–`0006`.
+other harness. Decisions behind it: `docs/adr/0001`–`0006`, and their
+successors `0013`–`0015`.
 
 ## Installation matrix
 
@@ -24,7 +25,7 @@ does not guarantee.
 
 | Tier | Mechanism | Guarantees | Does NOT guarantee |
 |---|---|---|---|
-| Act-time | Claude Code hooks (`ruff_format` PostToolBatch, `uv_enforce` PreToolUse); other hook-capable harnesses via `plugins/engineering-discipline/hooks/harness_adapters.py` | a bad command is blocked before it runs; every `.py` file edited in a turn is formatted at the end of that turn, when its project declares ruff (a `ruff.toml`, a `.ruff.toml`, or a `[tool.ruff]` table in `pyproject.toml`); a file in any other project is left as written | anything on a harness without hooks |
+| Act-time | Claude Code hooks (`ruff_format` PostToolBatch, `uv_enforce` PreToolUse); on opencode, the hooks toolframe's adapter runs (below) | a bad command is blocked before it runs; every `.py` file edited in a turn is formatted at the end of that turn, when its project declares ruff (a `ruff.toml`, a `.ruff.toml`, or a `[tool.ruff]` table in `pyproject.toml`); a file in any other project is left as written | anything on a harness without hooks |
 | Commit-time | the pre-commit floor: `adapters/pre-commit/craft-floor.yaml` (ruff + the `check-uv-hygiene` hook this repo exports via `.pre-commit-hooks.yaml`), plus `experiment-rigor-validate` / `experiment-rigor-render-check` from the same file for projects keeping experiment records | residue and format drift cannot be committed; an experiment record cannot be committed out of sync with its report or its frozen pre-registration | that the mistake never happened — it is caught after the fact |
 | Advisory | the rules stated in `AGENTS.md` and the skill bodies | the agent read the rule | that the agent followed it |
 
@@ -34,18 +35,24 @@ floor relies on changes: a new export, or a fix to one of the exported hooks. Th
 `rev` must be a commit on `main` at or after the export a consumer needs, so a
 consumer adopting an experiment-rigor gate takes a `rev` that already carries it.
 
-Beside the act-time hooks sits a mechanism kept outside the harness: the
-`kit` command line in `harness-kit/` judges events, starts a harness only after a
-presence canary, and reports what was tested per harness. A shell's refusal there
-is feedback to the model, not prevention, and the doctor reports `prevention` as
-`absent`. A tool's own rule reaches that judge through a rule pack that calls the
-tool's core. A guard that decides from an earlier event, such as a second pull
-request in one session, reaches the judge through notes that the shells send
-after the fact (`kit note`). See `harness-kit/README.md`, which also describes
-packs and notes. On opencode, `kit run` also starts daily sessions, interactive
-ones included, whose model provider it reaches only through a local relay that
-holds the key; the README's sections on daily use say what they cover and what
-they do not.
+On opencode, the hooks run through toolframe, a separate public project
+(ADR-0013): its adapter runs each plugin's hook scripts as published, with the
+payload Claude Code would send, and refuses a call of a watched type when it
+cannot decide. An entry runs only when it is a row of the adapter's committed
+list with a parity record against the scripts on Claude Code; so far those are
+the uv rule, the series gate and the owner-acts gate (its shell arm, its file
+arm and its prompt entry). The other entries are written losses on opencode,
+listed in the adapter's README. The skills, the `anchor` command and the output
+style reach an opencode session through the adapter as well. Sessions that load
+the adapter start through toolframe's launcher, which proves the adapter is
+loaded with a canary before each start, stops a session whose configuration,
+bridge files or plugin roots change, and reaches the model provider only through
+a local relay that holds the key and keeps spend ceilings. A refusal there is
+feedback to the model inside one turn, not prevention: the session runs as the
+user's own account. The launcher's README says what it holds and what it does
+not. ADR-0015 records how each part of the earlier command line that judged
+events outside the harness was replaced, moved or written as a loss when it left
+this repository.
 
 ## Commands and output styles, by hand
 

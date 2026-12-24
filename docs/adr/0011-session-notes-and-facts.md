@@ -1,6 +1,6 @@
 # ADR-0011 - harness-kit: session notes and per-session facts
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0015 (harness-kit retired)
 - **Date:** 2026-11-14
 
 ## Context

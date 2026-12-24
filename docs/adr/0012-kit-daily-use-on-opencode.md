@@ -1,6 +1,6 @@
 # ADR-0012 - harness-kit: daily use on opencode
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0015 (harness-kit retired)
 - **Date:** 2026-11-18
 
 ## Context

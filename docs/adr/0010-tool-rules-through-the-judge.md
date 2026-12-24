@@ -1,6 +1,6 @@
 # ADR-0010 - harness-kit: a tool's rule reaches the judge through a checker the tool owns
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0015 (harness-kit retired)
 - **Date:** 2026-11-12
 
 ## Context

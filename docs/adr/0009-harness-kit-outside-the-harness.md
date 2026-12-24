@@ -1,6 +1,6 @@
 # ADR-0009 — harness-kit: the policy core lives outside the harness
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0015 (harness-kit retired)
 - **Date:** 2026-11-09
 
 ## Context
