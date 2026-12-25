@@ -6,7 +6,26 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
-## [Unreleased]
+## [0.34.0] - 2026-12-25
+
+### Added
+
+- **`triage_audit.py open-rows --table` prints the backlog table** (T376a): a Markdown
+  table of id, promotion, home, status and set by, over exactly the rows of plain
+  `open-rows`, then their count. The ids are in backticks, so the table pasted into a
+  triage document restates no row. Promotion and status are cut to at most 160
+  characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
+  paste it.
+- **`triage_audit.py coverage --emit --untriaged <dir>` prints the checklist before a
+  triage document exists** (T376e): the finding lines of every report that no triage
+  document's Inputs or addendum covers, read from the documents and never from
+  `INDEX.md`. A report that declares no finding is still named. `--untriaged` without
+  `--emit`, or `--table` outside `open-rows`, is a usage error.
+- **The design persona pack has a security lens** (T379b). review-panel's
+  `references/personas-design.md` frames it as a defensive coverage review: each gap is a
+  missing or wrong row (source, asset, missing control, evidence), with no exploitation
+  steps, commands or payloads, and for a confinement or boundary design the reviewer builds
+  the smallest stand-in and lists what can be reached from inside it. Nothing was taken out.
 
 ### Changed
 
@@ -25,23 +44,6 @@ tagged.
   rationale and restatements in the introduction, Mission, Cursor, Resume steps, Invariants, In-flight work and the injection section (among them
   the byte-counter anecdote, the cost comparison behind the crash-restart pointer and the
   note that moving a section up demotes another). No rule was removed.
-
-### Added
-
-- **`triage_audit.py open-rows --table` prints the backlog table** (T376a): a Markdown
-  table of id, promotion, home, status and set by, over exactly the rows of plain
-  `open-rows`, then their count. The ids are in backticks, so the table pasted into a
-  triage document restates no row. Promotion and status are cut to at most 160
-  characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
-  paste it.
-- **`triage_audit.py coverage --emit --untriaged <dir>` prints the checklist before a
-  triage document exists** (T376e): the finding lines of every report that no triage
-  document's Inputs or addendum covers, read from the documents and never from
-  `INDEX.md`. A report that declares no finding is still named. `--untriaged` without
-  `--emit`, or `--table` outside `open-rows`, is a usage error.
-
-### Changed
-
 - **The triage scripts read every row id** (T410a): one to four capital letters, digits and
   an optional lower-case letter, where only `T<n>` rows were read. A feedback folder now
   lists more open rows than before. keel's `E`, `Q`, `SW` and `W` rows are keyed by id, as
@@ -52,24 +54,6 @@ tagged.
   `coverage` run again on an older document can report route-outs it did not read before.
 - **A status cell with an escaped pipe is read whole.** It was read as the text after
   that pipe.
-
-### Removed
-
-- The stderr note that counted the table rows `open-rows` did not read, and the
-  `unread_row_counts` function behind it: rows of those ids are now read. A row whose
-  last cell does not begin with a letter (`**shipped**`) is still not read, and nothing
-  counts it now. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
-
-### Added
-
-- **The design persona pack has a security lens** (T379b). review-panel's
-  `references/personas-design.md` frames it as a defensive coverage review: each gap is a
-  missing or wrong row (source, asset, missing control, evidence), with no exploitation
-  steps, commands or payloads, and for a confinement or boundary design the reviewer builds
-  the smallest stand-in and lists what can be reached from inside it. Nothing was taken out.
-
-### Changed
-
 - **The reviewer brief asks what could not be checked and hides a recommendation**
   (T316a, T304b, T379a). In review-panel's `references/prompt-template.md` the output
   block gains a "Could not verify" line, and the synthesis starts its check of factual
@@ -100,6 +84,13 @@ tagged.
   the author pastes the output of `keel vocabulary` for the folder into the brief's opening
   context, or nothing when the command is absent or reports `not bound` or an error.
   Nothing was taken out of the description or the reference.
+
+### Removed
+
+- The stderr note that counted the table rows `open-rows` did not read, and the
+  `unread_row_counts` function behind it: rows of those ids are now read. A row whose
+  last cell does not begin with a letter (`**shipped**`) is still not read, and nothing
+  counts it now. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
 
 ## [0.32.1] - 2026-12-20
 
