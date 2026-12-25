@@ -34,9 +34,11 @@ tagged.
   staying within its 800-word baseline: the section "Wording that signals an
   unverified claim" moved to the evidence reference, which the body names for it; the
   end of "Boundaries" that repeated the bug-fix rule; the three examples of a check
-  that tests nothing, now among the reference's detection signals for a fail-open
-  gate; and tighter wording of rules that stay, the bug-fix paragraph included. The
-  three procedures that `evals/arms/verification-vnext/` displaces stay in the body.
+  that tests nothing, now in the reference beside the detection signals for a
+  fail-open gate; two stated reasons, "mechanism outlasts intention" and "is how a
+  fixed bug comes back later"; and tighter wording of rules that stay, the bug-fix
+  paragraph included. The three procedures that `evals/arms/verification-vnext/`
+  displaces stay in the body.
 
 ## [0.18.5] - 2026-12-20
 

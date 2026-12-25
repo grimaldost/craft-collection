@@ -39,8 +39,9 @@ PROOF_RULE = (
     'flags and working directory, so checking it again is running it again.'
 )
 TAIL_RULE = (
-    "A pipe into `tail` returns the pipe's exit code and drops the part that names the failure: "
-    'save the whole output to a file and search it, and for a count run the counting form.'
+    "A pipe into `tail` returns `tail`'s exit code, not the command's, and drops the part that "
+    'names the failure: save the whole output to a file and search it, and for a count run the '
+    'counting form (for instance `grep -c`).'
 )
 
 STEP_ONE_SENTENCE = (
@@ -86,6 +87,8 @@ def test_delegated_work_covers_a_report_by_any_channel():
     section = _section(VERIFICATION, '## Delegated work')
     wanted = ("another actor's report", 'any channel', 'a peer session', "a workflow's summary")
     assert not _lacks(section, wanted), section
+    check = 'Inspect the diff, run the verification yourself'
+    assert check in section, f'Delegated work lacks {check!r}'
 
 
 def test_a_claim_handed_on_or_recorded_has_a_row():
@@ -164,6 +167,7 @@ def test_the_displaced_procedures_stay_in_the_body():
         'only a byte-precise restore is verifiable',
         '"zero net regression" against a baseline',
         "diff this run's failure set against the baseline's",
+        'require an empty difference',
         'by stashing the change and running the suite, or by running it at the base commit',
     )
     assert not _lacks(body, wanted), f'the body lacks {_lacks(body, wanted)}'

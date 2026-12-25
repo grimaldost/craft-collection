@@ -218,8 +218,8 @@ a fence built on it silently flips from enforcing to vacuous.
   caller proceed.
 - A gate that has never been observed to fail - neither on a planted bad
   input nor when its own tool was removed.
-- A check that tests nothing and stays green: a typo'd join key, a tolerance
-  nothing trips, a fixture that hits a fallback.
+- The neighbouring case, a check that runs but tests nothing: a typo'd join
+  key, a tolerance nothing trips, a fixture that hits a fallback.
 
 **Defense - distinguish did-not-run from found-nothing.**
 
@@ -278,6 +278,6 @@ with its flags and working directory, so checking it again is running it again.
 
 ## A pipe into `tail`
 
-A pipe into `tail` returns the pipe's exit code and drops the part that names the
-failure: save the whole output to a file and search it, and for a count run the
-counting form.
+A pipe into `tail` returns `tail`'s exit code, not the command's, and drops the
+part that names the failure: save the whole output to a file and search it, and
+for a count run the counting form (for instance `grep -c`).

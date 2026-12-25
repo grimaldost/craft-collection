@@ -46,7 +46,7 @@ nothing.
 **A bug fix is not done until that test exists** — even a one-line fix, even when
 you judged the test-driven-development cycle not worth loading (its exceptions
 hold: throwaway spikes, generated code, pure config — agreed with the user, not
-self-granted). An "obvious" fix shipped without the test is an unverified
+self-granted). Shipping without it, however "obvious" the fix, is an unverified
 durability claim, not a smaller scope.
 
 ## A verifier is trusted green only after it has been seen red, over real input
