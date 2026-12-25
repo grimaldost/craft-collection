@@ -142,6 +142,35 @@ def test_the_measurement_skeleton_carries_no_result():
     assert 'results' not in skeleton, 'templates/measurement.yaml still ships a results block'
 
 
+def _measurement_skeleton_lines() -> list[str]:
+    return (TEMPLATES / 'measurement.yaml').read_text(encoding='utf-8').splitlines()
+
+
+def test_the_measurement_skeleton_calls_its_per_arm_intervals_planned():
+    # T556a. The skeleton carries no `results` block, so it holds no interval: the per-arm
+    # ones are planned, in analysis_plan.ci_method. The warning about what they price stays.
+    lines = _measurement_skeleton_lines()
+    opening = '# This skeleton models the shared-task case'
+    start = next(i for i, line in enumerate(lines) if line.startswith(opening))
+    paragraph = ' '.join(line.removeprefix('# ') for line in lines[start : lines.index('#', start)])
+    assert 'per-arm Wilson intervals planned (`analysis_plan.ci_method`)' in paragraph, paragraph
+    for warning in (
+        'independent trials on a design whose unit is the prompt',
+        'will be DESCRIPTIVE',
+        'headline belongs on the clustered scale',
+    ):
+        assert warning in paragraph, warning
+
+
+def test_the_measurement_skeleton_comment_lines_stay_within_100_characters():
+    too_long = {
+        number: len(line)
+        for number, line in enumerate(_measurement_skeleton_lines(), 1)
+        if line.lstrip().startswith('#') and len(line) > 100
+    }
+    assert too_long == {}, f'comment lines over 100 characters (line: length): {too_long}'
+
+
 def test_the_schema_declares_the_result_entry_shape_er_stats_enforces():
     # T261a. check_stats requires `paired` on a between-arm comparison and `clustered_se`
     # or `unclustered_reason` when it is unpaired on a shared-task design; the canonical

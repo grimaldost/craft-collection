@@ -6,6 +6,18 @@ with each release.
 Tags start at 0.3.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Fixed
+
+- **(T556a) `templates/measurement.yaml` calls its per-arm intervals planned.** The
+  header paragraph on the shared-task case still described Wilson intervals the skeleton
+  has not carried since its `results` block left in 0.3.7. It now says they are planned,
+  naming `analysis_plan.ci_method`, and keeps the warning that they will be descriptive
+  and the headline belongs on the clustered scale. Taken out: the present tense that
+  described those intervals as already there. One 136-character comment line is wrapped.
+  Comments only: the parsed document is the same.
+
 ## [0.3.8] - 2026-12-20
 
 The skill now says where its scripts are when `CLAUDE_PLUGIN_ROOT` is not set.
