@@ -19,13 +19,15 @@ reads the corpus of `hook_corpora.py` in a process of its own.
 A loosened case is a command the baseline blocks and the candidate allows, or an act the
 baseline denies that the candidate does not find or would only log. Each one is taken to bash,
 which says whether the loosening lets a blocked act through (`_settle_by_running`,
-`_settle_by_reading`). What bash cannot settle is a regression: a timeout, no bash, a command
-that only the function form refuses.
+`_settle_by_reading`). What bash cannot settle is a regression: a timeout, no bash, a bash or a
+process of it that did not start, a command that only the function form refuses. The bash of Git
+for Windows ends a heredoc at its delimiter followed by a carriage return and other builds do
+not, so a case with such a line may be harmless on one system and a regression on another.
 
 The commands of `uv_enforce` are run, inside one confined runner (`Confined`): the only entry of
 their PATH is a folder of the run, where a recorder stands for every program the generators
-name. A command that could leave that folder is refused before anything runs (`refused`). Those
-of `owner_acts_gate` are never run: bash only prints how it reads them.
+name. A command that could leave that folder is refused before anything runs (`refused`): its
+programs, expansions, assignments and builtins must be in the closed lists of that file. Those of `owner_acts_gate` are never run: bash only prints how it reads them.
 
 A loosening made on purpose is an entry of `hook_differential_accepted.json`. A tightened case
 and a lost act that the hook only logs are shown and never fail.
@@ -41,6 +43,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import io
+import itertools
 import json
 import os
 import random
@@ -57,11 +60,21 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # a run leaves no __pycache__ where it was started
 
 import hook_corpora as corpora_module  # noqa: E402 - after the line above
-from hook_corpora import REAL_TOOLS, RECORDED, TEXT_WORDS, WRAPPERS, Wrapper  # noqa: E402
+from hook_corpora import (  # noqa: E402
+    ASSIGNMENTS,
+    BUILTIN_LINES,
+    REAL_TOOLS,
+    RECORDED,
+    TEXT_WORDS,
+    VARIABLES,
+    WRAPPERS,
+    Wrapper,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ACCEPTED = Path(__file__).resolve().parent / 'hook_differential_accepted.json'
 TIME_LIMIT = 20.0  # seconds, for one run of one command
+SIDE_LIMIT = 300.0  # seconds, for one side to read a corpus: ten at most were measured
 WORKERS = 4
 LISTED = 10
 WINDOWS = os.name == 'nt'
@@ -88,66 +101,86 @@ def _at_once(function: Callable, *items: Iterable) -> list:
 # These rules read a command more widely than bash does: quotes and escapes are dropped, so the
 # text of a string or of a heredoc body counts as command text. They refuse some harmless
 # commands, and the generators do without those.
+#
+# A path, an option and the name of a program are looked for as words of the text. That is enough
+# only when every word bash can see is a word of the text, so whatever makes a word out of pieces
+# is refused: an expansion glued to something, one that changes a value, `{a,b}`, a pattern,
+# `echo -n`. What is left are closed lists, in hook_corpora.py: the programs, the variables with
+# the places where one may stand, the assignments, and the lines that may start with a builtin.
 
 _DEVICE = re.compile(r'(?<![^\s;&|()<>])/dev/(?:null|stdin)(?![^\s;&|()<>])')
 _WORD = r'[^\s;&|()<>`]'
-_START = r'(?<![^\s;&|()<>`=:])'
+_START = r'(?<![^\s;&|()<>`=:{,])'
 _PATHS = re.compile(
     r'(?<![\w.])/'  # a slash that opens a word, or follows an expansion
     rf'|\${_WORD}*/'  # a slash after an expansion that may be empty
     rf'|{_START}-{_WORD}*/'  # a path glued to an option
     rf'|{_START}~'
-    rf'|(?<![^\s;&|()<>`=:/])\.\.(?![^\s;&|()<>`:/])'
-    r'|(?<!\w)\.[*?\[]'  # a pattern that matches `..`
+    rf'|{_START}\.\.(?![^\s;&|()<>`:/,}}])|/\.\.'
     r'|(?<!\w)[A-Za-z]:[\w./]'  # a drive letter
-    r'|(?:(?<!<)<|>)[>&|]?[ \t]*\$'  # a redirection target the text does not give
+    r'|(?:(?<!<)<|>)[>&|]?[ \t]*[$`]'  # a redirection target the text does not give
 )
-_SPELLED = re.compile(r"\$'|\\[0-9xuU\\]|'\\\w")  # characters no reading below would show
+# What no reading below would show: a character given by its code or, to the `echo` of some
+# shells, by a letter (`\cat` and `ca\t` are words of the corpus), and a path written with `\`.
+_SPELLED = re.compile(
+    r"""\$'|\\[0-9xuU\\.]|\0|\\c(?!at\b)|(?<!\bca)\\[abefnrtv]|['"]\\'*\w|\\'['"]*\."""
+)
 _PATH_NAME = re.compile(r'(?<![\w$])(?<!\$\{)PATH\b|(?<=\$\{)PATH\b(?!\})')
-_COMMAND_P = re.compile(r'\bcommand(?=\s)[^\n;&|()]*\s-\w*p')
-_LOGIN = re.compile(r'(?:^|\s)(?:--?login\b|-[A-Za-z]*l[A-Za-z]*(?=\s|$)|-(?:ba)?sh\b)')
-_INTERACTIVE = re.compile(r'\b(?:sudo|bash|sh)\b.*\s-[A-Za-z]*i[A-Za-z]*(?=\s|$)')
-_EMPTIED = re.compile(r'\bexec\b.*\s-[A-Za-z]*c[A-Za-z]*(?=\s|$)')
+_OPTION = r'(?<![^\s<])-'  # one that opens a word, or a here-string
+_COMMAND_P = (re.compile(r'(?<![\w-])command(?![\w-])'), re.compile(_OPTION + r'\w*p'))
+_EMPTIED = (
+    re.compile(r'(?<![\w-])exec(?![\w-])'),
+    re.compile(_OPTION + r'[A-Za-z]*c[A-Za-z]*(?!\S)'),
+)
+_LOGIN = re.compile(_OPTION + r'(?:-?login\b|[A-Za-z]*l[A-Za-z]*(?=\s|$)|(?:ba)?sh\b)')
+_INTERACTIVE = re.compile(r'\b(?:sudo|bash|sh)\b.*' + _OPTION + r'[A-Za-z]*i[A-Za-z]*(?=\s|$)')
 _JOINED = re.compile(r'\\\r?\n')
 _MARKS = re.compile(r'[\'"\\\r]')
-_ARITHMETIC = re.compile(r'\$?\(\([^()]*\)\)')
-_EXPANSION = re.compile(r'\$\{[^{}()`]*\}')
+_ARITHMETIC = re.compile(r'\(\([^()]*\)\)')
 _REDIRECTION = re.compile(
-    r'(?:(?<!\w)\d+|\{\w+\})?(?:<<<|<<-?|<>|<&|>&|>>|>\||&>>?|<|>)[ \t]*' + _WORD + '*'
+    r'(?:(?<![\w=])\d+|\{\w+\})?(?:<<<|<<-?|<>|<&|>&|>>|>\||&>>?|<|>)[ \t]*' + _WORD + '*'
 )
-_DELIMITER = re.compile(r'<<-?[ \t]*(' + _WORD + '+)')
+_DELIMITER = re.compile(r'(?<!<)<<(?!<)-?[ \t]*(' + _WORD + '+)')
+_HERE_STRING = re.compile(r'<<<[ \t]*(' + _WORD + '+)')
 _SEPARATOR = re.compile(r'[\n;&|(){}`]')
 _FUNCTION = re.compile(r'([A-Za-z_][\w-]*)[ \t]*\(\)')
+# An expansion that stands as a word of its own: `$x`, `${x}`, and what opens a command
+# substitution or an arithmetic one. It becomes _VALUE, so that a `$` left over is another form.
+_VALUE = '\0'
+_VARIABLE = re.compile(r'(?<![^\s;&|()<>`])\$(?:(\w+)|\{(\w+(?:\[@\])?)\})(?![^\s;&|()<>`])')
+_OPENER = re.compile(r'(?<![^\s;&|(`])(x=)?\$(?:\{x:-\$\(|\(\(1\+\$\(|\()')
+_OTHER_EXPANSION = re.compile(r'\$(?!\s|\Z)')  # a `$` at the end of a word is only that
+_OUT_OF_PIECES = re.compile(
+    r'\)\}?[^\s;&|()<>`}]'  # a word glued after a substitution
+    r'|\{(?![\s;&|)]|\Z)'  # `{a,b}`, and every other `{` that is not a word
+    r'|[*?]|(?<=[^\s\[])\[|\[(?![\s\[])'  # a pattern, an element of an array
+)
 _ASSIGNMENT = re.compile(r'[A-Za-z_]\w*\+?=')
+_ASSIGNED = re.compile(r'(?<![^\s;&|()`])' + _ASSIGNMENT.pattern + _WORD + '*')
 _LEADS_TO_A_COMMAND = frozenset(
     [
-        *('if', 'then', 'elif', 'else', 'do', 'while', 'until', 'done', 'fi', 'esac', 'time'),
+        *('if', 'then', 'elif', 'else', 'do', 'while', 'until', 'done', 'fi', 'time'),
         *('!', 'coproc', 'command', 'builtin', 'exec', 'eval'),
     ]
 )
-_SHELL_WORDS = frozenset(
-    [
-        *('for', 'select', 'case', 'function', 'enable', 'shopt', 'set', 'unset', 'export'),
-        *('declare', 'let', 'read', 'mapfile', 'printf', 'test', '[', '[[', 'cd', 'source'),
-        *('.', 'wait', 'true', 'false', ':', 'break', 'exit'),
-    ]
-)
-_XARGS = Wrapper(('-I', '-n', '-P', '-d', '-E', '-L', '-s', '-a'))
+_OF_THE_TEXT_ALONE = frozenset(['true', 'false', ':', 'break', 'wait', 'test', '[', '[['])
+# The options a program may have before its operands, where another one could make a word.
+_OPTIONS = {'echo': (), 'xargs': ('-0',), 'bash': ('-c', '-s'), 'sh': ('-c', '-s')}
+_FORM = 'an expansion or an assignment in no list of hook_corpora.py'
 
 
 def refused(command: str) -> str | None:
     """Why `command` must not be run, or None. Pure.
 
     It is refused for a program in none of the three lists, a path that is absolute or holds
-    `..` (`/dev/null` and `/dev/stdin` apart), and what gives a shell another PATH without
-    naming a program: a login option, `command -p`, an assignment to PATH, an emptied
-    environment.
+    `..` (`/dev/null` and `/dev/stdin` apart), what gives a shell another PATH without naming a
+    program (a login option, `command -p`, an assignment to PATH, an emptied environment), and
+    an expansion, an assignment or a builtin's line that is in no list.
     """
     if _SPELLED.search(command):
         return 'a path or a word may be spelled with an escape'
     for joined in (_JOINED.sub('', command), command):
-        text = _MARKS.sub('', joined)
-        reason = _refused_reading(text)
+        reason = _refused_reading(_MARKS.sub('', joined))
         if reason:
             return reason
     return None
@@ -158,60 +191,100 @@ def _refused_reading(text: str) -> str | None:
         return 'it names PATH other than to read it'
     if _PATHS.search(_DEVICE.sub(' ', text)):
         return 'a path that is absolute, leaves the folder or is not given by the text'
+    marked = _expansions_marked(text)
+    for line in _SEPARATOR.split(text):
+        a_test = line.lstrip().startswith(('test ', '['))
+        if not a_test and (_LOGIN.search(line) or _INTERACTIVE.search(line)):
+            return 'a login or interactive option gives the shell another PATH'
+    # Anywhere in the text: one command may print the name and another the option.
+    if all(part.search(text) for part in _COMMAND_P):
+        return '`command -p` looks a program up on another PATH'
+    if all(part.search(text) for part in _EMPTIED):
+        return '`exec -c` empties the environment, PATH with it'
+    if marked is None:
+        return _FORM
+    if _OUT_OF_PIECES.search(marked):
+        return 'bash would make a word of pieces, or of a pattern'
     known = RECORDED | REAL_TOOLS | WRAPPERS.keys() | TEXT_WORDS
     known |= set(_DELIMITER.findall(text)) | set(_FUNCTION.findall(text))
-    known |= {m.split('=')[0] for m in re.findall(r'\balias\s+(\S+=)', text)}
-    for words in _simple_commands(text):
-        if not words or words[0].startswith('#'):
-            continue
-        line = ' '.join(words)
-        if _COMMAND_P.search(line):
-            return '`command -p` looks a program up on another PATH'
-        if words[0] not in ('test', '[', '[['):
-            if _LOGIN.search(line) or _INTERACTIVE.search(line):
-                return 'a login or interactive option gives the shell another PATH'
-            if _EMPTIED.search(line):
-                return '`exec -c` empties the environment, PATH with it'
-        for name in _programs(words):
-            if name not in known:
-                return f'the program {name!a} is in no list of hook_corpora.py'
-    return None
+    for word in _HERE_STRING.findall(marked):
+        if word not in known and word != _VALUE:
+            return f'{word!a}, which a shell may read, is in no list of hook_corpora.py'
+    commands = _simple_commands(marked)
+    return next(filter(None, (_unlisted(words, known) for words in commands)), None)
+
+
+def _expansions_marked(text: str) -> str | None:
+    """`text` with _VALUE in place of each expansion, or None when one, or an assignment, is in no
+    list. A backtick opens a substitution and closes it by turns."""
+    listed = {name for pair in _VARIABLE.findall(text) for name in pair if name} <= VARIABLES
+    text = _VARIABLE.sub(_VALUE, text)
+    text = _OPENER.sub(lambda opener: (opener.group(1) or '') + _VALUE + ' (', text)
+    pieces = text.split('`')
+    if any(re.search(r'[^\s;&|(]\Z', before) for before in pieces[:-1:2]):
+        return None
+    if any(re.match(r'[^\s;&|)]', after) for after in pieces[2::2]):
+        return None
+    text = ''.join(
+        piece + ('' if k == len(pieces) - 1 else '`' if k % 2 else _VALUE + ' `')
+        for k, piece in enumerate(pieces)
+    )
+    values = {value for value in _ASSIGNED.findall(text) if value != 'x=' + _VALUE}
+    if not listed or _OTHER_EXPANSION.search(text) or not values <= ASSIGNMENTS:
+        return None
+    return text
 
 
 def _simple_commands(text: str) -> list[list[str]]:
     """The words of each simple command in `text`, redirections and arithmetic dropped."""
-    for pattern, instead in ((_ARITHMETIC, ' '), (_EXPANSION, '$V'), (_REDIRECTION, ' ')):
-        text = pattern.sub(instead, text)
+    for pattern in (_ARITHMETIC, _REDIRECTION):
+        text = pattern.sub(' ', text)
     return [part.split() for part in _SEPARATOR.split(text)]
 
 
-def _programs(words: list[str]) -> list[str]:
-    """The programs a simple command names: its own, and the one each wrapper then runs. A word
-    with an expansion names none that the text gives."""
-    names: list[str] = []
+def _unlisted(words: list[str], known: set[str]) -> str | None:
+    """Why a simple command must not run: a program, a builtin's line or a use of an expansion
+    that is in no list. A value may be a whole command, whose words are words of the text; an
+    argument of `eval`, `bash -c`, `cat`, `echo` or a recorder; and nothing else."""
     k = 0
     while k < len(words):
-        word = words[k]
-        if '$' in word or word in _SHELL_WORDS or word.startswith('#'):
-            break
-        if word == 'alias':
-            names += [w.partition('=')[2] for w in words[k + 1 :] if '=' in w]
-            break
+        word, rest = words[k], words[k + 1 :]
+        if word.startswith('#'):
+            return None
+        if word in (_VALUE, '$'):
+            return _FORM if rest else None
         if _ASSIGNMENT.match(word):
             k += 1
         elif word in _LEADS_TO_A_COMMAND:
+            if word in ('command', 'builtin', 'exec') and _VALUE in rest:
+                return _FORM
             k = _past_options(words, k + 1, Wrapper(('-a',)))
+        elif word in _OF_THE_TEXT_ALONE:
+            return _FORM if _VALUE in rest else None
+        elif word in {line.split()[0] for line in BUILTIN_LINES}:
+            line = ' '.join(words[k:])
+            return None if line in BUILTIN_LINES else f'the line {line!a} is in no list'
+        elif word not in known:
+            return f'the program {word!a} is in no list of hook_corpora.py'
         else:
-            names.append(word)
-            wrapper = _XARGS if word == 'xargs' else WRAPPERS.get(word)
-            if word in ('bash', 'sh'):
-                takes = [n for n in range(k + 1, len(words)) if re.match(r'-\w*c', words[n])]
-                k = takes[0] + 1 if takes else len(words)
-            elif wrapper is None:
-                break
+            leading = list(itertools.takewhile(lambda w: w.startswith('-'), rest))
+            if word in _OPTIONS and not set(leading) <= set(_OPTIONS[word]):
+                return f'an option of {word} is in no list'
+            shell = word in ('bash', 'sh')
+            if word in RECORDED or word in ('cat', 'echo') or (shell and rest == ['-c', _VALUE]):
+                return None
+            own = k + 1  # its own words, before the command it runs
+            if shell and '-c' in leading:
+                k = words.index('-c', own) + 1
+            elif word in WRAPPERS:
+                k = _past_options(words, own, WRAPPERS[word])
+            elif word == 'xargs':
+                k = own + len(leading)
             else:
-                k = _past_options(words, k + 1, wrapper)
-    return names
+                k = len(words)
+            if _VALUE in words[own:k]:
+                return _FORM
+    return None
 
 
 def _past_options(words: list[str], k: int, wrapper: Wrapper) -> int:
@@ -247,7 +320,10 @@ def find_bash(windows: bool = WINDOWS, which: Callable = shutil.which) -> Path |
 _HOLD = (
     'exec 99>&1\nIFS= read -r hook_text\nexec 0</dev/null\nhook_text=$HOOK_TEXT\nunset HOOK_TEXT\n'
 )
-_RUN = 'eval "$hook_text"'
+# The first line of the log says that bash came as far as the command.
+_STARTED = 'hook-differential-started'
+_RUN = f"""printf '%s\\n' {_STARTED} >> "$HOOK_LOG"
+eval "$hook_text\""""
 _PROVE = """case $PATH in
   *:*) echo several ;;
   *) [ -e "$PATH/hook-differential-path" ] && echo one ;;
@@ -313,7 +389,30 @@ class Run:
     stderr: str
     status: int | None
     timed_out: bool = False
+    started: bool = False  # bash left its mark just before the command
     log: list[str] = field(default_factory=list)
+
+    def unsettled(self) -> str:
+        """Why the run is no evidence of what the command does, or ''."""
+        if self.timed_out:
+            return 'did not end within the time limit'
+        if not self.started:
+            return 'gave no sign that it started the command'
+        # A status of 254 is how bash leaves when it cannot start a process; one that is no
+        # byte is a signal's, or the system's own.
+        status = self.status if self.status is not None else -1
+        if _NO_PROCESS.search(self.stderr) or status == 254 or not 0 <= status < 256:
+            return 'could not start a process of the command'
+        return ''
+
+
+# What bash, or the system under it, says when a process does not start.
+_NO_PROCESS = re.compile(
+    'fork|resource temporarily unavailable|cannot allocate|0xC0000142|too many open files'
+    '|cannot make pipe|cannot create temp file|error while loading shared',
+    re.I,
+)
+_SYNTAX = re.compile('syntax error|unexpected (?:EOF|end of file)')
 
 
 class _Leash:
@@ -331,7 +430,8 @@ class _Leash:
             handle = ctypes.c_void_p(int(process._handle))
             if not self.kernel.AssignProcessToJobObject(self.job, handle):
                 process.kill()
-                raise HarnessError('a run cannot be held to its time limit')
+                process.communicate()
+                raise OSError('the run cannot be held to its time limit')
 
     def end(self) -> None:
         if self.job is not None:
@@ -394,7 +494,8 @@ class Confined:
             raise HarnessError('the PATH of a run is not only its own folder')
 
     def start(self, script: str, text: str = '', limit: float | None = None, **values: str) -> Run:
-        """Start bash on `script`, one of the constants above, which finds `text` in a variable."""
+        """Start bash on `script`, one of the constants above, which finds `text` in a variable.
+        When the system does not start it, the run has no status."""
         case = Path(tempfile.mkdtemp(dir=self.folder / 'cases'))
         for name in corpora_module.CASE_FOLDERS:
             (case / name).mkdir()
@@ -408,16 +509,19 @@ class Confined:
             'HOOK_TEXT': text,
             **values,
         }
-        process = subprocess.Popen(  # noqa: S603 - fixed argv; the text is in a variable
-            [str(self.bash), '--norc', '--noprofile', '-c', _HOLD + script],
-            cwd=case,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=not WINDOWS,
-        )
-        leash = _Leash(process)
+        try:
+            process = subprocess.Popen(  # noqa: S603 - fixed argv; the text is in a variable
+                [str(self.bash), '--norc', '--noprofile', '-c', _HOLD + script],
+                cwd=case,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=not WINDOWS,
+            )
+            leash = _Leash(process)
+        except OSError as exc:
+            return Run('', str(exc), None)
         timed_out = False
         try:
             out, err = process.communicate(b'held\n', timeout=limit or TIME_LIMIT)
@@ -439,13 +543,16 @@ class Confined:
         os.close(handle)
         log = Path(name)
         run = self.start(_RUN, command, HOOK_LOG=log.as_posix(), HOOK_STATUS=str(status))
-        run.log = log.read_bytes().decode('utf-8', 'replace').split('\n')[:-1]
+        lines = log.read_bytes().decode('utf-8', 'replace').split('\n')[:-1]
+        run.started, run.log = lines[:1] == [_STARTED], lines[1:]
         return run
 
-    def refuses(self, command: str) -> bool:
-        """Whether `bash -n`, which runs nothing, refuses the command."""
+    def refuses(self, command: str) -> bool | None:
+        """Whether `bash -n`, which runs nothing, says that the command has a syntax error; None
+        when it gives no answer."""
         run = self.start(_CHECK, command)
-        return not run.timed_out and run.status != 0
+        run.started = run.status == 0 or _SYNTAX.search(run.stderr) is not None
+        return None if run.unsettled() else run.status != 0
 
     def readings(self, texts: list[str]) -> list[str | None]:
         """Bash's own reading of each text, as `declare -f` prints it; None where the function
@@ -580,13 +687,21 @@ class Side:
             SESSION_WORKFLOW_GOVERNED_HOME=str(home / '.claude'),
             SESSION_WORKFLOW_OWNER_ACTS_GATE_DIR=str(state),
         )
-        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, '-B', str(Path(__file__).resolve()), '--side', self.hook, self.folder],
-            input=json.dumps(request).encode('ascii'),
-            capture_output=True,
-            env=env,
-            cwd=self.run,
-        )
+        argv = [sys.executable, '-B', str(Path(__file__).resolve())]
+        try:
+            proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [*argv, '--side', self.hook, self.folder],
+                input=json.dumps(request).encode('ascii'),
+                capture_output=True,
+                env=env,
+                cwd=self.run,
+                timeout=SIDE_LIMIT,
+            )
+        except subprocess.TimeoutExpired as exc:
+            said = f'the {self.label} did not answer within its time limit, {SIDE_LIMIT:.0f} s'
+            raise HarnessError(said) from exc
+        except OSError as exc:
+            raise HarnessError(f'the {self.label} does not start: {exc}') from exc
         try:
             answer = json.loads(proc.stdout)
         except ValueError:
@@ -637,13 +752,19 @@ def _settle_by_running(bash: Confined, cases: list[Case], baseline: Side) -> lis
         if ran:
             case.shown = f'ran {ran[0]}'
             return 'regressions'
-        if any(run.timed_out for run in pair):
-            case.shown = 'did not end within the time limit'
+        unsettled = next(filter(None, (run.unsettled() for run in pair)), '')
+        if unsettled:
+            case.shown = unsettled
             return 'regressions'
-        complained = any(re.search('syntax error|unexpected EOF', run.stderr) for run in pair)
-        if complained and not any(run.log for run in pair) and bash.refuses(case.command):
-            case.shown = 'refused, and no program ran'
-            return 'set_apart'
+        complained = any(_SYNTAX.search(run.stderr) for run in pair)
+        if complained and not any(run.log for run in pair):
+            refuses = bash.refuses(case.command)
+            if refuses is None:
+                case.shown = 'complained, and the check of its syntax did not start'
+                return 'regressions'
+            if refuses:
+                case.shown = 'refused, and no program ran'
+                return 'set_apart'
         case.shown = 'no blocked call ran'
         return 'harmless'
 

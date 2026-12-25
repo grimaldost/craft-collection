@@ -12,9 +12,13 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import hook_corpora as corpora
@@ -144,6 +148,23 @@ def _bash_never_starts():
         hd.Confined.start = before
 
 
+@contextlib.contextmanager
+def _start_answers(script: str, change):
+    """Let `change` answer in place of each start of bash on `script`, one of the harness's own."""
+    before = hd.Confined.start
+
+    def start(self, given, *args, **kwargs):
+        if given == script:
+            return change(before, self, given, *args, **kwargs)
+        return before(self, given, *args, **kwargs)
+
+    hd.Confined.start = start
+    try:
+        yield
+    finally:
+        hd.Confined.start = before
+
+
 def _refused_before_anything_runs(commands: dict[str, str]) -> None:
     """Each command exits 2 with its word in the message, and bash was never started."""
     with _folder() as where, _bash_never_starts() as attempts:
@@ -231,6 +252,12 @@ def test_an_absolute_path_exits_2_before_anything_runs():
             'echo x > repo/../../f',
             'cat ~/f',
             'cat < $X/f',
+            'tee {../f,$X}',
+            'tee {x,../f}',
+            'cd {..,$X}',
+            'cd {x,..}',
+            'tee {~/f,x}',
+            'tee {x,~/f}',
             f'tee {target}/f <<EOF\nx\nEOF',
             '/nosuch/echo x',
             'bash <<EOF\n/nosuch/echo x\nEOF',
@@ -238,6 +265,78 @@ def test_an_absolute_path_exits_2_before_anything_runs():
         )
         _refused_before_anything_runs(dict.fromkeys(commands, ': a path '))
         assert not list(inside.iterdir())
+
+
+def test_an_expansion_or_an_assignment_in_no_list_exits_2_before_anything_runs():
+    commands = (
+        'X=.; cd $X$X; tee f',
+        'cd ${HOME:0:1}; tee f',
+        'S=${HOME:0:1}; ${S}usr${S}bin${S}nosuch x',
+        'C=command; $C -p nosuch x',
+        'f() { command "$@"; }; f -p nosuch x',
+        'X=-l; bash $X <<EOF\necho x\nEOF',
+        'X=TH; unset PA$X; $BASH -c "nosuch x"',
+    )
+    _refused_before_anything_runs(dict.fromkeys(commands, 'is refused before anything runs'))
+
+
+def test_a_word_that_bash_would_make_out_of_pieces_is_refused():
+    # Given to `refused` only, which runs nothing.
+    for command in (
+        # a listed variable where its value would be a path, an option or a program's name
+        'read x <<< echo; cd $x; tee f',
+        'read x <<< echo; tee $x',
+        'read x <<< echo; tee -c $x',
+        'read x <<< echo; bash $x',
+        'read x <<< echo; $x nosuch',
+        'read x <<< echo; command $x',
+        'read x <<< echo; env $x bash',
+        'x=1; echo a$x',
+        'x=1; echo $x$x',
+        'x=1; echo ${x}a',
+        # what a command prints, in the same places or glued to a word
+        'cd $(echo repo); tee f',
+        'cd `echo repo`; tee f',
+        'tee $(echo f)',
+        'eval "$(echo PA)TH=nosuch"',
+        'eval "PA$(echo TH)=nosuch"',
+        'eval PA`echo TH`=nosuch',
+        'eval PA` echo TH`',
+        'eval `echo PA\n`TH=nosuch',
+        'eval "$(echo -n PA; echo TH=nosuch)"',
+        'echo . | xargs -I x tee xx',
+        # an option that stands apart from the word it is for
+        '$(echo command; echo x -p nosuch)',
+        'for x in command -p nosuch; do echo $x; done',
+        'mapfile -t L <<EOF\ncommand\n-p\nnosuch\nEOF\n"${L[@]}"',
+        # a word of a here-string, and one written with a backslash
+        'xargs bash <<< -l',
+        'xargs bash <<<-l',
+        'bash <<< nosuch-program',
+        'sh -c "echo command\\t-p nosuch"',
+        'sh -c "echo a\\c; echo b"',
+        "tee 'repo\\..\\..\\f'",
+        "tee 'x\\../f'",
+        'tee "\\nosuch"',
+        "tee '.\\'../f",
+        "tee '\\'nosuch",
+        # another way to give a variable a value, and other expansions
+        'read HOME <<< repo',
+        'read -d , x <<< bash,-l',
+        'printf -v x nosuch',
+        'export x=nosuch',
+        'L=(a b)',
+        'L[0]=a',
+        ': ${x:=nosuch}',
+        'set -- a; echo $1',
+        'echo $[1+1]',
+        'cd -P repo',
+        'tee {a,b}',
+        'tee .{.,x}',
+        'tee .?',
+        'cd [.]*',
+    ):
+        assert hd.refused(command), command
 
 
 def test_the_two_devices_and_a_relative_target_are_not_refused():
@@ -250,6 +349,48 @@ def test_the_two_devices_and_a_relative_target_are_not_refused():
     ):
         assert hd.refused(command) is None, (command, hd.refused(command))
     assert hd.refused('echo x > /dev/nullx') and hd.refused('echo x > /dev/tcp/h/1')
+
+
+def test_each_class_of_a_corpus_keeps_its_cases():
+    floors = {
+        'uv_enforce': {
+            'operator line': 300,
+            'body': 300,
+            'enclosing': 250,
+            'terminator': 150,
+            'after the body': 280,
+            'two heredocs': 200,
+            'curated': 60,
+            'body that runs': 800,
+            'program and prefix': 350,
+            'program and suffix': 250,
+            'drawn': 450,
+        },
+        'owner_acts_gate': {
+            'plain': 8,
+            'before the program': 3000,
+            'after the command': 3000,
+            'between the words': 1100,
+            'behind a wrapper': 7500,
+            'in a compound': 3000,
+            'in an option': 3000,
+            'two redirections': 1500,
+            'curated': 20,
+            'only logged': 100,
+        },
+    }
+    for hook, floor in floors.items():
+        count = Counter(hd.HOOKS[hook].corpus().values())
+        assert set(count) == set(floor), (hook, set(count) ^ set(floor))
+        short = {name: count[name] for name in floor if count[name] < floor[name]}
+        assert not short, (hook, short)
+
+
+def test_the_corpus_has_a_heredoc_on_another_descriptor_and_a_quote_inside_a_delimiter():
+    corpus = corpora.uv_enforce_corpus()
+    for part in ('cat 3<<EOF\n', 'bash 3<<EOF <&3\n', 'cat <<"E\\"F"\n'):
+        assert any(command.startswith(part) for command in corpus), part
+    assert any('\nE"F' in command for command in corpus)
 
 
 def test_no_command_of_the_uv_enforce_corpus_is_refused():
@@ -376,6 +517,57 @@ def test_a_candidate_that_skips_only_a_body_fed_to_cat_is_no_regression():
     assert 'loosened 2' in out and 'harmless 2' in out, out
 
 
+def test_a_run_of_which_bash_gives_no_evidence_is_a_regression():
+    retry = 'bash: fork: retry: Resource temporarily unavailable\n'
+    # (whether bash came as far as the command, what it said, its status)
+    answers = (
+        (False, retry, 254),
+        (False, '', 0xC0000142),
+        (False, '', 0),
+        (True, retry, 0),
+        (True, 'bash: xmalloc: cannot allocate memory\n', 1),
+        (True, '', 254),
+        (True, '', 0),
+    )
+    commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(len(answers))]
+
+    def answer(before, self, script, text='', **kwargs):
+        came, said, status = answers[commands.index(text)]
+        if came:
+            # Bash starts, leaves its mark and runs nothing.
+            assert before(self, script, 'true', **kwargs).status == 0
+        return hd.Run('', said, status)
+
+    with _folder() as where, _start_answers(hd._RUN, answer):
+        report = _compare(where, 'uv_enforce', SKIPS_EVERY_BODY, commands)
+    # The last is the control: bash started, said nothing, and no call is in the log.
+    assert _commands(report.harmless) == commands[-1:]
+    assert _commands(report.regressions) == sorted(commands[:-1]), report.set_apart
+    assert all('start' in case.shown for case in report.regressions)
+
+
+def test_a_check_that_did_not_start_sets_no_case_apart():
+    def fails(before, self, script, *args, **kwargs):
+        return hd.Run('', 'bash: fork: Resource temporarily unavailable\n', 254)
+
+    with _folder() as where, _start_answers(hd._CHECK, fails):
+        refused = f'bash <<EOF )\n{CALL}\nEOF'
+        report = _compare(where / 'uv', 'uv_enforce', SKIPS_EVERY_BODY, [refused])
+        assert _commands(report.regressions) == [refused], report.set_apart
+        refused = f'>f {GIT} )'
+        report = _compare(where / 'own', 'owner_acts_gate', _misses("'>f' in command"), [refused])
+        assert _commands(report.regressions) == [refused], report.set_apart
+
+
+def test_a_bash_that_the_system_does_not_start_is_no_evidence():
+    with _folder() as where:
+        bash = hd.Confined(where / 'run', hd.find_bash())
+        bash.bash = where / 'nosuch'
+        assert not bash.run('echo x').started
+        assert bash.refuses('echo x )') is None
+        assert bash.readings(['echo x']) == ['']
+
+
 def test_a_regression_exits_1_and_is_listed_with_both_verdicts_and_what_bash_showed():
     commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(11)]
     with _folder() as where:
@@ -427,6 +619,27 @@ def test_an_open_heredoc_that_only_the_function_form_refuses_is_a_regression():
         )
     assert _commands(report.regressions) == [command]
     assert 'function' in report.regressions[0].shown
+
+
+def test_an_error_on_a_later_line_does_not_set_an_act_apart():
+    command = f'{GIT} >f\necho x )'
+    with _folder() as where:
+        report = _compare(where, 'owner_acts_gate', _misses("'>f' in command"), [command])
+    assert _commands(report.regressions) == [command], report.set_apart
+
+
+def test_a_reading_on_which_the_baseline_raises_is_a_regression():
+    # Bash prints the redirection with a blank, and only that text makes the baseline raise.
+    raises = (
+        READERS + "\n\ndef CHANGE(command, acts):\n    return 1 / 0 if '> f' in command else acts\n"
+    )
+    command = f'>f {GIT}'
+    with _folder() as where:
+        report = _compare(
+            where, 'owner_acts_gate', _misses("'>f' in command"), [command], before=raises
+        )
+    assert _commands(report.regressions) == [command], report.harmless
+    assert 'raises' in report.regressions[0].shown
 
 
 def test_a_text_that_closes_the_function_early_runs_nothing_and_is_a_regression():
@@ -528,6 +741,25 @@ def test_a_function_the_harness_asks_for_that_is_missing_exits_2():
         with _folder() as where:
             code, out = _main_on(where, hook, f'\n\ndel {name}\n', [GIT, CALL])
         assert code == 2 and name in out, (name, code, out)
+
+
+def test_a_side_that_outlives_its_time_limit_exits_2():
+    before = hd.SIDE_LIMIT
+    hd.SIDE_LIMIT = 2.0
+    began = time.monotonic()
+    try:
+        with _folder() as where:
+            code, out = _main_on(where, 'uv_enforce', '\n\nimport time\n\ntime.sleep(90)\n', [CALL])
+    finally:
+        hd.SIDE_LIMIT = before
+    assert code == 2 and 'time limit' in out, (code, out)
+    assert time.monotonic() - began < 60
+
+
+def test_the_ci_job_has_a_time_limit():
+    workflow = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+    job = re.split(r'\n  (?=[\w#])', workflow.partition('\n  hook-differential:\n')[2])[0]
+    assert 'hook_differential.py' in job and re.search(r'\n    timeout-minutes: \d+\n', job), job
 
 
 def test_an_empty_corpus_and_one_that_blocks_nothing_exit_2():
@@ -672,7 +904,12 @@ def test_two_runs_of_a_generator_give_the_same_corpus():
 
 
 if __name__ == '__main__':
-    for _name, _fn in sorted(globals().items()):
-        if _name.startswith('test_') and callable(_fn):
-            _fn()
+    # Two at a time, each process with its own globals and folder, which some tests change.
+    with ProcessPoolExecutor(2) as _pool:
+        _runs = []
+        for _name, _fn in sorted(globals().items()):
+            if _name.startswith('test_') and callable(_fn):
+                _runs.append(_pool.submit(_fn))
+        for _run in _runs:
+            _run.result()
     print('ok: hook differential')

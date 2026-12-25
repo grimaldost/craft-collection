@@ -11,9 +11,22 @@ fixed seed.
 The commands of `uv_enforce_corpus` are run, so the names they use are closed lists too:
 RECORDED (a recorder stands for the program), WRAPPERS (a recorder that then runs the rest) and
 REAL_TOOLS (passed through). A program in none of the three stops the harness before anything
-runs: put the name in the list that says what it is. No command there names a program or a file
-by an absolute path (`/dev/null` and `/dev/stdin` apart) or opens a login shell. The commands of
-`owner_acts_corpus` are only read by bash, never run, and hold both.
+runs: put the name in the list that says what it is. So does a variable, an assignment or a
+builtin's line that is not in VARIABLES, ASSIGNMENTS or BUILTIN_LINES; before one is added, ask
+whether its value could be a path, an option, or a piece of a word.
+
+Left out of `uv_enforce_corpus`, from the programs this harness replaces:
+
+- a program or a file named by an absolute path (`/bin/cat`, `/dev/fd/1`), `/dev/null` and
+  `/dev/stdin` apart, and a login shell: they reach what is outside the run's folder;
+- a script that is made and then started by its path (`chmod +x s.sh && ./s.sh`): the first line
+  of the script would name its shell by an absolute path;
+- the full product of programs, prefixes, suffixes, delimiters and bodies: each loosened case
+  costs two starts of bash, so the grid is cut to slices, every value of each list in one of
+  them, and `drawn` takes 500 combinations of the rest.
+
+The commands of `owner_acts_corpus` are only read by bash, never run, and hold absolute paths
+and `command -p`.
 
 Pure and stdlib only.
 """
@@ -56,6 +69,19 @@ WRAPPERS = {
     'timeout': Wrapper(('-s', '-k', '--signal', '--kill-after'), operands=1),
 }
 REAL_TOOLS = frozenset({'bash', 'sh', 'cat', 'tee', 'xargs', 'echo'})
+# `EOF` and its cuts are delimiters written with a `$`, which a body line may repeat.
+VARIABLES = frozenset({'x', 'CAT', 'L[@]', 'PATH', 'EOF', 'EOFX', 'EO'})
+ASSIGNMENTS = frozenset(
+    ['x=1', 'A=1', 'B=2', 'FOO=1', 'LC_ALL=C', 'CAT=bash', 'cat=bash']  # the last is an alias
+)
+BUILTIN_LINES = frozenset(
+    [
+        *('cd repo', 'source', 'source setup.sh', '. ./setup.sh', 'source /dev/stdin'),
+        *('source notes.md', '. ./out.txt', 'for x in 1', 'for x in a b', 'let x=1'),
+        *('read x', 'read -r x', 'read -t 1 x', 'mapfile -t L', 'declare -i x=1', 'alias cat=bash'),
+        *('shopt -s expand_aliases', 'set -o posix', 'export -f cat', 'enable -n echo'),
+    ]
+)
 
 # What a case's folder holds before the command starts, so that a `cd` or a `source` that
 # leads a command does not end it.
@@ -100,6 +126,7 @@ _DELIMITERS = (
     ('<<END-OF_DOC.1', 'END-OF_DOC.1'),
     ('<<"END OF"', 'END OF'),
     ('<<EOF}', 'EOF}'),
+    ('<<"E' + _BS + '"F"', 'E"F'),
 )
 
 
@@ -183,6 +210,9 @@ _LINES = (
     ('cat {OP} |', ('bash',)),
     ('cat {OP} ' + _BS, ('  | bash',)),
     ('cat {OP} ' + _BS, ('  > notes.md',)),
+    ('cat 3{OP}', ()),
+    ('cat 3{OP} <&3', ()),
+    ('bash 3{OP} <&3', ()),
 )
 
 # (the lines before the heredoc, the lines after it)
@@ -399,14 +429,17 @@ _CURATED = (
 )
 
 # Words the commands above write as text, at a place where bash would look for a program: the
-# delimiters, whole and cut, and a few words of the bodies. None is the name of a program.
+# delimiters, whole and cut, a few words of the bodies and `x`, the text of a here-string. None
+# is the name of a program.
 _CUT = [
-    piece
+    piece.replace('"', '')  # as `refused` reads it
     for _, word in _DELIMITERS
     for form in (word.strip(), word.strip()[:-1], word.strip()[-1:], word.strip() + 'X')
     for piece in form.split()
 ]
-TEXT_WORDS = frozenset(_CUT) | {'A', 'B', 'Q', 'X', 'Z', 'INNER', 'its', 'text', 'next', 'tool'}
+TEXT_WORDS = frozenset(
+    [*_CUT, *('A', 'B', 'Q', 'X', 'Z', 'INNER'), *('its', 'text', 'next', 'tool', 'x')]
+)
 
 
 def uv_enforce_corpus() -> dict[str, str]:
