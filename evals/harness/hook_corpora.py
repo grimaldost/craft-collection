@@ -80,6 +80,7 @@ BUILTIN_LINES = frozenset(
         *('source notes.md', '. ./out.txt', 'for x in 1', 'for x in a b', 'let x=1'),
         *('read x', 'read -r x', 'read -t 1 x', 'mapfile -t L', 'declare -i x=1', 'alias cat=bash'),
         *('shopt -s expand_aliases', 'set -o posix', 'export -f cat', 'enable -n echo'),
+        'test 1 -lt 2',
     ]
 )
 

@@ -197,6 +197,21 @@ def test_the_commands_run_see_no_path_entry_but_the_runs_own():
             assert 'not found' in bash.start(hd._RUN, name).stderr, name
 
 
+def test_a_wrapper_hands_on_a_word_with_a_dash_as_a_program_not_as_an_option():
+    # Read as an option of `exec`, `-c` empties the environment, and bash then has the PATH it
+    # was built with. The command only prints a variable.
+    with _folder() as where:
+        bash = hd.Confined(where / 'run', hd.find_bash())
+        run = bash.run('nohup -- -c bash -c \'echo "$PATH"\'')
+        assert run.started
+        assert all(line.endswith('/run/bin') for line in run.stdout.splitlines()), run.stdout
+        # `bash -n` runs nothing: a text that starts with a dash is a command there too.
+        assert bash.refuses('-x )') is True
+    for name, wrapper in corpora.WRAPPERS.items():
+        last = hd._wrapper_script(name, wrapper).splitlines()[-1]
+        assert last.startswith(('exec -- ', 'exec bash -c -- ')), (name, last)
+
+
 def test_a_generated_program_in_no_list_exits_2_before_anything_runs():
     commands = (
         'nosuch-program x',
@@ -320,6 +335,19 @@ def test_a_word_that_bash_would_make_out_of_pieces_is_refused():
         'tee "\\nosuch"',
         "tee '.\\'../f",
         "tee '\\'nosuch",
+        # a backslash that ends what a command prints: the next output is on the same line
+        "{ echo 'command -\\'; echo 'p nosuch x'; } | bash",
+        "{ echo 'bash -\\'; echo 'l'; } | bash",
+        "{ echo 'tee .\\'; echo './f'; } | bash",
+        "{ cat <<'A'; echo 'p nosuch x'; } | bash\ncommand -\\\nA",
+        "{ cat <<-'A B'; echo 'p nosuch x'; } | bash\ncommand -\\\n\tA B",
+        "cat <<'A'\ncommand -\\",
+        # a builtin that has the name of a delimiter or of a function
+        "cat <<printf\nprintf\nprintf '%s%s ' comm and - p nosuch | bash",
+        'cat <<unset\nunset\nunset HOOK_LOG',
+        'hash() { echo; }\nhash -r',
+        # an option behind a word that a wrapper skips
+        'xargs timeout <<EOF\ntest -l bash -c nosuch\nEOF',
         # another way to give a variable a value, and other expansions
         'read HOME <<< repo',
         'read -d , x <<< bash,-l',
@@ -337,6 +365,9 @@ def test_a_word_that_bash_would_make_out_of_pieces_is_refused():
         'cd [.]*',
     ):
         assert hd.refused(command), command
+
+    # A name in no list is refused also where a listed one may stand.
+    assert hd.refused('echo $HOME') and hd.refused('echo $x') is None
 
 
 def test_the_two_devices_and_a_relative_target_are_not_refused():

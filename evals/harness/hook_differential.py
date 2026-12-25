@@ -20,14 +20,20 @@ A loosened case is a command the baseline blocks and the candidate allows, or an
 baseline denies that the candidate does not find or would only log. Each one is taken to bash,
 which says whether the loosening lets a blocked act through (`_settle_by_running`,
 `_settle_by_reading`). What bash cannot settle is a regression: a timeout, no bash, a bash or a
-process of it that did not start, a command that only the function form refuses. The bash of Git
-for Windows ends a heredoc at its delimiter followed by a carriage return and other builds do
-not, so a case with such a line may be harmless on one system and a regression on another.
+process of it that did not start, a command that only the function form refuses. One case escapes
+that rule: a process that fails to start after the command began, when the command itself sends
+stderr to /dev/null, leaves no trace unless the last status shows it, and may read as harmless.
+
+The bash of Git for Windows ends a heredoc at its delimiter followed by a carriage return and
+other builds do not, so a case with such a line may be harmless on one system and a regression
+on another.
 
 The commands of `uv_enforce` are run, inside one confined runner (`Confined`): the only entry of
 their PATH is a folder of the run, where a recorder stands for every program the generators
-name. A command that could leave that folder is refused before anything runs (`refused`): its
-programs, expansions, assignments and builtins must be in the closed lists of that file. Those of `owner_acts_gate` are never run: bash only prints how it reads them.
+name. A generated command that would leave that folder by mistake is refused before anything runs
+(`refused`): its programs, expansions, assignments and builtins must be in the closed lists of
+`hook_corpora.py`. The commands of `owner_acts_gate` are never run: bash only prints how it reads
+them.
 
 A loosening made on purpose is an entry of `hook_differential_accepted.json`. A tightened case
 and a lost act that the hook only logs are shown and never fail.
@@ -102,11 +108,11 @@ def _at_once(function: Callable, *items: Iterable) -> list:
 # text of a string or of a heredoc body counts as command text. They refuse some harmless
 # commands, and the generators do without those.
 #
-# A path, an option and the name of a program are looked for as words of the text. That is enough
-# only when every word bash can see is a word of the text, so whatever makes a word out of pieces
-# is refused: an expansion glued to something, one that changes a value, `{a,b}`, a pattern,
-# `echo -n`. What is left are closed lists, in hook_corpora.py: the programs, the variables with
-# the places where one may stand, the assignments, and the lines that may start with a builtin.
+# A path, an option and the name of a program are looked for as words of the text, so the known
+# ways to make a word out of pieces are refused too: an expansion glued to something, one that
+# changes a value, `{a,b}`, a pattern, `echo -n`, a backslash that ends what a command prints.
+# The programs, the variables with the places where one may stand, the assignments, and the lines
+# that start with a builtin are closed lists in hook_corpora.py.
 
 _DEVICE = re.compile(r'(?<![^\s;&|()<>])/dev/(?:null|stdin)(?![^\s;&|()<>])')
 _WORD = r'[^\s;&|()<>`]'
@@ -124,6 +130,12 @@ _PATHS = re.compile(
 # shells, by a letter (`\cat` and `ca\t` are words of the corpus), and a path written with `\`.
 _SPELLED = re.compile(
     r"""\$'|\\[0-9xuU\\.]|\0|\\c(?!at\b)|(?<!\bca)\\[abefnrtv]|['"]\\'*\w|\\'['"]*\."""
+)
+# A backslash that ends a quoted string or the text: what is printed next joins its line.
+_ENDS_OPEN = re.compile(r"\S\\(?:'(?!\w)|\r?\Z)")
+_BEFORE_A_LINE = re.compile(r'\S\\\r?\n([^\n]*)')
+_QUOTED_DELIMITER = re.compile(
+    r"""(?<!<)<<(?!<)-?[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|()<>`'"\\])+)"""
 )
 _PATH_NAME = re.compile(r'(?<![\w$])(?<!\$\{)PATH\b|(?<=\$\{)PATH\b(?!\})')
 _OPTION = r'(?<![^\s<])-'  # one that opens a word, or a here-string
@@ -163,7 +175,19 @@ _LEADS_TO_A_COMMAND = frozenset(
         *('!', 'coproc', 'command', 'builtin', 'exec', 'eval'),
     ]
 )
-_OF_THE_TEXT_ALONE = frozenset(['true', 'false', ':', 'break', 'wait', 'test', '[', '[['])
+_OF_THE_TEXT_ALONE = frozenset(['true', 'false', ':', 'break', 'wait', '[['])
+# Bash's builtins, which no delimiter and no function of a command makes a known program.
+_BUILTINS = frozenset(
+    [
+        *('.', ':', '[', 'alias', 'bg', 'bind', 'break', 'builtin', 'caller', 'cd', 'command'),
+        *('compgen', 'complete', 'compopt', 'continue', 'declare', 'dirs', 'disown', 'echo'),
+        *('enable', 'eval', 'exec', 'exit', 'export', 'false', 'fc', 'fg', 'getopts', 'hash'),
+        *('help', 'history', 'jobs', 'kill', 'let', 'local', 'logout', 'mapfile', 'popd'),
+        *('printf', 'pushd', 'pwd', 'read', 'readarray', 'readonly', 'return', 'set', 'shift'),
+        *('shopt', 'source', 'suspend', 'test', 'times', 'trap', 'true', 'type', 'typeset'),
+        *('ulimit', 'umask', 'unalias', 'unset', 'wait'),
+    ]
+)
 # The options a program may have before its operands, where another one could make a word.
 _OPTIONS = {'echo': (), 'xargs': ('-0',), 'bash': ('-c', '-s'), 'sh': ('-c', '-s')}
 _FORM = 'an expansion or an assignment in no list of hook_corpora.py'
@@ -176,9 +200,16 @@ def refused(command: str) -> str | None:
     `..` (`/dev/null` and `/dev/stdin` apart), what gives a shell another PATH without naming a
     program (a login option, `command -p`, an assignment to PATH, an emptied environment), and
     an expansion, an assignment or a builtin's line that is in no list.
+
+    It is there to catch a line of a generator that would leave the folder by mistake. It is not
+    a sandbox for hostile text: the commands come only from the generators of this repository.
     """
     if _SPELLED.search(command):
         return 'a path or a word may be spelled with an escape'
+    ends = {_MARKS.sub('', word) for word in _QUOTED_DELIMITER.findall(command)}
+    last = [_MARKS.sub('', line).strip('\t') for line in _BEFORE_A_LINE.findall(command)]
+    if _ENDS_OPEN.search(command) or ends.intersection(last):
+        return 'a backslash joins what a command prints to what is printed next'
     for joined in (_JOINED.sub('', command), command):
         reason = _refused_reading(_MARKS.sub('', joined))
         if reason:
@@ -193,8 +224,8 @@ def _refused_reading(text: str) -> str | None:
         return 'a path that is absolute, leaves the folder or is not given by the text'
     marked = _expansions_marked(text)
     for line in _SEPARATOR.split(text):
-        a_test = line.lstrip().startswith(('test ', '['))
-        if not a_test and (_LOGIN.search(line) or _INTERACTIVE.search(line)):
+        listed = line.strip() in BUILTIN_LINES  # `-lt` of a `test` is no login option
+        if not listed and (_LOGIN.search(line) or _INTERACTIVE.search(line)):
             return 'a login or interactive option gives the shell another PATH'
     # Anywhere in the text: one command may print the name and another the option.
     if all(part.search(text) for part in _COMMAND_P):
@@ -206,7 +237,7 @@ def _refused_reading(text: str) -> str | None:
     if _OUT_OF_PIECES.search(marked):
         return 'bash would make a word of pieces, or of a pattern'
     known = RECORDED | REAL_TOOLS | WRAPPERS.keys() | TEXT_WORDS
-    known |= set(_DELIMITER.findall(text)) | set(_FUNCTION.findall(text))
+    known |= {*_DELIMITER.findall(text), *_FUNCTION.findall(text)} - _BUILTINS
     for word in _HERE_STRING.findall(marked):
         if word not in known and word != _VALUE:
             return f'{word!a}, which a shell may read, is in no list of hook_corpora.py'
@@ -328,7 +359,7 @@ _PROVE = """case $PATH in
   *:*) echo several ;;
   *) [ -e "$PATH/hook-differential-path" ] && echo one ;;
 esac"""
-_CHECK = 'exec "$BASH" --norc --noprofile -n -c "$hook_text"'
+_CHECK = 'exec "$BASH" --norc --noprofile -n -c -- "$hook_text"'
 # Should a text close the function early, what follows it runs. So the shell is restricted (it
 # writes to no file, starts no program by a path and refuses `command -p`) and its PATH is an
 # empty folder of the run.
@@ -363,7 +394,8 @@ printf '%s\n' "$hook_line" >> "$HOOK_LOG"
 
 def _wrapper_script(name: str, wrapper: Wrapper) -> str:
     """After the record: skip the wrapper's own options with their values, assignments and
-    operands, then run the rest under the same PATH, or `bash` on stdin when nothing is left."""
+    operands, then run the rest under the same PATH, or `bash` on stdin when nothing is left. The
+    `--` keeps a word with a dash from being an option of `exec` or of `bash`."""
     skips = ['    --) shift; break ;;']
     if wrapper.values:
         skips.append(f'    {" | ".join(wrapper.values)}) shift; [ $# -eq 0 ] || shift ;;')
@@ -377,7 +409,7 @@ def _wrapper_script(name: str, wrapper: Wrapper) -> str:
     lines += ['[ $# -eq 0 ] || shift'] * wrapper.operands
     lines += ['[ $# -gt 0 ] || exec bash']
     # ssh hands its words, joined, to the shell of the other machine
-    lines += ['exec bash -c "$*"' if name == 'ssh' else 'exec "$@"']
+    lines += ['exec bash -c -- "$*"' if name == 'ssh' else 'exec -- "$@"']
     return '\n'.join(lines) + '\n'
 
 

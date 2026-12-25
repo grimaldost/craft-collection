@@ -224,8 +224,9 @@ where a frozen record cannot name its own commit sha before that commit exists.
   `owner_acts_gate`; `--sample N` is a quick look, never the check). It exits 1 on a
   regression: a command the release blocks, the change allows, and bash shows to run
   what the hook exists to block (for `owner_acts_gate` bash only reads the command, and
-  shows the act in that reading), or a case that bash cannot settle. Fix the hook; when the loosening is the purpose of
-  the change, add an entry to `evals/harness/hook_differential_accepted.json` with
+  shows the act in that reading), or a case that bash cannot settle. Fix the hook; when
+  the loosening is the purpose of the change, add an entry to
+  `evals/harness/hook_differential_accepted.json` with
   `hook`, `tag` (the release compared with), `command` (the exact text) or `class` (a
   generator class) and `reason`. An entry is right when the act may pass and the reason
   says why; it is wrong as a way past a case nobody has explained, and a `class` is
