@@ -90,9 +90,9 @@ def test_cursor_holds_one_line_per_track_in_a_run_with_several_tracks():
 def test_cursor_scopes_the_numbered_entries_and_step_to_one_track():
     _assert_has(
         _section('Cursor'),
-        'newest two steps** in a run with one track',
+        'newest two steps** in a run with one track. Older ones fold into the TAIL',
         'Entries are bullets, newest first, each opening with `Step N`',
-        'this paragraph and `--step` apply to a run with one track',
+        'this paragraph and `--step` apply to a run with one track. At a step boundary,',
     )
 
 
@@ -101,6 +101,15 @@ def test_parallel_tracks_holds_every_claim_about_a_peer():
         _section('Parallel tracks'),
         'A claim about a peer lives here and never in the Invariants',
         "with the peer's anchor path, which is the first source to read again",
+    )
+
+
+def test_parallel_tracks_keeps_its_surface_and_disclosure_rules():
+    _assert_has(
+        _section('Parallel tracks'),
+        "this track's never-touch surface",
+        'Disclose on every commit that touches shared surface',
+        'route a cross-track lesson into both anchors',
     )
 
 
@@ -113,7 +122,7 @@ def test_in_flight_work_is_one_fixed_line_per_item():
         'where its output lands',
         'the command that proves its state',
         'what happens next',
-        'do not relaunch over the same output',
+        'Keep a "do not relaunch over the same output" guard.',
     )
 
 
@@ -129,11 +138,9 @@ def test_in_flight_work_trusts_only_what_was_read():
 def test_command_cursor_bullet_follows_the_reference():
     _assert_has(
         _bullet('Cursor'),
-        'ISO form',
-        'the time and the source',
-        'Number the entries `- Step N: ...`, newest first, in a run with one track',
-        'one line per track',
-        'the track that acts next',
+        'Number the entries `- Step N: ...`, newest first, with one track. With several '
+        'tracks, one unnumbered line each, next to act first.',
+        'Times are ISO, from the clock; external facts carry time and source.',
         'references/anchor-spec.md',
     )
 
@@ -141,25 +148,24 @@ def test_command_cursor_bullet_follows_the_reference():
 def test_command_parallel_tracks_bullet_follows_the_reference():
     _assert_has(
         _bullet('Parallel tracks'),
-        'A claim about a peer lives here and never in the Invariants',
-        'read again',
+        'A claim about a peer lives here and never in the Invariants.',
     )
 
 
 def test_command_in_flight_bullet_follows_the_reference():
     _assert_has(
         _bullet('In-flight work'),
-        'one fixed line per item',
-        'where its output lands',
-        'the command that proves its state',
-        'what happens next',
-        'unverified',
+        'one line per item (id, log path, the command that proves its state; "running" is '
+        'unverified until it shows a result)',
         'do-not-relaunch guard',
     )
 
 
 def test_command_step_paragraph_applies_to_a_run_with_one_track():
-    _assert_has(_step_paragraph(), '`--step` applies to a run with one track')
+    _assert_has(
+        _step_paragraph(),
+        '`--step` applies to a run with one track. The frontmatter holds no step counter.',
+    )
 
 
 if __name__ == '__main__':

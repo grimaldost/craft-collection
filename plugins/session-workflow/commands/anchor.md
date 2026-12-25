@@ -75,12 +75,9 @@ motivated this).
      the anchor.
    - **Cursor** — done / in progress / the single next action. This is the
      load-bearing section; make it current, not aspirational. Number the
-     entries `- Step N: ...`, newest first, in a run with one track: the
-     fold-candidate warning offers only numbered entries. With several tracks,
-     write one line per track (track, state, next action, who acts), unnumbered,
-     the track that acts next first. A time comes from the clock, in ISO form;
-     a fact about external state carries the time and the source it was read
-     from. These shapes, and those of Parallel tracks and In-flight work, follow
+     entries `- Step N: ...`, newest first, with one track. With several tracks,
+     one unnumbered line each, next to act first. Times are ISO, from the clock;
+     external facts carry time and source. Shapes:
      `<this-plugin>/skills/compaction-survival/references/anchor-spec.md`.
    - **Resume steps** — how a cold reader re-orients: read this file, verify
      the real state, continue from the cursor. Keep them idempotent, in
@@ -89,12 +86,10 @@ motivated this).
      relitigate; not inviolable rules, which belong in a hook.
    - **Parallel tracks** — only when a peer run shares these trees: the other
      track's anchor path and this track's never-touch surface. A claim about a
-     peer lives here and never in the Invariants; the peer's anchor is the
-     first source to read again.
+     peer lives here and never in the Invariants.
    - **In-flight work** — background or async tasks the cursor depends on: one
-     fixed line per item (what it is and its id, where its output lands, the
-     command that proves its state, what happens next; "running" is unverified
-     until that command shows a result), and a do-not-relaunch guard.
+     line per item (id, log path, the command that proves its state; "running"
+     is unverified until it shows a result), and a do-not-relaunch guard.
    - **Last-known-good** — branch and commit SHA, artifacts written,
      checkpoints reached. Check the real state (`git log --oneline -1`,
      the files on disk) rather than recalling it.

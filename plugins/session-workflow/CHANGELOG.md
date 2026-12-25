@@ -19,9 +19,10 @@ tagged.
   track, and a claim about a peer lives in Parallel tracks, never in the Invariants
   (T374a); In-flight work is one fixed line per item, "running" is unverified until its
   proof command shows a result, and a verdict is quoted from its file (T311a). The
-  matching bullets and the `--step` paragraph of `/anchor` follow it. Taken out of the
-  reference to keep its size: rationale and restatements in the introduction, Mission,
-  Cursor, Resume steps, Invariants, In-flight work and the injection section (among them
+  matching bullets and the `--step` paragraph of `/anchor` follow it in short form, naming
+  the reference for the shapes; the Cursor bullet no longer says that the fold-candidate
+  warning offers only numbered entries. Taken out of the reference to keep its size:
+  rationale and restatements in the introduction, Mission, Cursor, Resume steps, Invariants, In-flight work and the injection section (among them
   the byte-counter anecdote, the cost comparison behind the crash-restart pointer and the
   note that moving a section up demotes another). No rule was removed.
 
