@@ -20,12 +20,13 @@ from pathlib import Path
 RUNNER = Path(__file__).resolve().parents[2] / 'scripts' / 'run_tests.py'
 
 
-def _run_suite(root: Path) -> subprocess.CompletedProcess:
+def _run_suite(root: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
         [sys.executable, str(RUNNER), str(root)],
         capture_output=True,
         text=True,
         timeout=120,
+        env=env,
     )
 
 
@@ -38,11 +39,16 @@ def _fixture(root: Path, name: str, body: str) -> None:
 def test_silent_exit0_module_fails_the_suite():
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        _fixture(root, 'test_silent.py', 'x = 1\n')  # exits 0, prints nothing
+        # exits 0 with a line on each stream and no sentinel
+        body = "import sys\nprint('note on stdout')\nprint('note on stderr', file=sys.stderr)\n"
+        _fixture(root, 'test_silent.py', body)
         proc = _run_suite(root)
     assert proc.returncode == 1, proc.stdout
     assert 'FAIL' in proc.stdout and 'test_silent.py' in proc.stdout
     assert 'sentinel' in proc.stdout  # the reason is named, not just a bare FAIL
+    lines = proc.stdout.splitlines()
+    assert 'note on stdout' in lines, proc.stdout + proc.stderr
+    assert 'note on stderr' in lines, proc.stdout + proc.stderr
 
 
 def test_ok_and_skip_sentinels_pass():
@@ -214,6 +220,26 @@ def test_output_cut_mid_line_does_not_swallow_the_next_line():
     assert any(ln.startswith('PASS ') and 'test_b_good.py' in ln for ln in lines), lines
 
 
+def test_a_character_stdout_cannot_encode_does_not_lose_the_later_verdicts():
+    """A module's stderr is echoed to the runner's stdout, which is strict unless told
+    otherwise: a letter outside its codec raised there and ended the report. The module
+    writes bytes, since its own stderr would escape the letter before the runner saw it."""
+    body = (
+        'import locale, sys\n'
+        "sys.stderr.buffer.write('\\u00e9\\n'.encode(locale.getpreferredencoding(False)))\n"
+        'sys.exit(1)\n'
+    )
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _fixture(root, 'test_a_accent.py', body)
+        _fixture(root, 'test_b_good.py', "print('ok: good')\n")
+        proc = _run_suite(root, env={**os.environ, 'PYTHONIOENCODING': 'ascii'})
+    assert '1/2 passed' in proc.stdout, proc.stdout + proc.stderr
+    lines = proc.stdout.splitlines()
+    assert any(ln.startswith('PASS ') and 'test_b_good.py' in ln for ln in lines), lines
+    assert '\\xe9' in lines, lines
+
+
 if __name__ == '__main__':
     test_silent_exit0_module_fails_the_suite()
     test_ok_and_skip_sentinels_pass()
@@ -224,4 +250,5 @@ if __name__ == '__main__':
     test_a_failure_reason_is_readable_while_the_next_module_runs()
     test_a_failing_module_reason_is_on_stdout_under_its_own_fail_line()
     test_output_cut_mid_line_does_not_swallow_the_next_line()
+    test_a_character_stdout_cannot_encode_does_not_lose_the_later_verdicts()
     print('ok: run_tests gate checks passed')

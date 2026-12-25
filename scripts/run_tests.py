@@ -64,6 +64,10 @@ def working_tree_state(root: Path) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A module's output can hold a character this stdout cannot encode. Escape it:
+    # the echo would otherwise raise, and the later verdicts would never print.
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]).resolve() if argv else ROOT
     tests = discover(root)
