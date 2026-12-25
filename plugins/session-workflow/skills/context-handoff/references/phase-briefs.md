@@ -18,6 +18,9 @@ How a brief uses a phase:
 - Copy the phase's list into the brief's constraints, in order, with the line
   that says what each one governs there. A discipline marked "when" is listed
   only when its condition holds for this work.
+- A fixed constraint quotes the owner's words with their date, or cites the file
+  that holds the rule; the author's own suggestions are labelled "the author
+  proposes" and never listed as fixed.
 - A brief that spans two phases (design, then specification) lists both, and
   the receiver loads each list at its phase boundary, not all at the start.
 - At a direction change inside the phase, the receiver ranks the installed
@@ -35,7 +38,7 @@ How a brief uses a phase:
    reverse: a reviewer blind to the session reads it before it is handed on.
 
 The brief also states the decision the design serves, the constraints already
-fixed, and who approves the design.
+fixed (as "How a brief uses a phase" says), and who approves the design.
 
 ## Specification
 
