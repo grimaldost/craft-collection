@@ -6,7 +6,7 @@ with each release.
 Tags start at 0.3.0; earlier versions were released before this plugin's releases were
 tagged.
 
-## [Unreleased]
+## [0.3.9] - 2026-12-25
 
 ### Fixed
 
