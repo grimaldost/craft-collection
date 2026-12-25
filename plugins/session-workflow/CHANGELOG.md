@@ -38,8 +38,9 @@ tagged.
 ### Removed
 
 - The stderr note that counted the table rows `open-rows` did not read, and the
-  `unread_row_counts` function behind it: those rows are now read. In
-  `references/mechanics.md`, the `T<n>` limit on routed status rows.
+  `unread_row_counts` function behind it: rows of those ids are now read. A row whose
+  last cell does not begin with a letter (`**shipped**`) is still not read, and nothing
+  counts it now. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
 
 ## [0.32.1] - 2026-12-20
 

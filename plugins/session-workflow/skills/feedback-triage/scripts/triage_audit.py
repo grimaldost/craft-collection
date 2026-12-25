@@ -162,8 +162,9 @@ def rows_in(doc: Path) -> list[Row]:
     `description` is the row's own middle cells (proposed promotion, fix shape,
     home) verbatim -- it is never displayed, only compared, so a row reused under
     the same id can be told apart from a genuine restatement of the same row
-    (T94b). `home` is the cell under a `home` header of the row's table; a cell
-    that opens with `same` takes the nearest one stated above it in that table."""
+    (T94b). `home` is the cell under a `home` header of the row's table, never
+    the row's last cell, which is its status; a cell that opens with `same` takes
+    the nearest home stated above it in that table."""
     out = []
     table: list[str] = []  # the lines of the table being read
     home_at: int | None = None
@@ -179,7 +180,8 @@ def rows_in(doc: Path) -> list[Row]:
             home_at = names.index('home') if 'home' in names else None
             continue
         cells = _cells(line)
-        cell = cells[home_at] if home_at is not None and home_at < len(cells) else ''
+        # A row one cell short would otherwise state its status as its home.
+        cell = cells[home_at] if home_at is not None and home_at < len(cells) - 1 else ''
         home, note = None, ''
         if _SAME.match(cell):
             home, note = above, cell if cell.lower() != 'same' else ''
@@ -223,8 +225,8 @@ def _read_open_rows(feedback_dir: Path) -> list[OpenRow]:
     later doc that restates it under shorter or reworded text, or a doc that
     states it twice, updates that one row and the newest status wins -- the rule
     the delta form states in prose ("a row named in a table below takes the status
-    given here"). Keyed by description there, every rewording was a separate lineage and the older, open one never closed
-    (T94c; measured: 426 open lineages in a corpus whose real open set is far
+    given here"). Keyed by description there, every rewording was a separate
+    lineage and the older, open one never closed (T94c; measured: 426 open lineages in a corpus whose real open set is far
     smaller). One exception, id-keyed mode only: a later statement whose status
     begins `superseded` and names no successor id (no id of a prefix keyed by id
     in that folder) does not overwrite an existing lineage, because a row
@@ -487,15 +489,20 @@ def cmd_coverage(doc: Path, feedback_dir: Path) -> int:
 
 def _cut(cell: str) -> str:
     """A cell of at most `_CELL_LIMIT` characters: cut at a word boundary, ending
-    in ` ...`, then a backtick when the cut left a code span open."""
+    in ` ...`, then a backtick when the cut left a code span open. The backtick
+    counts toward the limit."""
     if len(cell) <= _CELL_LIMIT:
         return cell
     room = _CELL_LIMIT - len(_CUT_MARK)
-    head = cell[: room + 1]
-    head = (head.rsplit(' ', 1)[0] if ' ' in head else head[:room]).rstrip()
-    if (len(head) - len(head.rstrip('\\'))) % 2:
-        head = head[:-1]  # half of an escaped pipe
-    return head + _CUT_MARK + ('`' if head.count('`') % 2 else '')
+    for keep in (room, room - 1):  # the second leaves a place for the backtick
+        head = cell[: keep + 1]
+        head = (head.rsplit(' ', 1)[0] if ' ' in head else head[:keep]).rstrip()
+        if (len(head) - len(head.rstrip('\\'))) % 2:
+            head = head[:-1]  # half of an escaped pipe
+        cut = head + _CUT_MARK + ('`' if head.count('`') % 2 else '')
+        if len(cut) <= _CELL_LIMIT:
+            break
+    return cut
 
 
 def cmd_open_rows(feedback_dir: Path, table: bool = False) -> int:

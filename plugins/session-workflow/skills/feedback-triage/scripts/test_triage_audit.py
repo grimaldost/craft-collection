@@ -769,10 +769,64 @@ def test_the_table_cuts_long_cells_at_160_characters():
         assert table[0][1] == f'{cut_words} ...'
         status = table[0][3]
         assert status.startswith('watch - see `abcd') and status.endswith('abcd ...`'), status
-        assert len(status.removesuffix('`')) <= 160
+        assert len(status) <= 160, len(status)
         assert status.count('`') == 2
         assert table[1][1] == 'x' * 160, 'a cell of 160 characters is not cut'
         assert table[2][1] == 'y' * 156 + ' ...'
+
+
+def test_a_cut_cell_is_at_most_160_characters_with_its_balancing_backtick():
+    # A word ends at character 156 inside a code span: the mark and the closing
+    # backtick after it would make 161.
+    cell = '`' + ' '.join(['ab'] * 60)
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(f'| SW1 | {cell} | here | proposed |'))
+        printed = _table_lines(corpus)[0][1]
+        assert len(printed) <= 160, len(printed)
+        assert printed == '`' + ' '.join(['ab'] * 51) + ' ...`'
+
+
+def test_a_cut_never_leaves_half_of_an_escaped_pipe():
+    cell = 'x' * 155 + '\\|' + 'y' * 20  # the 156th character is the backslash
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(f'| SW1 | {cell} | here | proposed |'))
+        assert _table_lines(corpus)[0][1] == 'x' * 155 + ' ...'
+
+
+def test_a_row_one_cell_short_does_not_state_its_status_as_its_home():
+    rows = _rows(
+        '| SW1 | p | a.py | proposed |',
+        '| SW2 | p | proposed |',
+        '| SW3 | p | same | proposed |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=rows)
+        homes = {c[0].strip('`'): c[2] for c in _table_lines(corpus)}
+        assert homes == {'SW1': 'a.py', 'SW2': '-', 'SW3': 'a.py'}
+
+
+def test_the_newest_earlier_statement_gives_the_home():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| SW1 | p | a.py | proposed |'),
+            b=_rows('| SW1 | p | b.py | proposed |'),
+            c=_rows('| SW1 | p | unchanged | watch |'),
+        )
+        assert [c[2] for c in _table_lines(corpus)] == ['b.py']
+
+
+def test_a_reworded_t_row_in_a_keel_folder_stays_two_rows():
+    # keel's unique ids are E, Q, SW and W; its T ids are not among them.
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| T70a | the first wording | here | proposed |'),
+            b=_rows('| T70a | reworded | here | watch |'),
+        )
+        assert [r[:2] for r in ta.open_rows(corpus)] == [('T70a', 'proposed'), ('T70a', 'watch')]
 
 
 def test_the_table_keeps_an_escaped_pipe():
@@ -886,6 +940,11 @@ if __name__ == '__main__':
     test_the_table_prints_the_rows_of_plain_open_rows()
     test_the_table_resolves_the_home_of_each_row()
     test_the_table_cuts_long_cells_at_160_characters()
+    test_a_cut_cell_is_at_most_160_characters_with_its_balancing_backtick()
+    test_a_cut_never_leaves_half_of_an_escaped_pipe()
+    test_a_row_one_cell_short_does_not_state_its_status_as_its_home()
+    test_the_newest_earlier_statement_gives_the_home()
+    test_a_reworded_t_row_in_a_keel_folder_stays_two_rows()
     test_the_table_keeps_an_escaped_pipe()
     test_a_pasted_table_restates_no_row()
     test_untriaged_lists_exactly_the_uncovered_reports()
