@@ -18,6 +18,10 @@ What is pinned:
 - a cited skill that is manual-only (`disable-model-invocation: true`) sits on a
   line saying the owner runs or starts it, since the receiver cannot load it
   (T423a);
+- the last two bullets of "How a brief uses a phase": a brief cannot start a
+  manual-only skill (T323a), every skill that bullet names carries the flag and
+  none of session-workflow's manual-only skills is left out; and when the
+  receiver gets no instruction file, the author pastes `keel vocabulary`;
 - each of the seven phases has its own section and cites at least one name;
 - the closing block names the hand-back file and its four fields, measured
   versus relayed facts, and the questions only the owner decides;
@@ -139,6 +143,14 @@ def _sections(text: str) -> dict[str, str]:
     return {heading: '\n'.join(lines) for heading, lines in sections.items()}
 
 
+def _usage_bullets() -> list[str]:
+    """The bullets under "How a brief uses a phase:", each joined to one line."""
+    after = _reference().split('How a brief uses a phase:', 1)
+    assert len(after) == 2, 'no "How a brief uses a phase:" list'
+    block = after[1].split('\n## ', 1)[0]
+    return [' '.join(item.split()) for item in re.split(r'^- ', block, flags=re.M)[1:]]
+
+
 def test_every_cited_name_resolves():
     names = cited_names(_reference())
     assert names, 'the reference cites no skill names'
@@ -212,6 +224,35 @@ def test_the_brief_relays_named_approvals_and_the_receiver_confirms_once():
     assert text.count(new) == 1, 'phase-briefs.md lacks the T434a sentence exactly once'
 
 
+def test_a_brief_cannot_start_a_manual_only_skill():
+    """T323a: nothing else tells the author of a brief that the receiver will be refused."""
+    bullet = _usage_bullets()[-2]
+    statements = (
+        'A brief cannot start a manual-only skill',
+        'the owner types the command in the child session',
+        'the receiver asks for that in its first message and does the work that does not '
+        'need it meanwhile',
+    )
+    missing = [s for s in statements if s not in bullet]
+    assert not missing, f'the bullet before the last does not say: {missing}'
+    named = set(re.findall(r'`([A-Za-z0-9_-]+)`', bullet))
+    unflagged = named - manual_only_skill_names()
+    assert not unflagged, f'named as manual-only without the flag: {sorted(unflagged)}'
+    unnamed = manual_only_skill_names(plugin='session-workflow') - named
+    assert not unnamed, f'manual-only skills of session-workflow not named: {sorted(unnamed)}'
+
+
+def test_a_receiver_without_an_instruction_file_gets_the_vocabulary():
+    bullet = _usage_bullets()[-1]
+    statements = (
+        'When the receiver gets no instruction file, the author pastes the output of '
+        "`keel vocabulary` for the folder into the brief's opening context",
+        'When the command is absent, or reports `not bound` or an error, nothing is pasted',
+    )
+    missing = [s for s in statements if s not in bullet]
+    assert not missing, f'the last bullet does not say: {missing}'
+
+
 if __name__ == '__main__':
     test_a_misspelled_name_fails_resolution()
     test_every_cited_name_resolves()
@@ -220,4 +261,6 @@ if __name__ == '__main__':
     test_the_closing_block_names_its_fields()
     test_the_skill_points_to_the_reference()
     test_the_brief_relays_named_approvals_and_the_receiver_confirms_once()
+    test_a_brief_cannot_start_a_manual_only_skill()
+    test_a_receiver_without_an_instruction_file_gets_the_vocabulary()
     print('ok: phase-briefs cites only resolvable skills and carries its closing block')

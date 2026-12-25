@@ -6,6 +6,22 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Changed
+
+- **A brief says what its reader cannot find** (T323a, and the vocabulary line). The
+  `feedback-triage` description keeps every clause and adds that a brief cannot start the
+  skill: in a delegated pass the owner types `/feedback-triage` in the child session. The
+  body is unchanged, the skill stays manual-only, and the index in `AGENTS.md` follows the
+  description. `context-handoff/references/phase-briefs.md` gains two bullets under "How a
+  brief uses a phase": a brief cannot start a manual-only skill, so it says that the owner
+  types the command in the child session, and the receiver asks for that in its first
+  message and works on the rest meanwhile; and when the receiver gets no instruction file,
+  the author pastes the output of `keel vocabulary` for the folder into the brief's opening
+  context, or nothing when the command is absent or reports `not bound` or an error.
+  Nothing was taken out of the description or the reference.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
