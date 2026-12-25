@@ -4,6 +4,11 @@
     "evals/harness/holdout_check.py": [
       "evals/harness/test_holdout_check.py::test_missing_holdout_returns_1"
     ],
+    "evals/harness/hook_differential.py": [
+      "evals/harness/test_hook_differential.py::test_a_regression_exits_1_and_is_listed_with_both_verdicts_and_what_bash_showed",
+      "evals/harness/test_hook_differential.py::test_readers_that_miss_a_governed_command_behind_a_redirection_are_a_regression",
+      "evals/harness/test_hook_differential.py::test_a_side_that_is_only_half_loaded_exits_2"
+    ],
     "plugins/engineering-discipline/hooks/uv_enforce.py": [
       "plugins/engineering-discipline/hooks/test_uv_enforce.py::test_blocks_pip_in_uv_project"
     ],
@@ -135,6 +140,7 @@
     "evals/harness/aggregate.py": "Eval driver, not a reject check; its scoring core is covered by test_aggregate.py and it is mirrored into the evaluate-skill plugin under the byte-identity gate test_scripts_in_sync.py.",
     "evals/harness/claude_runner.py": "Spawn plumbing for the eval harness. It has no verdict of its own to redden; failures surface as errored trials that run_triggers scores.",
     "evals/harness/grade_tasks.py": "Eval driver that produces grades rather than a pass/fail verdict; covered by test_grade_tasks.py and mirrored under test_scripts_in_sync.py.",
+    "evals/harness/hook_corpora.py": "Pure generators: the commands hook_differential.py reads with two versions of a hook, and the closed lists of what they name. No verdict or exit code of its own; test_hook_differential.py pins that two runs give the same corpus and that the harness refuses none of its commands.",
     "evals/harness/judge.py": "Eval driver: it renders a judgement prompt and parses the reply. The verdict belongs to the model, not to this module, so there is no reject path to prove.",
     "evals/harness/run_all.py": "Orchestrator over the other eval drivers; its argument guards are covered by test_build_command.py and it is mirrored under test_scripts_in_sync.py.",
     "evals/harness/run_triggers.py": "Scoring and spawn driver. Its pure core (score_skill, validate_queries) is covered by several harness tests; the module itself reports rates rather than rejecting, and gate thresholds are applied by callers.",

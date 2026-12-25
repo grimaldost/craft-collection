@@ -78,7 +78,9 @@ to `main`, and its `gate` job is the one status that must be green to merge.
 - `plugins`, this repository's own gates: the register linter, the plugin
   validator, the `AGENTS.md` freshness check and the env-gate claims check;
 - `release-discipline`, the release-discipline gate (PRs only; skipped on a
-  push, which `gate` counts as passing).
+  push, which `gate` counts as passing);
+- `hook-differential`, the comparison of `uv_enforce` and `owner_acts_gate` with
+  their last release over generated commands (PRs only, as above).
 
 CI does **not** run the ASCII runtime ratchet, the subprocess-encoding ratchet
 or the two `experiment-rigor` record gates. Those exist at commit time only,
@@ -214,6 +216,21 @@ where a frozen record cannot name its own commit sha before that commit exists.
   tell a true entry from a plausible one; the first seeding is where a wrong
   entry is cheapest to make and hardest to see, and one shipped in the seeding
   pass itself (a proof that ran, and did not exercise the branch it claimed).
+- **A change to a hook that reads shell text is compared with its last release.**
+  `uv_enforce` and `owner_acts_gate` decide by reading shell text, and across the
+  rounds that changed them only a comparison over generated commands found every
+  regression. A change to either runs it before the push:
+  `uv run --no-project -- python evals/harness/hook_differential.py uv_enforce` (or
+  `owner_acts_gate`; `--sample N` is a quick look, never the check). It exits 1 on a
+  regression: a command the release blocks, the change allows, and bash shows to run
+  what the hook exists to block. Fix the hook; when the loosening is the purpose of
+  the change, add an entry to `evals/harness/hook_differential_accepted.json` with
+  `hook`, `tag` (the release compared with), `command` (the exact text) or `class` (a
+  generator class) and `reason`. An entry is right when the act may pass and the reason
+  says why; it is wrong as a way past a case nobody has explained, and a `class` is
+  right only when every case of that class is meant. It is reviewed as evidence, as a
+  red proof is. It holds for that release alone: after the next one the harness prints
+  it as stale, and it is removed.
 - **A documented env-gate default must match its guard.**
   `scripts/check_gate_claims.py` reads each hook's default from the guard
   itself — `os.environ.get(GATE) == '0'` ships on, `== '1'` ships off, and a
