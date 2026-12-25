@@ -29,6 +29,14 @@ How a brief uses a phase:
 - A run that will cross a compaction or restart also loads
   `session-workflow:compaction-survival` first, and its anchor's invariants
   repeat the list.
+- A brief cannot start a manual-only skill (`feedback-triage`, `evaluate-skill`,
+  `consolidate-knowledge`). When the work needs one, the brief says that the
+  owner types the command in the child session, and the receiver asks for that
+  in its first message and does the work that does not need it meanwhile.
+- When the receiver gets no instruction file, the author pastes the output of
+  `keel vocabulary` for the folder into the brief's opening context, so that the
+  project's words for units of work reach it. When the command is absent, or
+  reports `not bound` or an error, nothing is pasted.
 
 ## Design
 

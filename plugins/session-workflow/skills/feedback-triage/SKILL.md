@@ -9,7 +9,9 @@ description: >
   document with a status-tracked promotion table. Use on "triage the feedback
   backlog", "cluster the feedback reports", "what should this tool fix next",
   "promote the recurring feedback", or "/feedback-triage". Explicitly invoked
-  maintenance — never run proactively; it reads a whole corpus. If the tool's
+  maintenance — never run proactively; it reads a whole corpus. A brief cannot
+  start this skill: in a delegated pass the owner types `/feedback-triage` in the
+  child session. If the tool's
   binding registers its own triage template (e.g. keel's reflection-triage),
   follow that template. Not for consolidating journal entries into guidance (that
   is consolidate-knowledge), not for a corpus of one report with no prior triage
