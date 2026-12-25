@@ -20,6 +20,23 @@ tagged.
   the existing patterns stays), and the asides "stated once", "rather than forcing
   strict serialization" and "reasoning and edits are more reliable when files are
   focused". No step or gate is removed.
+- **verification-before-completion:** the "Delegated work done" row and section now
+  cover another actor's report by any channel (a subagent, a peer session, a
+  workflow's summary), and a new row covers a claim handed on or recorded, a
+  recommendation about existing work included (T395a). A new row covers an operation
+  applied, read back on each target the request named, and "Requirements met" is
+  checked against the request in the user's words and the plan (T331a). "Artifact
+  ships right" covers emitted output, run once on its real target (T109a).
+- **verification-before-completion, `references/evidence-fabrication.md`:** a
+  delegation that expects a proof asks for the exact command that produced it (T95a),
+  and a pipe into `tail` is replaced by the whole output saved to a file (T71b).
+- Taken out of the `verification-before-completion` body to pay for the rows, the body
+  staying within its 800-word baseline: the section "Wording that signals an
+  unverified claim" moved to the evidence reference, which the body names for it; the
+  end of "Boundaries" that repeated the bug-fix rule; the three examples of a check
+  that tests nothing, now among the reference's detection signals for a fail-open
+  gate; and tighter wording of rules that stay, the bug-fix paragraph included. The
+  three procedures that `evals/arms/verification-vnext/` displaces stay in the body.
 
 ## [0.18.5] - 2026-12-20
 
