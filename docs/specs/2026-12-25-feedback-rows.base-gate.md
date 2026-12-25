@@ -163,3 +163,57 @@ FAIL old claim gone
 FAIL no line over 100
 FAIL one test file changed: []
 ```
+
+## judge-pr07: exit 1, 16 FAIL lines
+
+```
+FAIL branch is cut from the base and has commits
+FAIL session-workflow: CHANGELOG opens with [Unreleased]
+FAIL release discipline finds only the unmoved version: ['release discipline: no plugin files touched']
+FAIL description: a brief cannot start this skill
+FAIL description: the owner types the command in the child session
+FAIL phase briefs: two new bullets, at the end of the list
+FAIL vocabulary bullet: keel vocabulary
+FAIL vocabulary bullet: instruction file
+FAIL vocabulary bullet: opening context
+FAIL vocabulary bullet: not bound
+FAIL vocabulary bullet: nothing is pasted
+FAIL vocabulary bullet: the cases of nothing pasted
+FAIL bullet names every manual-only skill of the plugin ['consolidate-knowledge', 'evaluate-skill', 'feedback-triage']
+FAIL bullet: cannot start, and the owner types the command in the child session
+FAIL bullet: the receiver asks in its first message and works meanwhile
+FAIL a text test changed
+```
+
+## judge-pr08: exit 1, 28 FAIL lines
+
+```
+FAIL branch is cut from the base and has commits
+FAIL evals/harness/hook_differential.py exists
+FAIL evals/harness/hook_corpora.py exists
+FAIL evals/harness/test_hook_differential.py exists
+FAIL evals/harness/hook_differential_accepted.json exists
+FAIL an unchanged uv_enforce: rc 99, want 0;
+FAIL an unchanged owner_acts_gate: rc 99, want 0;
+FAIL a folder whose tests alone differ: rc 99, want 0;
+FAIL a uv_enforce that allows every heredoc: rc 99, want 1;
+FAIL two runs with other hash seeds print the same
+FAIL readers that miss a command with a redirection: rc 99, want 1;
+FAIL a denied act that is only logged: rc 99, want 1;
+FAIL one reader blind to redirections is judged on the two together: rc 99
+FAIL a tightened uv_enforce: rc 99, want 0;
+FAIL a candidate without governed_home.py: rc 99, want 2;
+FAIL a candidate without the 0.31.0 copy: rc 99, want 2;
+FAIL a baseline without governed_home.py: rc 99, want 2;
+FAIL a baseline that blocks nothing: rc 99, want 2;
+FAIL a changed file with the same behaviour: rc 99, want 0;
+FAIL a folder with no hook named is a usage error: rc 99
+FAIL an unknown hook is a usage error: rc 99
+FAIL the repository as it is: rc 99;
+FAIL gate needs the new job, in the generated form
+FAIL the job: pull requests only, full history, runs the harness
+FAIL CONTRIBUTING.md names the harness
+FAIL evals/README.md names the harness
+FAIL red_proofs.json classifies both files
+FAIL evals/harness/test_hook_differential.py exists
+```

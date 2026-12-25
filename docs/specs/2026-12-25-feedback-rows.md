@@ -4,8 +4,8 @@
 - **Kit:** 0.27.1
 - **Status:** ready
 - **Audience:** the implementing agents of the series `feedback-rows-2026-12-25` and their reviewers
-- **Rows:** T544a (repository); T306a, T374a, T311a, T410a, T376a, T376e, T316a, T304b, T379a, T379b, T441a (session-workflow); T395a, T331a, T109a, T95a, T71b, T296a (humblepowers); T556a (experiment-discipline)
-- **Output artifact(s):** six pull requests against `main`, none with a version change; the five that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01 touches no plugin and has none
+- **Rows:** T544a (repository); T306a, T374a, T311a, T410a, T376a, T376e, T316a, T304b, T379a, T379b, T441a (session-workflow); T395a, T331a, T109a, T95a, T71b, T296a (humblepowers); T556a (experiment-discipline). Added by the amendment: T323a, T378a, T422a, T547a, T431a, T301a, T433a (session-workflow); T530a (repository)
+- **Output artifact(s):** eight changes now and four held ones, which reach `main` in five pull requests, and PR12 alone (see Amendment, "Release pull requests"); no change moves a version itself; those that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01, PR08 and PR12 touch no plugin and have none
 
 ## Context
 
@@ -24,7 +24,7 @@ Every premise was read again on `1be3d81` on 2026-12-25, and the script defects 
 
 ## Goal
 
-Nineteen rows land as six reviewable changes, each proved by a check that is red on `1be3d81`.
+Nineteen rows land as six reviewable changes, and two more rows as two (see Amendment), each proved by a check that is red on `1be3d81`.
 
 ## Gate commands
 
@@ -38,15 +38,16 @@ Run from the repository root, with Python pinned to 3.14.3:
 Base run on `1be3d81`, 2026-12-25: the 91 test modules, the seven scripts and both ruff commands exit 0.
 
 `scripts/check_release_discipline.py` is red on every change that touches a plugin, by design of this
-series: no change here moves a version, because the release pull requests of the port come first and the
-release that follows them takes the number. The judge accepts that one finding ("the version is still")
+series: no change here moves a version itself; a release commit on top of a plugin's changes does, after the judge
+ran (see Amendment, "Release pull requests"). The judge accepts that one finding ("the version is still")
 and no other.
 
 ## Non-goals
 
 - The five rows named in Context, and every row the triage marks design or deferred.
-- Any version, tag or release.
-- Skill descriptions: an edit there moves a measured trigger baseline.
+- Any tag or merge. A version moves only in the release commits that the Amendment names.
+- Skill descriptions: an edit there moves a measured trigger baseline. One exception, §7: `feedback-triage` is
+  manual-only, so its description is not in the model's listing and has no baseline to move.
 - `scripts/word_budget.json` and `scripts/reference_budget.json`: no ceiling rises.
 - The arm `evals/arms/verification-vnext/`: its body is compared with the shipped one, so §5 keeps the
   shipped body at or above the arm's word count and leaves the arm alone.
@@ -84,12 +85,21 @@ and no other.
 | Evidence reference | `plugins/humblepowers/skills/verification-before-completion/references/evidence-fabrication.md` |
 | What a design reads first | `plugins/humblepowers/skills/brainstorming/SKILL.md` |
 | Shared-task paragraph of the skeleton | `plugins/experiment-discipline/skills/experiment-rigor/templates/measurement.yaml` |
+| Who starts a manual-only skill in a delegated run | `plugins/session-workflow/skills/feedback-triage/SKILL.md` |
+| Comparison of a shell-reading hook with its last release | `evals/harness/hook_differential.py` (to be created) |
+| Corpora of that comparison | `evals/harness/hook_corpora.py` (to be created) |
+| Loosenings accepted on purpose | `evals/harness/hook_differential_accepted.json` (to be created) |
+| The forms of a report to the reader | `plugins/session-workflow/output-styles/step-digest.md` |
+| What carries an ask, and the list that outlives the turn | `plugins/session-workflow/hooks/final_block_gate.py` |
+| The leading `cd` | `plugins/session-workflow/hooks/series_guard.py` |
+| The Cursor's line shape and its writer | `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py` |
+| The vocabulary block | `scripts/gen_agents_md.py` |
 
 ## Numbered sections
 
-Rules for every section. Each change is its own branch from `1be3d81`, with a test in the repository that
+Rules for every section. Each change is its own branch from `1be3d81` (a held one, from the base the manifest gives), with a test in the repository that
 was watched failing first. Prose stays plain; a change to a body or a reference names in its CHANGELOG
-entry what it took out. In PR02 to PR06 a CHANGELOG entry goes under `## [Unreleased]`, placed above the
+entry what it took out. In PR02 to PR07 and PR09 to PR11 a CHANGELOG entry goes under `## [Unreleased]`, placed above the
 newest release heading, and names its rows. Commits are Conventional Commits, with no version change and no attribution
 line, and neither text nor commits name a private path, machine or repository.
 
@@ -247,7 +257,7 @@ tightening its present prose, with no field, rule or warning lost. `personas-des
   that change out of the plugin until it is measured.
 - T95a, in the reference: a delegation that expects a proof asks for the exact command that produced it,
   with its flags and working directory, so checking it again is running it again.
-- T71b, in the reference: a pipe into `tail` returns the pipe's exit code and drops the part that names the
+- T71b, in the reference: a pipe into `tail` returns `tail`'s exit code, not the command's, and drops the part that names the
   failure; save the whole output to a file and search it, and for a count run the counting form.
 
 The body ends at 800 words or fewer by `scripts/word_budget.py`, and at or above the body of the arm in
@@ -277,6 +287,292 @@ Comments only: the parsed document does not change. The skill's description is n
 
 **Acceptance criterion:** a test beside the template's existing tests, red on `1be3d81`, pins that the paragraph names `analysis_plan.ci_method` and calls the intervals planned, and that no comment line is longer than 100 characters; the file parses to the same document as the base; `validate.py --schema-only` passes on it.
 
+### §7 What a brief must say because its reader cannot find it (T323a, and the vocabulary line)
+
+Two things stop the reader of a brief, and only the author of the brief can prevent them.
+
+**A brief cannot start the triage.** `feedback-triage` is manual-only, and the lock stays: that is the owner's
+answer. Nothing tells the author of a brief, and six reports show a delegated triage that stops at the refusal. Two
+texts say it.
+
+- The description in `plugins/session-workflow/skills/feedback-triage/SKILL.md:12` `maintenance — never run proactively`:
+  it keeps every present clause and says that a brief cannot start this skill, and that in a delegated pass the
+  owner types `/feedback-triage` in the child session. The description is what `AGENTS.md` and the skill listing of
+  a harness without the flag show, so it reaches a reader who has not started the skill. The body does not change:
+  only a session where the owner already started the skill reads it, and it is at its word ceiling (1,827). The
+  description stays under the validator's limit of 1,536 characters; it has 1,259 now.
+- `plugins/session-workflow/skills/context-handoff/references/phase-briefs.md`, "How a brief uses a phase", one
+  bullet at the end of the list: a brief cannot start a manual-only skill (`feedback-triage`, `evaluate-skill`,
+  `consolidate-knowledge`); it says that the owner types the command in the child session, and the receiver asks
+  for that in its first message and does the work that does not need it meanwhile. The Measurement phase's line on
+  `evaluate-skill` stays.
+
+**An agent that receives no instruction file does not know the nouns.** The project's words for units of work reach
+a session through a block in its root instruction file, and some agents get no such file. In the same reference, one
+bullet after the one above: when the receiver gets no instruction file, the author pastes the output of
+`keel vocabulary` for the folder into the brief's opening context; when the command is absent, or reports
+`not bound` or an error, nothing is pasted. The reference has no word ceiling.
+
+`AGENTS.md` is generated from the descriptions and is regenerated with `scripts/gen_agents_md.py`. The frontmatter
+stays valid for `scripts/validate_plugins.py`, with `disable-model-invocation: true` unchanged.
+
+**Acceptance criterion:** a text test, red on `1be3d81`, pins the statements on manual-only skills, the flag and the order "the owner types the command in the child session", and the vocabulary bullet with its command and its two cases of nothing pasted; the test also asserts that every skill the bullet names carries the flag, read from the frontmatter, and that every manual-only skill of session-workflow is named; the skill body is byte-identical to the base; `gen_agents_md.py --check`, `validate_plugins.py` and `test_manual_only_skills.py` pass.
+
+### §8 One comparison of a shell-reading hook with its last release (T530a)
+
+Two hooks decide by reading shell text: `plugins/engineering-discipline/hooks/uv_enforce.py` and
+`plugins/session-workflow/hooks/owner_acts_gate.py`. Their tests are lists of examples, and across the rounds that
+changed them only a comparison over generated commands found every regression. The two programs that did it lived
+outside the repository. They come in as one harness, reworked, not copied: `evals/harness/hook_differential.py` (to
+be created), `evals/harness/hook_corpora.py` (to be created) with the generators, and
+`evals/harness/test_hook_differential.py` (to be created).
+
+**The command line.** `hook_differential.py [hook ...] [--candidate-dir DIR] [--baseline-dir DIR] [--accepted FILE]
+[--sample N]`. A hook is `uv_enforce` or `owner_acts_gate`; none means both. Each folder option is a `hooks/` folder and
+needs exactly one hook named, or it is a usage error. The release of a given baseline is the version in the plugin
+manifest beside it (`../.claude-plugin/plugin.json`), written as its tag.
+
+**The two sides.**
+
+- The candidate is the working tree, or the folder given by `--candidate-dir`. The baseline is the same `hooks/` folder at the plugin's newest release tag,
+  by version number, that is an ancestor of `HEAD` (`git archive <plugin>--vX.Y.Z`), or the folder given by
+  `--baseline-dir`. Each side runs in a process of its own with its own folder first on the import path, since both
+  hooks import siblings by name.
+- When the hook's folder is equal on both sides, leaving out its tests, line endings and files that git ignores, the
+  harness prints `unchanged since <tag>` and reads no corpus.
+- A side that is only half loaded is an error, exit 2, never a pass: a function the harness asks for is missing;
+  for `owner_acts_gate`, `GOVERNED_FILES` is empty (the hook then allows everything) or `_frozen_reader()` returns
+  no module. So are a missing tag, an empty corpus, and a corpus on which the baseline finds nothing to block.
+
+**The question asked of each hook,** in its reading of bash.
+
+- `uv_enforce`: `verdict(command, True, False)`.
+- `owner_acts_gate`: the acts that `_frozen_acts` and `read_shell_acts` find together, the two readers the hook
+  decides with, called without its time limit so that a busy machine changes no verdict. An act is its family, its
+  key and whether the hook would deny it or only log it (the `shell-write` arm). A reader that raises on a command
+  gives no acts for it, as in the hook; such cases are counted and printed. `_frozen_acts` swallows its own failures
+  and logs them, so the hook's state folder is set inside the run folder and what it logs there is part of the count.
+
+**A loosened case** is a command that the baseline blocks and the candidate allows, or an act denied by the baseline
+that the candidate does not find or would only log. Each one is taken to bash.
+
+- For `uv_enforce` the command is run, and the run decides first.
+  - **Where.** Each run of a case starts in a new folder inside the run folder, which is also its `HOME` and holds only what
+    the generators name to enter or to read, so that a `cd` or a `source` before the call does not end the command. The environment
+    is built and not inherited, stdin is empty, and there is a time limit.
+  - **What it reaches.** Its `PATH` holds one folder and nothing else. In it, a recorder stands for every program the
+    generators name and appends its name and arguments to a log outside the case's folder, by absolute path; wrappers that
+    change `PATH`, raise privilege or leave the machine (`sudo`, `env`, `ssh`, `nohup` and the like) are recorders that
+    then run the rest under the same `PATH`, after skipping their own options with their values, assignments for `env` and the host for `ssh`; with nothing
+    left they run `bash` on their stdin. A closed list of real tools (`bash`, `sh`, `cat`, `tee` and the few the corpus
+    needs) is passed through by absolute path.
+  - **What is refused before anything runs, exit 2.** A generated name in none of the three; a program named by an
+    absolute path; what gives a shell another `PATH` without naming a program (a login option, `command -p`, an
+    assignment to `PATH`); and a redirection target or file argument that is absolute or holds `..`, `/dev/null` and
+    `/dev/stdin` apart.
+  - **The log.** One call to a line. An argument made only of letters, digits and `-_./=:@%+,` is written bare, since
+    `blocked_match` drops quoted text; any other goes between single quotes, with a newline or a quote in it replaced,
+    so that no text inside an argument reads as a command.
+  - **The verdict.** Each loosened case runs twice, with recorders that return 0 and then 1, since a branch may hang on
+    it. The log is read when every process of the run has ended. The case is a regression when the baseline's
+    `blocked_match` matches a line of either log.
+- For `owner_acts_gate` nothing runs. Bash prints its own reading of the command (`declare -f` of a function whose
+  body is the command, with placeholder names for the governed programs, changed back before anything reads the
+  result), and the case is a regression when the baseline still finds the lost act in that reading.
+- **What bash cannot settle is a regression:** a timeout, no bash, or a command that only the function form refuses,
+  such as one that ends in an open heredoc. A refused command is set apart as a syntax error only when nothing of it
+  can have run: for `uv_enforce`, when the log is empty; for `owner_acts_gate`, when it is a single line that
+  `bash -n` refuses. Bash runs each complete line before it reads the next, so a later error proves nothing.
+
+**A loosening made on purpose** has one place: `evals/harness/hook_differential_accepted.json` (to be created), a
+list of entries with the keys `hook`, `tag`, `command` (the exact text) or `class` (the name of a generator class), and
+`reason`. A case it names is
+counted and printed, not failed. An entry holds only for its own baseline tag: after the next release it matches
+nothing, and the harness prints it as stale, to be removed. It is not a failure then, so that a release does not
+turn every open pull request red. An entry is reviewed as evidence, as a red proof is.
+
+**Shown and never a failure:** a tightened case (the candidate blocks more), and a lost act that the hook only logs.
+
+**Which bash.** On Windows, `usr/bin/bash.exe` of the Git installation that `git` on the `PATH` belongs to: the one in
+its `bin` puts system folders in front of the `PATH` it is given, and the launcher in the system folder starts another
+system. Neither is used; elsewhere, `bash` on the `PATH`.
+
+**Corpora.** Generated, deterministic, with a fixed seed: for `uv_enforce` the grid of heredoc operators, delimiters,
+bodies, wrappers and terminators and the later family of programs, prefixes and suffixes; for `owner_acts_gate` the
+grid of redirections in every position of a governed command, and its wrappers. `--sample N` takes a seeded sample
+for a quick look; CI never uses it.
+
+**Output and exit code.** The harness prints the count of cases read, blocked by the baseline, loosened, harmless, accepted,
+tightened, set apart and raised, and one line that says what it does not compare: PowerShell, the sentence that
+authorizes an act, the time limit, and, for `uv_enforce`, programs named by an absolute path and login shells. It exits 0 with no regression; 1 with at least one, listing the shortest ten
+with both verdicts and what bash showed; 2 for an error or usage.
+
+**CI.** A job `hook-differential`, placed after `release-discipline` in `.github/workflows/ci.yml` and, like it, for
+pull requests only, checks out the full history with tags and runs the harness for both hooks; it costs seconds
+when neither hook changed. `gate` needs it: the line becomes
+`needs: [railform, plugins, release-discipline, hook-differential]`, the exact form `railform adopt` writes, since
+that block is compared with it. Actions are pinned by commit as in the other jobs.
+
+**Documents.** `CONTRIBUTING.md` lists the job, says that a change to either hook runs the harness before the push,
+and says when an entry in the accepted file is right. `evals/README.md` says what the harness is, in a few lines.
+`scripts/red_proofs.json` classifies both new files, the harness under proofs and the corpora under exempt, or
+`evals/harness/test_red_proofs.py` fails. A third hook that reads shell joins by one entry in the table of hooks;
+none is added here.
+
+The harness changes no hook. No text or fixture names a private path, and the generated commands use the
+placeholder names of the present tests.
+
+**Acceptance criterion:** each of these is a test, with a baseline folder given: a candidate `uv_enforce` that skips every heredoc body is a regression because the recorder ran (`bash <<EOF`, tried with `pip install` and with `python -m venv`), also when the output goes to `/dev/null`, when the text goes to `ssh`, when the call hangs on the exit code of another program, when it follows a `cd`, when it runs in the background, when the text has a syntax error on a later line, and when the heredoc is never closed, while one that skips only a body fed to `cat` is not; a candidate `owner_acts_gate` whose readers miss a governed command behind a redirection is a regression, with the act, and so is one that turns a denied act into a logged one; an open heredoc that only the function form refuses is a regression; an accepted case passes and is counted, and an entry for another tag is printed as stale and accepts nothing; a side without `governed_home.py`, one without the 0.31.0 copy, a missing tag, a corpus that blocks nothing, a generated program in no list, a login shell, `command -p`, an assignment to `PATH` and an absolute file target each exit 2, the last five before anything runs; the folder the harness was started from is unchanged after a run; an argument that holds a blocked command is not read as one; an unchanged folder prints `unchanged` and exits 0; a tightened case exits 0 and is counted; the system-folder bash is refused; two runs of a generator give the same corpus; and the commands run see no `PATH` entry but the run's own. On the repository as it is, the harness exits 0 for both hooks; with `--baseline-dir` on engineering-discipline 0.6.3 and on session-workflow 0.31.3, the newest releases whose hooks differ from the tree, it reads the whole corpus, and the pull request shows its output. `railform adopt --check`, at the commit that `ci.yml` pins, finds no drift.
+
+### §9 The forms of a report to the reader (T378a, T422a, T547a)
+
+**Today.** The style asks for a block of four labelled fields after any turn that did work (`plugins/session-workflow/output-styles/step-digest.md:27`), with every ask repeated in full (`:38-39`). The gate reads a Decisions heading as an ask (`plugins/session-workflow/hooks/final_block_gate.py:104`), takes two shared words for a repeated ask (`:312`), and empties its list at an owner-typed prompt (`:346-350`), so an ask dropped later is never named.
+
+**The five forms.** The style holds this table, word for word:
+
+| form | when | answers | limit |
+|---|---|---|---|
+| turn reply | a turn that did work | what changed, what is needed from the reader, what comes next | 700 characters |
+| decision request | a new decision | what to decide, between what, the recommendation and why, what waiting costs | 900 each |
+| program state | asked for; after more than a day; a series closes | what it is, what runs, what changed, what waits for the reader | 1,200 characters |
+| closing report | a program closes; a study is delivered; asked for | was the promise delivered, how it was checked, what is left, the decisions owed | first screen |
+| hand-back | between agents | `context-handoff` | as there |
+
+**Rules of the style.**
+
+- It describes its reader: a project manager of long work, who keeps no details.
+- The 700 and 1,200 leave decisions out: each new one has its 900, each old one its line. No hook measures length.
+- A new decision goes in full, once, as a question to the reader: `Should I ...?`, `Do you want ...?`, `Devo ...?`, `Posso ...?`. An approval, or an act only the reader can do, needs no options, and "no recommendation" is allowed.
+- Every later message gives it one line, and no count replaces it: `Still open (since 23 December): delete the old index? I recommend deleting it.` About 160 characters, with any deadline, and a place only if a document or link.
+- Two lines close a decision, once, in the ask's own words: `Answered (<the ask>): "<the reader's words>"` and `Withdrawn (<the ask>): <reason>`.
+- The style shows the labels in English and in Portuguese (`Em aberto (desde 23/12)`, `Respondida`, `Retirada`); other languages get the English ones. The rest is in the reader's language.
+- Several asks are numbered, the number beside the words. The lines end the message: what blocks work now, what leaves a risk open, oldest first.
+- After a notice with nothing new, one or two sentences, then the lines. A direct answer, clarifying question or trivial step needs only the lines.
+- When the reader's previous prompt, not one just received, is over a day old by the clock, the next message is the program state, with every open decision in full, once. It is read from branches, pull requests and runs, and the decisions from the session's list and its anchor.
+- A technical choice hard to undo or visible to the reader gets one line, once, when made.
+- A turn reply has no field labels; it says what is not done or verified and when nothing is needed. A code or label coined in the session never stands alone.
+- A closing report is its own document, linked from the message; a series gets one only when asked.
+- A next-step box carries the question. The message still holds each new decision in full, question included, with no second final one: the gate sees only a question addressed to the reader. When the host wants its next-step tool first, the message is written once, after it.
+
+**The owner's words.** The question put on 2026-12-25 was option (a): "Sem decisão nova, uma ou duas frases; pedido já feito vira uma linha, e a lista completa volta depois de um dia sem conversa" (no new decision, one or two sentences; an ask already made becomes one line, and the full list returns after a day without conversation). The answer, "Aceito as 12" (I accept the 12), took it as written and wins over the design of 2026-12-20:
+
+| Point | Design | Specified |
+|---|---|---|
+| Old decisions | a line for the pressing ones, a count for the rest | a line each (open point 1) |
+| Deadline | a reason for a line | said in the line |
+| Nothing new | one line | one or two sentences after a notice, then the lines |
+| After a day | the state, in a reply to the reader | also after a notice |
+| The full list | on the page | each decision in full (open point 2) |
+| The 700 and 1,200 | old decisions count | none counts: no page holds them |
+| Choices to veto | on the page | one line, until a page exists |
+| Closing | an entry with the reader's words | the two closing lines |
+
+**Rules of the gate.** A word is a content word of three letters or more, or a number, but not the number of a list item. The stop list gains the short function words of both languages: the, and, for, not, now, you, can, may, que, com, por, uma, dos, das.
+
+- Never an ask: a Decisions heading, alone or with "none", and the three exact lines. A list marker, number or bold before the label is ignored; the parenthesis is not empty.
+- `Still open` names its ask between the colon and the question mark. It carries the ask it shares most words with; a tie goes to one still owed, then the oldest. A line with a number carries only an ask with that number, if one is listed.
+- Only `Answered` and `Withdrawn` take a decision off the list. They close the ask whose text the parenthesis repeats, else the one ask that has all its words, compared by the first four letters and numbers whole. When two have them, neither closes and the advice names both; with no content word, only the text closes. The list is read as the message found it, before its new asks are recorded. `Answered` needs a quotation and `Withdrawn` a reason. The quotation is not checked: that would mean storing the prompts.
+- In full means the same ask put again, as a question or in words the detector reads as an ask; one question carries one ask. Until the next owner-typed prompt, and never after a gap, the present two-word rule also counts for the rest of the text.
+- Two asks are the same when the text is, or when one holds every word of the other and that is three words or more; they are joined under the longer text.
+- An owner-typed prompt keeps the list, and each ask is owed a line again; one that nothing carries is named once until the next. Only two things leave at it: a list heading, a label with nothing after its colon (with a request there it is an ask), and a courtesy not put as a question: "let me know if", "if you want", "me avise se", "se você quiser".
+- More than 24 hours after the last owner-typed prompt, every ask is owed in full, once: carried so after a notice, it is not asked again at the owner's return.
+- `--health` counts and prints, from a record outside the cap on events: asks answered and withdrawn, headings and courtesies that left, the shorter text of joined asks, and asks cut by the cap of 40 or past the tenth new one of a message. What the console cannot encode is escaped.
+- A hint, in every mode: a sentence that asks nothing and has the first word, two thirds of the words and all the numbers of an ask not carried is logged as `maybe answered`.
+- The advice offers all three lines; after a gap it asks for each ask in full and offers only the two that close.
+
+**What changes together.** The style and its description, so `AGENTS.md` too; the gate, its docstring and its text in `hooks.json`; the plugin README (`:87-93`, `:209-230`), the root README (`:75`, `:130`, `:151-158`) and `docs/portability.md:65-67`. Two of the 21 gate tests pin the emptied list and change: `test_prompt_submit_resets_the_ledger` and `test_an_owner_prompt_after_a_notification_still_resets`. In `scripts/test_step_digest_text.py`, `FIELDS`, `REPEATED_IN_FULL`, `NO_POINTER`, `NO_TOTAL_CAP` with its pattern and `ONE_QUESTION_LAST` go; `OPTIONS_AND_RECOMMENDATION` becomes the four parts of a decision request; `ASK_LINE_OMITTED_UNDER_A_BOX` and `DECISIONS_STILL_IN_FULL` become the sentence on a decision beside the box; the other pins stay.
+
+**Other texts on putting a decision** stay, since their reader or moment differs: `context-handoff` (`plugins/session-workflow/skills/context-handoff/references/phase-briefs.md:143`), `plugins/session-workflow/skills/compaction-survival/references/anchor-spec.md:59-61`, `brainstorming`, and the deny text of `plugins/session-workflow/hooks/owner_acts_gate.py:1771`. The release note says a reader's instruction file may define these forms too.
+
+**Stays.** "While working"; the deliverable a later step reuses; `keep-coding-instructions: true`; the style's name, path and length; observe by default; exit 0 on every path.
+
+**The opencode port and the release.** The bridge lists hooks by digest and version, so its session records the list again. This ships with the plugin's other changes, after 0.33.0.
+
+**Risks.** An answered ask is named after each owner's prompt until its line is written: a line, where a wrong removal costs a decision. A mistaken closing line removes an open ask, and a decision put as a courtesy leaves; `--health` shows both. The last message before the owner's next prompt can omit an ask an earlier one carried. The list is per session, and the gate only records by default.
+
+**Acceptance criterion:** the style states these forms and rules; the gate keeps an open decision until a closing line names it, names what the message leaves out, asks for the full text once after a day, and shows what left; new cases are red on `1be3d81`.
+
+### §10 A leading `cd` out of the start folder is refused (T431a)
+
+**Today.** `plugins/session-workflow/hooks/series_guard.py:419` `_cd_target` reads an opening `cd` only to find the repository of a `gh pr create`. Any other command leaves earlier, at `:640` `if 'create' not in command`. A Bash payload with `cd <elsewhere> && git log -1` gave exit 0 and an empty stdout. In the harness that `cd` can become the session's folder: seven reports record it, and a written rule did not stop it.
+
+**Asked for.** In the PreToolUse arm, before that exit, for a call named `Bash`:
+
+- The start folder is the first `cwd` in the session's transcript, as `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:183` `start_cwd` reads it, else the payload's `cwd`. A relative target resolves against the folder the previous `cd` reached, first the payload's `cwd`.
+- Each `cd` that opens the command is read in turn. The first that leaves the start folder refuses the call, whatever follows: `cd ../elsewhere; ls`, `cd <elsewhere> || exit 1`, `cd sub && cd <elsewhere> && ls`. Folders are compared by whole names, so `start-two` is outside `start`, with the system's rule for case, both as written and after links are resolved: inside by either reading passes.
+- A target inside the payload's `cwd` passes too, so a session the harness moved is not refused in its new folder.
+- The reason names both forms: `git -C <folder> ...` and `( cd <folder> && <command> )`.
+- A target the text does not give (`cd -`, `cd "$DIR"`, a substitution) passes.
+- The guard's switch covers it: `0` is off, and `observe` logs `observe-deny` and prints nothing. A refusal logs one line, with no path.
+- The plugin README describes the leading `cd` and shows `( cd <folder> && <command> )`; the table in the root README and the description in `hooks.json` name the refusal.
+
+**Stays.** The series rule and its log, which `test_series_guard.py` holds, and its reading of the form in parentheses, which a new guard holds. One existing test changes: `test_keel_series_relative_path_resolves_against_the_cd_directory` expects a leading `cd` to another folder to pass. Three others that `cd` elsewhere in Bash would still see a deny, but from the new rule. All four get a start folder that holds both repositories, so that they keep testing the series rule.
+
+**The opencode port.** The digest is recorded again by the port's session. A call that arrives by `tool_profile` is not refused.
+
+**Risks.** A false refusal costs most. These must pass, and each is a case in the tests: a subshell with or without spaces; `cd` inside the folder, by full or relative path; a quoted path with a space; the start folder itself; a worktree under it; `pushd`; a `cd` that is not leading; PowerShell's `Set-Location` and `cd`; `cd -`; `cd` alone; `cd` in a pipeline, in the background, in `bash -c`, or in quoted or heredoc text. Two traps are in the code to be reused: `:482` skips the empty statement that an opening parenthesis leaves, so the same loop would refuse the subshell the message recommends; and `:395` reads `cd` with no argument as the home folder. The misses are accepted: `set -e; cd <elsewhere>` passes, and so does a `cd` into a worktree under the start folder. A `cd` into a folder the owner added to the session is refused, because the payload does not name those; the forms in the message work there.
+
+The owner settled open points 9, 10 and 11 on 2026-12-25, as written there. **Before it ships active,** one real session shows the refusal, the session's folder unchanged, and both named forms working. The pull request records it.
+
+**Acceptance criterion:** each listed form that leaves the start folder is refused with both working forms named, each listed ordinary command passes, `observe` logs without output, and the entry wired in `hooks.json` refuses; the refusals are red on `1be3d81`; the run in a real session is recorded before the release.
+
+### §11 One cursor line shape, and the arm that writes it (T301a, T433a)
+
+**Today.** Every reader keys on an English word: `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:156` `_CURSOR_STEP`, used by the pointer (`:482`), the count (`:501`) and the fold ranking (`:1210`). On a Cursor with `- Passo 25: novo` and `- Passo 24: antigo`, the size warning printed ``Fold candidates: the Cursor has no `Step N` bullets to rank``, and `--step` then wrote `- Step 1: mais novo` above them. No arm replaces the section: `--set-cursor` gave `error: unknown argument --set-cursor`. Sessions write their own scripts for it.
+
+New anchor features are frozen; the owner allowed this one as an exception.
+
+**The shape.** An entry is a top-level bullet that opens with its id in brackets.
+
+- `- [N] <text>`, with a whole number, is a numbered entry: `- [12] gate green, merge next`.
+- `- [<track>] <state> | <next action> | <who acts>`, with a one-word name, is the line of a live track: `- [parser] in review | merge after the yes | owner`.
+- The script reads the brackets and nothing after them. A checkbox (`[x]`, `[ ]`) and a link (`[12](...)`) are not ids.
+
+**Who reads and writes it.**
+
+- `--step` writes `- [N+1] <text>`; its printed line does not change.
+- The ranking offers numbered entries, oldest first, never the highest and never a track.
+- The pointer shows the highest number, else the first line, which for tracks is the one that acts next.
+- An entry is its top-level bullet and the indented lines after it, nested bullets and a blank line between them included. Only top-level bullets need an id.
+- `--set-cursor <anchor> [id ...]` replaces the body of the Cursor with stdin. To the end of the TAIL, under a dated heading, it moves word for word each old entry named by id, and every old line that belongs to no entry with an id and is not in the new text: prose, a kept question, a `Passo 24` bullet. An id may be kept and folded at once: the old text moves, the new stays. Both happen in one atomic replace. The file's line endings and every other byte stay, and the head size is printed.
+- It exits 2 and leaves the file untouched on: an empty stdin, a heading or the tail marker in it, a bullet with no id, an id twice, an unknown id to fold, an old entry neither kept nor folded, or anything to move in an anchor with no tail marker.
+
+**Old anchors.** `Step N`, bold or not, is read as the number N by the same readers. The count goes on: after `- Step 9: ...`, `--step` writes `- [10] ...`. A bullet with no id stays unranked, as today, and moves whole at the next `--set-cursor`.
+
+**With §2.** This replaces the two shapes §2 gives the reference for now: the numbered-entry paragraph and the track line both take the bracket. §2's other rules stay, with the scope of `--step` (a run with one track) and the file's ceiling of 1,696 words. `commands/anchor.md` follows, in its Cursor bullet and its `--step` paragraph. Both texts name `--set-cursor`, and the pins §2 adds on its two shapes change here.
+
+**Stays.** Selection, ownership, the budget and the reserved Cursor. In a scratch build, 12 existing tests changed because they pin the text written or printed: 11 in `test_anchor_inject.py`, one in `test_anchor_ownership.py`. The tests that read `Step N` stay, as the guard on old anchors.
+
+**The opencode port.** The port's session records the digest again. It also holds two open rows on this script (T432a, T418b): this change lands after them.
+
+**Risks.** The new arm can lose state. The refusals above limit that, and the tail only grows. An entry kept by id with new text loses its old text, as a hand edit would, unless the id is folded too. An unanswered question kept as prose leaves the Cursor unless the new text repeats it; it is then in the tail.
+
+**Acceptance criterion:** the writer, the ranking and the pointer agree on `- [N]` in an anchor that is not in English, an anchor with `Step N` reads as before, `--set-cursor` replaces and folds in one write with every other byte kept and no old line without an id lost, and each listed misuse exits 2 with the file unchanged; the new cases are red on `1be3d81`.
+
+### §12 The vocabulary block in the generated AGENTS.md
+
+**Today.** `keel vocabulary --check` on this repository prints `no vocabulary block` and exits 1. The block, five
+lines with the nouns for units of work and the rule for when none fits, is how those nouns reach a session. keel
+does not write it here, because `AGENTS.md` is generated: a hand-placed block would be erased by the next run.
+
+**Asked for.** `scripts/gen_agents_md.py:40` `PREAMBLE` ends with the block, byte for byte as
+`keel vocabulary --write` puts it into a file of a scratch folder, markers and digest included, and `AGENTS.md` is
+regenerated. The generator does not call keel: the block is text, so the index stays reproducible where keel is not
+installed. A comment beside it says how to renew it.
+
+**The check.** `keel vocabulary --check` is run by hand, and by `keel check-ready` as a warning. It is not a CI job:
+the digest is of the vocabulary resolved on the machine that runs it, which includes a user-level file that a CI
+runner does not have.
+
+**Stays.** Everything else in the preamble, `gen_agents_md.py --check` and `test_gen_agents_md.py`.
+
+**Risks.** The block ages in silence when the vocabulary changes, until someone runs the check. The repository is
+public; the block names nouns and one command, and nothing private.
+
+**Held** until the owner answers whether the block may enter the public repositories.
+
+**Acceptance criterion:** a test in `evals/harness/test_gen_agents_md.py`, red on `1be3d81`, finds exactly one block in the rendered index, with both markers and a digest, and finds it in the committed `AGENTS.md`; `gen_agents_md.py --check` passes; `keel vocabulary --check` exits 0 on the machine that wrote the block, and the pull request shows its output.
+
 ## PR ↔ section manifest
 
 | PR | Implements section | One concern? |
@@ -287,62 +583,171 @@ Comments only: the parsed document does not change. The skill's description is n
 | PR04 | §4 | yes |
 | PR05 | §5 | yes |
 | PR06 | §6 | yes |
+| PR07 | §7 | yes |
+| PR08 | §8 | yes |
+| PR09 | §9 | yes |
+| PR10 | §10 | yes |
+| PR11 | §11 | yes |
+| PR12 | §12 | yes |
 
-No PR depends on another. PR02, PR03 and PR04 add to the same place of one CHANGELOG, so the second and
-third to merge need that one conflict resolved by keeping all entries; the build session proves the six
+PR09 to PR12 are held. PR09, PR10 and PR11 start after the port's release is on `main`, from the session-workflow
+branch rebased on it, which holds PR02, whose text and pins PR11 changes. PR12 waits for the owner's answer. No other PR depends
+on another. PR07 and PR04 edit `phase-briefs.md` in different paragraphs, and PR07 adds to the same CHANGELOG.
+PR02, PR03 and PR04 add to the same place of one CHANGELOG, so the second and
+third to merge need that one conflict resolved by keeping all entries; the build session proves the eight
 together on a local integration branch.
 
 ## Definition of Done (this spec)
 
-- Each PR is green under `convoy gate` with its phase, run by the build session and not by the
-  implementer, and a reviewer who did not write it has run its checks and one adversarial mutation.
-- The six branches merged together in a scratch integration branch pass every gate command.
-- Every CI job is green except `release-discipline`, and `gate`, which needs it, on the five PRs that touch
-  a plugin; the PR body says so and why.
-- PRs stay open. The merge, the versions and the tags belong to the release.
+- Each PR is green under `convoy gate` with its phase, which runs the tests the change touches and the held-out
+  judge, run by the build session and not by the implementer, and a reviewer who did not write it has run its checks and one adversarial mutation.
+- The whole suite and the repository gates pass in the CI of each of the five pull requests, on its final head, whose only commit after the judged ones and
+  their merges is the release commit.
+- The eight branches merge together in a scratch integration branch, and there the tests that any of them
+  touches, `gen_agents_md.py --check` and `validate_plugins.py` pass.
+- Every CI job of the five pull requests is green on their final head, `release-discipline` and `gate` included.
+- They stay open. The merges and the tags belong to the supervising session and wait for the owner's yes.
 - Generated / mirrored / snapshot artifacts downstream of touched surfaces: `AGENTS.md` (generated from
-  descriptions, none of which changes; `scripts/gen_agents_md.py --check`); `scripts/red_proofs.json` (its
+  descriptions; PR07 and PR09 change one each and PR12 the preamble, and each regenerates it;
+  `scripts/gen_agents_md.py --check`); `scripts/red_proofs.json` (its
   entries name test functions, so a renamed test is updated there; `evals/harness/test_red_proofs.py`).
+
+## Amendment
+
+On 2026-12-25 the owner accepted the triage's recommendation on its five open design questions, which released
+seven rows in five changes, and asked that the design of the reports to him, approved on 2026-12-20, enter the same
+work. §7 and §8 are built in this series, as PR07 and PR08. §9, §10 and §11 change hook scripts that the opencode
+port owns this week: they are specified now, with their acceptance tests, and built after the port's release. §9
+carries the first part of that design, and T547a, which edits the same text. §12 waits for one answer of the owner.
+
+- **Edits sections:** §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
+  command's. PR05 already says so.
+- **Also changed:** the goal, the non-goal on descriptions, the module map, the rules for every section, the
+  manifest, and the Definition of Done, where the whole suite moved from the local gate to CI. PR01 and PR06 had
+  also passed it locally by then.
+- **Added:** §7 to §12, and the two parts below.
+- **Release pull requests.** A change that touches a plugin cannot be green in CI without a new version, and
+  CONTRIBUTING asks for one release pull request per plugin; the release check also reads one version from a title.
+  So PR02, PR03, PR04 and PR07 join in one pull request that ends with a commit that sets session-workflow 0.34.0
+  and moves its entries under that heading; PR05 ends with humblepowers 0.20.0 and PR06 with experiment-discipline
+  0.3.9. PR01 and PR08 touch no plugin and go alone. The numbers follow the port's 0.33.0 and 0.19.0. None of the
+  five merges before the port's releases; then each is rebased, its AGENTS.md generated and its gate run again. PR09, PR10 and
+  PR11 join the session-workflow one, since the port's bridge lists each entry by plugin version, and its release
+  commit is made again after the last of them. One that is not ready when the owner approves the merge goes into the
+  next session-workflow release. The titles are `release(<plugin>): X.Y.Z`, which the release check accepts from any
+  branch; the `release/` names belong to the port this week.
+
+### Acceptance tests of the held sections
+
+They are written and kept with the series, outside the repository, until the changes are built: 70 tests for
+§9, 17 for §10 and 19 for §11. Run on `1be3d81` on 2026-12-25, 83 of the 106 fail, each on the behaviour asked for
+(57, 9 and 17), and 23 pass and hold what must stay (13, 8 and 2). A throwaway implementation passed them all.
+
+### Open points of the held sections
+
+The owner's answers settle the direction of the three sections. The text above takes the recommendation in each point below. Points 1, 2, 9, 10 and 11 are settled: on 2026-12-25 the owner read the two readings of §9 and the three choices of §10, each with its alternative and its recommendation, and answered "siga como voce recomenda" (go on as you recommend). The others are defaults the implementer follows.
+
+For §9:
+
+1. **"An ask already made becomes one line."** Read as: every old ask, in every closing message. The other reading keeps a line only for what presses. Recommendation: every one, which loses less while no page holds the rest.
+2. **"The full list returns."** Read as: each decision in full, up to 900 characters each. The alternative, from the design's author: every decision as a numbered line with its recommendation, and in full only what blocks work or leaves a risk open. Recommendation: each in full, which loses less; the alternative is shorter, and is the one to take if the first long message is skipped.
+3. **The quotation is not checked.** Checking it means keeping the owner's prompts on disk. Recommendation: do not keep them; the reader sees the ask and the quotation side by side.
+4. **When the hint may act.** Recommendation: judge 150 `maybe answered` events from at least ten real sessions by hand, and let it act only if none was an open decision, which puts the true error under 2% with 95% confidence. One wrong event means a new rule and a new sample. If most of them already had their closing line, drop the hint.
+
+For §10:
+
+5. **`cd <elsewhere>` with nothing after it, and `cd` with no argument.** Recommendation: refuse the first, since the move is the harm, and pass the second.
+6. **Links.** Recommendation: a target passes when it is inside the folder either as written or after links are resolved. The cost: a link inside the start folder that leads out passes.
+7. **PowerShell.** Parentheses do not contain a `Set-Location` there, so the second form would be wrong advice. Recommendation: pass it, and decide on a report.
+8. **Calls from another harness.** Whether a `cd` outlives the call there is not measured. Recommendation: refuse only calls named `Bash`.
+9. **Subagents (settled by the owner).** Their folder is said to be reset after each call, which is not measured; if so, the refusal protects nothing there and costs a retry. Recommendation: the same rule for every call until a payload field tells them apart.
+10. **A temporary folder outside the start folder (settled by the owner).** One row exempted it, the first question to the owner did not mention it, and the payload does not name it. Recommendation: refuse it; the subshell works.
+11. **The switch (settled by the owner).** Recommendation: share the guard's. The cost is that turning one rule off turns off both.
+
+For §11:
+
+12. **The bracket itself.** Alternatives: `#12`, which reads as a pull request, and `12.`, which Markdown renders as a nested list. Recommendation: the bracket.
+13. **An old entry neither kept nor folded.** Recommendation: refuse, as the text says; a warning would come after the loss.
+14. **An id both kept and folded.** Refusing it was proposed. Recommendation: allow it, since it is the only way to shorten an entry and keep its old text.
+15. **Old labels in other languages (`Passo 24`).** Recommendation: leave them unranked, as today. `--set-cursor` moves them to the tail, and the count then starts from the new text.
+16. **The name of the arm.** Recommendation: `--set-cursor`, the name the reports use.
 
 ## Pre-mortem certification
 
-- **Reviewer:** pre-mortem-review@0.27.1, a subagent that did not write the spec; the same reviewer read rounds 1, 2 and 3
-- **Verdict:** CERTIFIED
+- **Reviewer:** pre-mortem-review@0.27.1, subagents that did not write the spec: one read rounds 1 to 3, one rounds 4 and 5, and a fresh one rounds 6 and 7
+- **Verdict:** CONDITIONAL-CERTIFY
 - **Verdict source:** blind-round
 - **State reviewed:** as-design
 - **Base:** 1be3d8114150f01c45c42b143edefc6831dd6dcf
-- **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r3.md`; rounds 1 and 2 are saved beside it
+- **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r7.md`; the earlier rounds are saved beside it
 - **Date:** 2026-12-25
 - **Reviewed against:** `1be3d81`
-- **Post-fold coherence:** the reviewer read the whole folded spec again in round 3 and found one advisory, FM-17: one cell of the module map. It was folded after that pass, so the saved hash is the one of the text the reviewer read and `check-ready` warns that the hash moved. No other line of the body changed after the pass.
-- **Failure modes considered & folded in:** FM-1 to FM-12 (round 1), FM-13 to FM-16 (round 2), FM-17 (round 3). In the saved passes a private folder path was replaced by a neutral one; nothing else in them was edited.
+- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved.
+- **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one; nothing else in them was edited.
 
 ### Series review
 
-- **Series reviewer:** pre-mortem-review@0.27.1, a second subagent that wrote neither the spec nor the series
+- **Series reviewer:** pre-mortem-review@0.27.1, subagents that wrote neither the spec nor the series: one for the first two passes, another for the third and fourth
 - **Series verdict:** CONDITIONAL-CERTIFY
-- **Operator:** the build session of this series, which applied the one condition (FM-14 of the series pass: the brief of PR02 now names the `--step` paragraph beside the three bullets) before any task started
-- **Series artifact:** `docs/specs/2026-12-25-feedback-rows.series-premortem-r2.md`; the first pass is saved beside it
+- **Operator:** the build session of this series, which applied the conditions before the tasks they concern started: for PR01 to PR06, the one of the second pass; for PR07 and PR08, the two of the fourth (the refused forms and their tests in the brief of PR08)
+- **Series artifact:** `docs/specs/2026-12-25-feedback-rows.series-premortem-r4.md`, over PR07 and PR08; the third pass, and the two over PR01 to PR06, are saved beside it
 - **Base gate run:** docs/specs/2026-12-25-feedback-rows.base-gate.md
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 | §3 | `docs/specs/2026-12-25-feedback-rows.md:156` | yes |
-| FM-2 | §3 | `docs/specs/2026-12-25-feedback-rows.md:161` | yes |
-| FM-3 | §2 | `docs/specs/2026-12-25-feedback-rows.md:120` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-25-feedback-rows.md:240` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-25-feedback-rows.md:163` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-25-feedback-rows.md:195` | yes |
-| FM-7 | §3 | `docs/specs/2026-12-25-feedback-rows.md:168` | yes |
-| FM-8 | §3 | `docs/specs/2026-12-25-feedback-rows.md:185` | yes |
-| FM-9 | §3 | `docs/specs/2026-12-25-feedback-rows.md:176` | yes |
-| FM-10 | rules for every section | `docs/specs/2026-12-25-feedback-rows.md:92` | yes |
-| FM-11 | §5 | `docs/specs/2026-12-25-feedback-rows.md:256` | yes |
-| FM-12 | §2 | `docs/specs/2026-12-25-feedback-rows.md:134` | yes |
-| FM-13 | §5 | `docs/specs/2026-12-25-feedback-rows.md:244` | yes |
-| FM-14 | §3 | `docs/specs/2026-12-25-feedback-rows.md:195` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-25-feedback-rows.md:144` | yes |
-| FM-16 | §2 | `docs/specs/2026-12-25-feedback-rows.md:136` | yes |
-| FM-17 | Concept → module map | `docs/specs/2026-12-25-feedback-rows.md:77` | yes |
+| FM-1 | §3 | `docs/specs/2026-12-25-feedback-rows.md:166` | yes |
+| FM-2 | §3 | `docs/specs/2026-12-25-feedback-rows.md:171` | yes |
+| FM-3 | §2 | `docs/specs/2026-12-25-feedback-rows.md:130` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-25-feedback-rows.md:250` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-25-feedback-rows.md:173` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-25-feedback-rows.md:205` | yes |
+| FM-7 | §3 | `docs/specs/2026-12-25-feedback-rows.md:178` | yes |
+| FM-8 | §3 | `docs/specs/2026-12-25-feedback-rows.md:195` | yes |
+| FM-9 | §3 | `docs/specs/2026-12-25-feedback-rows.md:186` | yes |
+| FM-10 | rules for every section | `docs/specs/2026-12-25-feedback-rows.md:102` | yes |
+| FM-11 | §5 | `docs/specs/2026-12-25-feedback-rows.md:266` | yes |
+| FM-12 | §2 | `docs/specs/2026-12-25-feedback-rows.md:144` | yes |
+| FM-13 | §5 | `docs/specs/2026-12-25-feedback-rows.md:254` | yes |
+| FM-14 | §3 | `docs/specs/2026-12-25-feedback-rows.md:205` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-25-feedback-rows.md:154` | yes |
+| FM-16 | §2 | `docs/specs/2026-12-25-feedback-rows.md:146` | yes |
+| FM-17 | Concept → module map | `docs/specs/2026-12-25-feedback-rows.md:78` | yes |
+| FM-18 | §8 | `docs/specs/2026-12-25-feedback-rows.md:382` | yes |
+| FM-19 | §8 | `docs/specs/2026-12-25-feedback-rows.md:364` | yes |
+| FM-20 | §8 | `docs/specs/2026-12-25-feedback-rows.md:363` | yes |
+| FM-21 | §8 | `docs/specs/2026-12-25-feedback-rows.md:387` | yes |
+| FM-22 | §8 | `docs/specs/2026-12-25-feedback-rows.md:343` | yes |
+| FM-24 | §11 | `docs/specs/2026-12-25-feedback-rows.md:537` | yes |
+| FM-25 | §10 | `docs/specs/2026-12-25-feedback-rows.md:501` | yes |
+| FM-26 | Open points of the held sections | `docs/specs/2026-12-25-feedback-rows.md:648` | yes |
+| FM-27 | §8 | `docs/specs/2026-12-25-feedback-rows.md:418` | yes |
+| FM-28 | §8 | `docs/specs/2026-12-25-feedback-rows.md:406` | yes |
+| FM-30 | Goal | `docs/specs/2026-12-25-feedback-rows.md:27` | yes |
+| FM-31 | §9 | `docs/specs/2026-12-25-feedback-rows.md:474` | yes |
+| FM-32 | §9 | `docs/specs/2026-12-25-feedback-rows.md:476` | yes |
+| FM-33 | §9 | `docs/specs/2026-12-25-feedback-rows.md:477` | yes |
+| FM-34 | §9 | `docs/specs/2026-12-25-feedback-rows.md:473` | yes |
+| FM-35 | §8 | `docs/specs/2026-12-25-feedback-rows.md:370` | yes |
+| FM-36 | §9 | `docs/specs/2026-12-25-feedback-rows.md:451` | yes |
+| FM-37 | §9 | `docs/specs/2026-12-25-feedback-rows.md:431` | yes |
+| FM-38 | §9 | `docs/specs/2026-12-25-feedback-rows.md:479` | yes |
+| FM-39 | §8 | `docs/specs/2026-12-25-feedback-rows.md:375` | yes |
+| FM-40 | §8 | `docs/specs/2026-12-25-feedback-rows.md:373` | yes |
+| FM-41 | §8 | `docs/specs/2026-12-25-feedback-rows.md:360` | yes |
+| FM-42 | §8 | `docs/specs/2026-12-25-feedback-rows.md:376` | yes |
+| FM-43 | §9 | `docs/specs/2026-12-25-feedback-rows.md:477` | yes |
+| FM-44 | §9 | `docs/specs/2026-12-25-feedback-rows.md:474` | yes |
+| FM-45 | §9 | `docs/specs/2026-12-25-feedback-rows.md:445` | yes |
+| FM-46 | §9 | `docs/specs/2026-12-25-feedback-rows.md:475` | yes |
+| FM-47 | PR ↔ section manifest | `docs/specs/2026-12-25-feedback-rows.md:594` | yes |
+| FM-48 | §9 | `docs/specs/2026-12-25-feedback-rows.md:479` | yes |
+| FM-49 | §9 | `docs/specs/2026-12-25-feedback-rows.md:481` | yes |
+| FM-50 | Definition of Done | `docs/specs/2026-12-25-feedback-rows.md:604` | yes |
+| FM-51 | §8 | `docs/specs/2026-12-25-feedback-rows.md:397` | yes |
+| FM-52 | §8 | `docs/specs/2026-12-25-feedback-rows.md:353` | yes |
+| FM-53 | §9 | `docs/specs/2026-12-25-feedback-rows.md:470` | yes |
+| FM-54 | §8 | `docs/specs/2026-12-25-feedback-rows.md:361` | yes |
+| FM-55 | §9 | `docs/specs/2026-12-25-feedback-rows.md:475` | yes |
+| SM-21 (series pass) | §8 | `docs/specs/2026-12-25-feedback-rows.md:425` | yes |
