@@ -6,6 +6,41 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Added
+
+- **`triage_audit.py open-rows --table` prints the backlog table** (T376a): a Markdown
+  table of id, promotion, home, status and set by, over exactly the rows of plain
+  `open-rows`, then their count. The ids are in backticks, so the table pasted into a
+  triage document restates no row. Promotion and status are cut to at most 160
+  characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
+  paste it.
+- **`triage_audit.py coverage --emit --untriaged <dir>` prints the checklist before a
+  triage document exists** (T376e): the finding lines of every report that no triage
+  document's Inputs or addendum covers, read from the documents and never from
+  `INDEX.md`. A report that declares no finding is still named. `--untriaged` without
+  `--emit`, or `--table` outside `open-rows`, is a usage error.
+
+### Changed
+
+- **The triage scripts read every row id** (T410a): one to four capital letters, digits and
+  an optional lower-case letter, where only `T<n>` rows were read. A feedback folder now
+  lists more open rows than before. keel's `E`, `Q`, `SW` and `W` rows are keyed by id, as
+  craft-collection's `T` rows from 67 are; every other pair is still keyed by id and
+  description. A `superseded` status closes an id-keyed row only when it names an id that
+  is keyed by id in that folder, and `waiting` is an open status. Rows sort by prefix,
+  number and letter. A row of any prefix whose status opens "routed" is a routed row, so
+  `coverage` run again on an older document can report route-outs it did not read before.
+- **A status cell with an escaped pipe is read whole.** It was read as the text after
+  that pipe.
+
+### Removed
+
+- The stderr note that counted the table rows `open-rows` did not read, and the
+  `unread_row_counts` function behind it: those rows are now read. In
+  `references/mechanics.md`, the `T<n>` limit on routed status rows.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
