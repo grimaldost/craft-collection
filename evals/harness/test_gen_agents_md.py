@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -11,6 +12,27 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import gen_agents_md  # noqa: E402
+
+_BLOCK = re.compile(
+    r'^<!-- keel:vocabulary begin digest=[0-9a-f]{12} -->\n'
+    r'(?:(?!<!-- keel:vocabulary).*\n)+?'
+    r'<!-- keel:vocabulary end -->$',
+    re.MULTILINE,
+)
+
+
+def test_vocabulary_block() -> None:
+    """The index carries keel's vocabulary block once, in the preamble.
+
+    The text is not compared with keel: its digest depends on the machine that resolved it.
+    """
+    committed = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+    for label, text in (('rendered', gen_agents_md.render()), ('committed', committed)):
+        found = _BLOCK.findall(text)
+        assert len(found) == 1, f'{label} index: expected one vocabulary block, found {len(found)}'
+        assert text.count('<!-- keel:vocabulary') == 2, f'{label} index: stray vocabulary marker'
+        preamble = text.split('\n## ', 1)[0]
+        assert found[0] in preamble, f'{label} index: the block is not in the preamble'
 
 
 def main() -> int:
@@ -70,4 +92,5 @@ def main() -> int:
 
 
 if __name__ == '__main__':
+    test_vocabulary_block()
     sys.exit(main())
