@@ -1,9 +1,8 @@
 # The anchor spec, section by section
 
 The skill body carries the section list, because **the order is the survival
-order** and a reader has to see it whole. This file carries what each section
-holds and why — the part that is reference rather than decision, and that a
-session reads once while authoring rather than on every turn.
+order**. This file carries what each section holds and why, read while
+authoring rather than on every turn.
 
 The HEAD is bounded and rewritten in place. The TAIL, below the literal
 `<!-- anchor:tail -->` marker line, is append-only and stays on disk: the
@@ -40,16 +39,13 @@ the anchor makes itself. A line such as
 against the conversation it came from; a line such as `M3: pushing is approved`
 cannot, and reads as a permission the anchor issued.
 
-Paraphrase is where an order dies: once the wording is gone, a substituted
-mechanism reads as a design choice rather than a violation. The date does the
-same work for time: an undated authorization cannot be told apart from one the
+Paraphrase is where an order dies: a substituted mechanism then reads as a
+design choice. An undated authorization cannot be told apart from one the
 owner has since withdrawn. A reversal of a standing rule is quoted the same way
-and names what it supersedes; the old rule lives in other copies and will not
-overwrite itself.
+and names what it supersedes.
 
 A rule that must never be broken belongs in a hook that enforces it, not in the
-anchor. The anchor is prose: a compaction summary, a later rewrite or a fold into
-the TAIL can lose the line, and nothing stops a turn that did not re-read it. When
+anchor. The anchor is prose that a summary or a later rewrite can lose. When
 such a hook exists, the Mission can name it and what it guards, so the run knows
 why a step is refused.
 
@@ -58,21 +54,30 @@ why a step is refused.
 Done / in progress / **next action on resume**: one imperative step plus the
 precondition to verify before it, rewritten in place as it mutates. An
 unanswered question or approval is armed here for verbatim re-ask after the
-reset. This is the part that earns the anchor, and the part the injection
-reserves.
+reset.
 
 The cursor is the one block guaranteed to survive a cut, so write it to stand
 alone: name the next action, its inputs and where to look, with no dependence on
 history the cut drops.
 
-It holds the **newest two steps**. Older ones fold into the TAIL at each phase
-boundary — the done-list is what actually accumulates, and a cursor that grows
-without bound spends the budget its own survival depends on.
+It holds the **newest two steps** in a run with one track. Older ones fold into
+the TAIL at each phase boundary.
 
-Entries are bullets, newest first, each opening with `Step N`. At a step boundary,
+Entries are bullets, newest first, each opening with `Step N`; this paragraph and
+`--step` apply to a run with one track. At a step boundary,
 `anchor_inject.py --step <anchor> "<text>"` numbers the entry one past the section's newest
 `Step N` and puts `- Step N+1: <text>` at the top of this section in one atomic edit (it
 does not fold the older entries, and it leaves the frontmatter as it is).
+
+In a run with several tracks the Cursor holds one line per track (track, state,
+next action, who acts), and the story of each goes to the TAIL. A track line
+carries no `Step N`: the script reads a numbered entry as history that can be
+folded, which a live track is not. The pointer it prints for another session
+shows the first track line only, so the track that acts next is written first.
+
+A time comes from the clock and is written in ISO form. A fact about external
+state, another session's included, carries the time and the source it was read
+from, and is read again before an ask or an act rests on it.
 
 ### Resume steps
 
@@ -80,8 +85,7 @@ How a cold reader re-orients: read this file, check the real state (version
 control log, the artifact on disk), continue from the cursor.
 
 Then load each skill that the Invariants' **Disciplines in force** line names,
-before the first action. The cursor says where the run is; those skills say how
-it works there, and a compaction dropped their bodies with the rest of the context.
+before the first action: a compaction dropped their bodies.
 
 They run somewhere they were not authored, so write them in **absolute paths**:
 a relative command does not fail after a restart, it succeeds in the wrong
@@ -92,28 +96,32 @@ next turn — an anchor that cannot be found is no anchor.
 
 Decisions about the task that a post-compaction turn must not relitigate: the
 approach chosen, an alternative rejected and why, a scope cut. They are not
-inviolable rules; a rule that has to hold whatever a later turn believes goes in
-a hook (see Mission).
+inviolable rules; those go in a hook (see Mission).
 
 The section ends with a **Disciplines in force** line: each skill that governs the
 work and the phase it governs, for example
 `Disciplines in force: humblepowers:test-driven-development (implementation),
-humblepowers:verification-before-completion (before any completion claim)`. A run
-whose anchor names only its position resumes without the disciplines it was
-working under, because nothing else on disk records which ones were loaded.
+humblepowers:verification-before-completion (before any completion claim)`.
+Nothing else on disk records which ones were loaded.
 
 ### Parallel tracks
 
 Only when a peer run shares these trees: the other track's anchor path and this
-track's never-touch surface, written before any work. Disclose on every commit
-that touches shared surface, and route a cross-track lesson into both anchors.
+track's never-touch surface, written before any work. A claim about a peer lives
+here and never in the Invariants, with the peer's anchor path, which is the first
+source to read again. Disclose on every commit that touches shared surface, and
+route a cross-track lesson into both anchors.
 
 ### In-flight work
 
-Background or async tasks the cursor depends on: their ids, log paths, and a "do
-not relaunch over the same output" guard. A run that fans out to background work
-records them here as first-class cursor state, so each async boundary resumes
-idempotently instead of being re-derived.
+Background or async tasks the cursor depends on, kept as first-class cursor state
+so each async boundary resumes idempotently. One fixed line per item: what it
+is (a subagent, a shell task, a session, a terminal card, an action another party
+owes) and its id if any, where its output lands, the command that proves its state, and
+what happens next. "Running" is unverified until that command shows a result, and
+after a restart every proof is run again. A verdict is quoted from its file, with
+the path and the commit it judged. Keep a "do not relaunch over the same output"
+guard.
 
 ### Last-known-good
 
@@ -139,10 +147,10 @@ An anchor marked done in-content, or one that does not read as an anchor at all,
 is de-ranked below live tracks, and the injection names any other open anchors;
 the rename to `*.closed.md` is the only signal that stops injection entirely. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
-command, and the cursor it still asserts, which is the part a reader can check
-against reality. The exception is the session that last wrote that anchor: it comes
-back to its own track, so it gets the HEAD with a line giving the anchor's age, and
-the log record still reads `stale: true`. Anchor-less sessions pay nothing.
+command, and the cursor it still asserts. The exception is the session that last
+wrote that anchor: it comes back to its own track, so it gets the HEAD with a line giving
+the anchor's age, and the log record still reads `stale: true`. Anchor-less sessions pay
+nothing.
 
 Each write of an open anchor through Write, Edit or MultiEdit records the writing
 session in `.claude/anchors/.owners.json` (filename to session id; `--step` leaves
@@ -153,19 +161,17 @@ their own back. A session with a session id that wrote none of the open anchors,
 new session or a restart after a crash, gets a pointer in place of the HEAD: path,
 title, the session that last wrote it, the cursor's newest line, an instruction to
 read the file if this session is resuming that track, and the close command. It carries
-no age and no STALE word, since the anchor is current, only not this session's. A crash
-restart has a new session id, so it reads the file the pointer names (one Read in a rare
-restart, against about 8,000 injected characters in every unrelated session that starts
-in the directory). A session whose own anchor is open, a payload with no session id and
-an anchor with no owner record get the injection they got before, except that a session's
-own anchor past 24h now injects its HEAD with its age; for anyone else a stale or parked
-anchor keeps its tier plus one line naming the owner. `--list-dormant` ends each line
-of an anchor with an owner record with `owner: <session id>`.
+no age and no STALE word: the anchor is current, only not this session's. A crash
+restart has a new session id, so it reads the file the pointer names. A session
+whose own anchor is open, a payload with no session id and an anchor with no owner record
+get the injection they got before, except that a session's own anchor past 24h now injects
+its HEAD with its age; for anyone else a stale or parked anchor keeps its tier plus one
+line naming the owner. `--list-dormant` ends each line of an anchor with an owner record
+with `owner: <session id>`.
 
 Over budget, the hook reserves the cursor section and then spends what is left
 top-down on whole sections, naming what it dropped. So a section's position is
-its priority for everything except the cursor, and putting one section above
-another demotes that other.
+its priority for everything except the cursor.
 
 Measure a draft before it ships:
 
@@ -176,11 +182,9 @@ python <plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <
 It prints the head's size in characters (the unit the hook spends) against the
 budget, the cursor section it would reserve, and the sections that would drop
 at the current size. That number is not
-countable by hand reliably — three hand-written byte counters in one session
-still let a head go out 118 bytes over.
+countable by hand reliably.
 
 A file in `anchors/` is treated as an anchor when it carries a
 `format: anchor/...` frontmatter line or a cursor section. One with neither is
 de-ranked below every real anchor and named as "not an anchor" in the warning
-line; it is still injected if nothing else is open, because zero useful bytes on
-the recovery path is the protocol's cardinal failure.
+line; it is still injected if nothing else is open.

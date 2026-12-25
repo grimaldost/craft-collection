@@ -6,6 +6,26 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Changed
+
+- **The anchor reference states facts with their source, one line per track and one line
+  per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
+  clock in ISO form, and a fact about external state carries the time and source it was
+  read from and is read again before an ask or an act rests on it (T306a); in a run with
+  several tracks the Cursor holds one line per track, the next to act first, with no
+  `Step N`, so the newest-two-steps rule and `--step` are now scoped to a run with one
+  track, and a claim about a peer lives in Parallel tracks, never in the Invariants
+  (T374a); In-flight work is one fixed line per item, "running" is unverified until its
+  proof command shows a result, and a verdict is quoted from its file (T311a). The
+  matching bullets and the `--step` paragraph of `/anchor` follow it in short form, naming
+  the reference for the shapes; the Cursor bullet no longer says that the fold-candidate
+  warning offers only numbered entries. Taken out of the reference to keep its size:
+  rationale and restatements in the introduction, Mission, Cursor, Resume steps, Invariants, In-flight work and the injection section (among them
+  the byte-counter anecdote, the cost comparison behind the crash-restart pointer and the
+  note that moving a section up demotes another). No rule was removed.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
