@@ -8,6 +8,19 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Changed
+
+- **brainstorming:** step 1 now reads the source of everything the design asserts or
+  asks about: ADRs and invariants, the code of each repository it will change, and the
+  current text of any rule it says exists (T296a). Taken out to pay for it, the body
+  being at its 560-word baseline: "Explore the current structure before proposing
+  changes" at the start of "In existing codebases", which step 1 now covers (following
+  the existing patterns stays), and the asides "stated once", "rather than forcing
+  strict serialization" and "reasoning and edits are more reliable when files are
+  focused". No step or gate is removed.
+
 ## [0.18.5] - 2026-12-20
 
 Each harness-bound capability in the skills now states what the skill does where the
