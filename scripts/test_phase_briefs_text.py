@@ -228,14 +228,14 @@ def test_a_brief_cannot_start_a_manual_only_skill():
     """T323a: nothing else tells the author of a brief that the receiver will be refused."""
     bullet = _usage_bullets()[-2]
     statements = (
-        'A brief cannot start a manual-only skill',
+        'A brief cannot start a manual-only skill (',
         'the owner types the command in the child session',
         'the receiver asks for that in its first message and does the work that does not '
         'need it meanwhile',
     )
     missing = [s for s in statements if s not in bullet]
     assert not missing, f'the bullet before the last does not say: {missing}'
-    named = set(re.findall(r'`([A-Za-z0-9_-]+)`', bullet))
+    named = set(re.findall(r'`(?:[A-Za-z0-9_-]+:)?([A-Za-z0-9_-]+)`', bullet))
     unflagged = named - manual_only_skill_names()
     assert not unflagged, f'named as manual-only without the flag: {sorted(unflagged)}'
     unnamed = manual_only_skill_names(plugin='session-workflow') - named
@@ -247,7 +247,7 @@ def test_a_receiver_without_an_instruction_file_gets_the_vocabulary():
     statements = (
         'When the receiver gets no instruction file, the author pastes the output of '
         "`keel vocabulary` for the folder into the brief's opening context",
-        'When the command is absent, or reports `not bound` or an error, nothing is pasted',
+        'When the command is absent, or reports `not bound` or an error, nothing is pasted.',
     )
     missing = [s for s in statements if s not in bullet]
     assert not missing, f'the last bullet does not say: {missing}'
