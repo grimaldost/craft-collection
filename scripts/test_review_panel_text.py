@@ -1,5 +1,5 @@
-"""Pins two parts of review-panel's text that an edit could lose without any
-other check failing.
+"""Pins parts of review-panel's text that an edit could lose without any other
+check failing.
 
 - The description's hand-off trigger (T88a) and its draft negative. The case
   that cost the most in the 2026-09-19 triage was a finished design or
@@ -13,6 +13,13 @@ other check failing.
   rubric follow it: no persona pack calls the quartet the skill's default, and
   the correct-usage rubric grades the rung chosen by stakes rather than
   requiring several lenses for a prompt with no stated high stakes.
+- The reviewer brief (`references/prompt-template.md`): the "Could not verify"
+  line and the synthesis starting from it (T316a); a recommending design handed
+  over without its recommendation, with a "Candidate ranking" line (T304b); the
+  second round reading the difference first, with one fresh reviewer (T379a);
+  the headings and output fields it already had; and its 657-word ceiling.
+- The design persona pack's security lens, framed as a defensive coverage
+  review (T379b).
 
 Stdlib-runnable: `python scripts/test_review_panel_text.py` prints `ok:`.
 """
@@ -42,6 +49,37 @@ FALLBACK = (
     "multi-agent orchestration (the tool's own gate), fall back to concurrent Agent calls, "
     'accepting the loss of schema-forced output.'
 )
+TEMPLATE = REFERENCES / 'prompt-template.md'
+TEMPLATE_WORD_CEILING = 657
+TEMPLATE_HEADINGS = [
+    '# Review-panel prompt template',
+    '## Your lens',
+    '## The artifact',
+    '## Out of bounds \u2014 do not open these',
+    '## What to judge',
+    '## Output \u2014 return EXACTLY this, so panels can be compared:',
+    '## Firing the panel',
+    '## Synthesizing',
+    '## Re-review mode',
+]
+OUTPUT_FIELDS = [
+    'Verdict',
+    'Scores',
+    'Claim refuted',
+    'Verification',
+    'Strongest reason for',
+    'Strongest reason against',
+    'What the author is most likely missing',
+    'Top improvements',
+]
+
+
+def _template_section(title):
+    """One `## ` section of the template by the start of its heading, on one line."""
+    text = TEMPLATE.read_text(encoding='utf-8')
+    match = re.search(rf'^## {re.escape(title)}[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    assert match, f'prompt-template.md has no "## {title}" section'
+    return re.sub(r'\s+', ' ', match.group(1))
 
 
 def _parts():
@@ -105,6 +143,71 @@ def test_the_convener_writes_the_output_a_workflow_script_returns():
     assert 'journal.jsonl' in section, section
 
 
+def test_the_reviewer_says_what_it_could_not_verify():
+    # T316a: the unchecked claims a verdict rests on are named, and the
+    # synthesis starts its own checking from them.
+    output = _template_section('Output')
+    assert '- Could not verify:' in output, output
+    assert 'each claim the review rests on that you could not check' in output, output
+    assert 'what would check it' in output, output
+    synthesis = _template_section('Synthesizing')
+    assert 'factual claims' in synthesis, synthesis
+    assert 'starting from the `Could not verify` lines' in synthesis, synthesis
+
+
+def test_a_recommending_design_is_reviewed_without_its_recommendation():
+    # T304b
+    artifact = _template_section('The artifact')
+    assert 'For a design that carries a recommendation' in artifact, artifact
+    assert 'without the recommendation and without its per-option verdicts' in artifact, artifact
+    output = _template_section('Output')
+    assert '- Candidate ranking:' in output, output
+    assert 'used when the brief names options' in output, output
+
+
+def test_re_review_reads_the_difference_and_adds_a_fresh_reviewer():
+    # T379a
+    section = _template_section('Re-review mode').lower()
+    assert 'difference between the two versions' in section, section
+    assert 'prior findings' in section, section
+    assert 'reads the changed lines first' in section, section
+    assert (
+        'one fresh reviewer who has not seen the first round joins the resolution check' in section
+    ), section
+
+
+def test_the_design_pack_has_a_defensive_security_lens():
+    # T379b
+    text = (REFERENCES / 'personas-design.md').read_text(encoding='utf-8')
+    match = re.search(r'^- \*\*Security\b.*?(?=^- \*\*|^\s*$)', text, re.M | re.S)
+    assert match, 'personas-design.md has no security lens'
+    lens = re.sub(r'\s+', ' ', match.group(0))
+    for phrase in (
+        'defensive coverage review',
+        'missing or wrong row',
+        '(source, asset, missing control, evidence)',
+        'no exploitation steps, commands or payloads',
+        'confinement or boundary design',
+        'smallest stand-in',
+        'what can be reached from inside it',
+    ):
+        assert phrase in lens, f'the security lens lacks {phrase!r}: {lens}'
+
+
+def test_the_template_keeps_its_headings_and_output_fields():
+    lines = TEMPLATE.read_text(encoding='utf-8').splitlines()
+    missing = [heading for heading in TEMPLATE_HEADINGS if heading not in lines]
+    assert not missing, f'prompt-template.md lost or reworded headings: {missing}'
+    output = _template_section('Output')
+    missing = [field for field in OUTPUT_FIELDS if f'- {field}:' not in output]
+    assert not missing, f'the output block lost fields: {missing}'
+
+
+def test_the_template_stays_within_its_word_ceiling():
+    words = len(TEMPLATE.read_text(encoding='utf-8').split())
+    assert words <= TEMPLATE_WORD_CEILING, f'{words} words, ceiling {TEMPLATE_WORD_CEILING}'
+
+
 if __name__ == '__main__':
     test_description_keeps_the_handoff_trigger_verbatim()
     test_description_keeps_the_draft_negative_verbatim()
@@ -114,4 +217,10 @@ if __name__ == '__main__':
     test_rubric_grades_the_rung_by_stakes()
     test_fallback_names_the_workflow_tools_opt_in_gate()
     test_the_convener_writes_the_output_a_workflow_script_returns()
-    print('ok: review-panel keeps its hand-off trigger and its one-reviewer default')
+    test_the_reviewer_says_what_it_could_not_verify()
+    test_a_recommending_design_is_reviewed_without_its_recommendation()
+    test_re_review_reads_the_difference_and_adds_a_fresh_reviewer()
+    test_the_design_pack_has_a_defensive_security_lens()
+    test_the_template_keeps_its_headings_and_output_fields()
+    test_the_template_stays_within_its_word_ceiling()
+    print('ok: review-panel keeps its hand-off trigger, its default rung and its reviewer brief')

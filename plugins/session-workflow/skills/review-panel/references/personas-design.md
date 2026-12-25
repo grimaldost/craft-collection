@@ -24,6 +24,10 @@ ops lens to the operator of a consumer pipeline, not of a deployed service.
   shipped code. Does the file, function or flag named in the design exist as
   described? Where the design and the code disagree, prefer a measurement on the
   target machine over inference from the repository.
+- **Security** — a defensive coverage review. Report each gap as a missing or wrong
+  row (source, asset, missing control, evidence), with no exploitation steps,
+  commands or payloads. For a confinement or boundary design, the reviewer builds
+  the smallest stand-in and lists what can be reached from inside it.
 
 Hammer: the assumption that, if wrong, sinks the whole thing; the part everyone is
 quietly avoiding; the alternative that was never seriously compared.

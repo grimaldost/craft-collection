@@ -21,6 +21,8 @@ What is pinned:
 - each of the seven phases has its own section and cites at least one name;
 - the closing block names the hand-back file and its four fields, measured
   versus relayed facts, and the questions only the owner decides;
+- a fixed constraint quotes the owner with a date or cites the rule's file, and the
+  author's suggestions are labelled, stated once (T441a);
 - `context-handoff/SKILL.md` points to the reference, and the path resolves.
 
 Stdlib-runnable: `python scripts/test_phase_briefs_text.py` prints `ok:`.
@@ -212,6 +214,24 @@ def test_the_brief_relays_named_approvals_and_the_receiver_confirms_once():
     assert text.count(new) == 1, 'phase-briefs.md lacks the T434a sentence exactly once'
 
 
+def test_a_fixed_constraint_names_its_source():
+    """T441a: a constraint listed as fixed is the owner's words with their date or a cited
+    rule; the author's suggestions are labelled as such. Stated once, in "How a brief uses
+    a phase", and pointed to from the Design phase."""
+    text = _reference()
+    flat = re.sub(r'\s+', ' ', text)
+    usage = flat.split('How a brief uses a phase:', 1)[1].split(' ## Design ', 1)[0]
+    for phrase in (
+        "A fixed constraint quotes the owner's words with their date, or cites the file that holds the rule",
+        'the author\'s own suggestions are labelled "the author proposes" and never listed as fixed',
+    ):
+        assert phrase in usage, f'"How a brief uses a phase" lacks {phrase!r}'
+    assert flat.count('the author proposes') == 1, 'the rule is stated more than once'
+    design = re.sub(r'\s+', ' ', _sections(text)['Design'])
+    assert 'the constraints already fixed' in design, design
+    assert '"How a brief uses a phase"' in design, 'the Design phase does not point to the rule'
+
+
 if __name__ == '__main__':
     test_a_misspelled_name_fails_resolution()
     test_every_cited_name_resolves()
@@ -220,4 +240,5 @@ if __name__ == '__main__':
     test_the_closing_block_names_its_fields()
     test_the_skill_points_to_the_reference()
     test_the_brief_relays_named_approvals_and_the_receiver_confirms_once()
+    test_a_fixed_constraint_names_its_source()
     print('ok: phase-briefs cites only resolvable skills and carries its closing block')

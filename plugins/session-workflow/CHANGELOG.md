@@ -6,6 +6,38 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Added
+
+- **The design persona pack has a security lens** (T379b). review-panel's
+  `references/personas-design.md` frames it as a defensive coverage review: each gap is a
+  missing or wrong row (source, asset, missing control, evidence), with no exploitation
+  steps, commands or payloads, and for a confinement or boundary design the reviewer builds
+  the smallest stand-in and lists what can be reached from inside it. Nothing was taken out.
+
+### Changed
+
+- **The reviewer brief asks what could not be checked and hides a recommendation**
+  (T316a, T304b, T379a). In review-panel's `references/prompt-template.md` the output
+  block gains a "Could not verify" line, and the synthesis starts its check of factual
+  claims from those lines. For a design that carries a recommendation, the reviewer gets a
+  copy without the recommendation and without its per-option verdicts, and a "Candidate
+  ranking" line is used when the brief names options. In re-review mode each lens gets the
+  difference between the two versions with its prior findings and reads the changed lines
+  first, and one fresh reviewer joins the resolution check. The additions are paid for by
+  tightening, and no field, rule or warning was taken out. What went: "cite specifics" on
+  the two "Strongest reason" fields (the closing instruction still asks it of the whole
+  review); the sentence "This is the payload." (the list is already ordered by value); the
+  words "the artifact itself", "you have been through", "for the whole panel", "between
+  reviewers", "three things" and "into one number" (the rule now reads "Surface the score
+  range; never average it."); and shorter phrasing and punctuation elsewhere.
+- **A phase brief's fixed constraints name their source** (T441a). context-handoff's
+  `references/phase-briefs.md`: a fixed constraint quotes the owner's words with their
+  date, or cites the file that holds the rule, and the author's own suggestions are
+  labelled "the author proposes"; the Design phase points to that rule. Nothing was taken
+  out.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
