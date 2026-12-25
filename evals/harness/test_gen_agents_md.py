@@ -32,7 +32,9 @@ def test_vocabulary_block() -> None:
         assert len(found) == 1, f'{label} index: expected one vocabulary block, found {len(found)}'
         assert text.count('<!-- keel:vocabulary') == 2, f'{label} index: stray vocabulary marker'
         preamble = text.split('\n## ', 1)[0]
-        assert found[0] in preamble, f'{label} index: the block is not in the preamble'
+        assert preamble.rstrip().endswith(found[0]), (
+            f'{label} index: the preamble does not end with the block'
+        )
 
 
 def main() -> int:
