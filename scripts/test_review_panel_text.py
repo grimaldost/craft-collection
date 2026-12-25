@@ -168,8 +168,10 @@ def test_a_recommending_design_is_reviewed_without_its_recommendation():
 def test_re_review_reads_the_difference_and_adds_a_fresh_reviewer():
     # T379a
     section = _template_section('Re-review mode').lower()
-    assert 'difference between the two versions' in section, section
-    assert 'prior findings' in section, section
+    assert (
+        'receives its prior findings inline, with the difference between the two versions'
+        in section
+    ), section
     assert 'reads the changed lines first' in section, section
     assert (
         'one fresh reviewer who has not seen the first round joins the resolution check' in section
@@ -188,7 +190,7 @@ def test_the_design_pack_has_a_defensive_security_lens():
         '(source, asset, missing control, evidence)',
         'no exploitation steps, commands or payloads',
         'confinement or boundary design',
-        'smallest stand-in',
+        'the reviewer builds the smallest stand-in',
         'what can be reached from inside it',
     ):
         assert phrase in lens, f'the security lens lacks {phrase!r}: {lens}'
