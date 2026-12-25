@@ -14,7 +14,12 @@ Contract under test:
 - a row later restated as shipped/declined leaves the open set;
 - from T67 on, in the craft-collection namespace only, a row is keyed by its id
   alone: a reworded restatement or a same-doc repeat is one row (T94c);
-- open-rows says on stderr how many non-T table rows it did not read (T309a);
+- open-rows reads a row id of any prefix, and keys it by id alone only where
+  the folder and prefix say the id is unique (T410a);
+- `open-rows --table` prints the same rows as a Markdown table that restates no
+  row when pasted into a triage doc (T376a);
+- `coverage --emit --untriaged` lists the findings of the reports no triage
+  doc covers (T376e);
 - in id-keyed mode a `superseded` restatement naming no successor id leaves an
   open row open (T309b).
 
@@ -27,6 +32,7 @@ Stdlib-runnable: `python test_triage_audit.py`.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import build_feedback_index as bfi
 import triage_audit as ta
 
 SCRIPT = Path(__file__).resolve().parent / 'triage_audit.py'
@@ -348,8 +355,7 @@ def test_a_qualified_status_is_still_an_open_row():
         assert 'T9d' not in rows, 'a qualified shipped status is still closed'
 
 
-# T309a: a keel-shaped doc keys its rows `SW26`, `E3`, ... and `_ROW` reads T ids
-# only, so open-rows printed a T-only count as if it were the whole open set.
+# T410a: a keel-shaped doc keys its rows `SW26`, `E3`, ...; they are read as rows.
 KEEL_SHAPED_DOC = """# Triage - keel-shaped
 
 | # | proposed promotion | fix shape | home | status |
@@ -360,39 +366,15 @@ KEEL_SHAPED_DOC = """# Triage - keel-shaped
 """
 
 
-def test_non_t_table_rows_are_counted_on_stderr_not_silently_dropped():
+def test_rows_of_any_prefix_are_listed_and_no_unread_note_is_printed():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         (root / '2026-01-01-triage-keel-shaped.md').write_text(KEEL_SHAPED_DOC, encoding='utf-8')
         proc = run_cli('open-rows', str(root))
-        assert proc.returncode == 0
-        assert (
-            '2026-01-01-triage-keel-shaped: 2 table row(s) with non-T ids not read '
-            '(open-rows reads T ids only)'
-        ) in proc.stderr
-        assert '1 open row(s)' in proc.stdout
-        assert 'T5a' in proc.stdout
-        assert 'SW26' not in proc.stdout
-
-
-def test_a_doc_with_only_t_rows_prints_no_unread_note():
-    with tempfile.TemporaryDirectory() as d:
-        root = Path(d)
-        (root / '2026-01-01-triage-old.md').write_text(OLD_DOC, encoding='utf-8')
-        proc = run_cli('open-rows', str(root))
-        assert 'not read' not in proc.stderr
-
-
-def test_the_unread_note_is_printed_when_no_t_row_is_open():
-    with tempfile.TemporaryDirectory() as d:
-        root = Path(d)
-        only_other = KEEL_SHAPED_DOC.replace(
-            '| T5a | the one open T row | prose | here | proposed |\n', ''
-        )
-        (root / '2026-01-01-triage-keel-shaped.md').write_text(only_other, encoding='utf-8')
-        proc = run_cli('open-rows', str(root))
-        assert 'no open rows' in proc.stdout
-        assert '2 table row(s) with non-T ids not read' in proc.stderr
+        assert proc.returncode == 0, proc.stderr
+        assert [ln.split()[0] for ln in proc.stdout.splitlines()[:-1]] == ['E3', 'SW26', 'T5a']
+        assert proc.stdout.splitlines()[-1] == '3 open row(s)'
+        assert proc.stderr == ''
 
 
 # T309b: in id-keyed mode a later row restating an id as `superseded` with no
@@ -590,6 +572,345 @@ def test_a_hostile_heading_is_read_in_linear_time():
         assert float(line.rsplit(' ', 1)[1]) < 0.5, line
 
 
+def _folder(root: Path, name: str, **docs: str) -> Path:
+    """A feedback folder called `name` holding one triage doc per keyword, in keyword order."""
+    corpus = root / name
+    corpus.mkdir()
+    for month, (stem, body) in enumerate(docs.items(), start=1):
+        (corpus / f'2026-{month:02d}-01-triage-{stem}.md').write_text(
+            f'# Triage - {stem}\n\n{body}', encoding='utf-8'
+        )
+    return corpus
+
+
+def _rows(*lines: str, header: str = '| id | promotion | home | status |') -> str:
+    rule = '|---' * (header.count('|') - 1) + '|'
+    return '\n'.join([header, rule, *lines]) + '\n'
+
+
+def _table_lines(corpus: Path) -> list[list[str]]:
+    """The cells of each row line `open-rows --table` prints, after checking the frame."""
+    proc = run_cli('open-rows', '--table', str(corpus))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = proc.stdout.splitlines()
+    assert lines[0] == '| id | promotion | home | status | set by |', proc.stdout
+    assert lines[1] == '|---|---|---|---|---|', proc.stdout
+    assert lines[-2] == '', 'a blank line ends the table, or the count reads as a row'
+    body = lines[2:-2]
+    assert lines[-1] == f'{len(body)} open row(s)', proc.stdout
+    return [[c.strip() for c in re.split(r'(?<!\\)\|', line)[1:-1]] for line in body]
+
+
+def _keel_prefix_corpus(root: Path, name: str) -> Path:
+    ids = ('E1', 'Q2a', 'SW3', 'W4')
+    return _folder(
+        root,
+        name,
+        a=_rows(*(f'| {i} | the first wording of {i} | here | proposed |' for i in ids)),
+        b=_rows(*(f'| {i} | {i}, reworded | here | watch |' for i in ids)),
+    )
+
+
+def test_a_reworded_keel_row_of_each_unique_prefix_is_one_row():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _keel_prefix_corpus(Path(d), 'keel')
+        assert ta.open_rows(corpus) == [
+            (i, 'watch', '2026-02-01-triage-b') for i in ('E1', 'Q2a', 'SW3', 'W4')
+        ]
+
+
+def test_a_reworded_row_in_an_unlisted_folder_stays_two_rows():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _keel_prefix_corpus(Path(d), 'other-tool')
+        assert [r[:2] for r in ta.open_rows(corpus)] == [
+            (i, status) for i in ('E1', 'Q2a', 'SW3', 'W4') for status in ('proposed', 'watch')
+        ]
+
+
+def test_a_convoy_b_row_stays_open_under_a_note():
+    # The newer table ends in a note after the status; keyed by id, the note
+    # would replace the status and the row would vanish.
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'convoy',
+            a=_rows(
+                '| B7 | substance | 1 | proposed |', header='| id | substance | band | status |'
+            ),
+            b=_rows(
+                '| B7 | substance | 1 | proposed | second wave added nothing |',
+                header='| id | substance | band | status | note |',
+            ),
+        )
+        assert ta.open_rows(corpus) == [('B7', 'proposed', '2026-01-01-triage-a')]
+
+
+def test_superseded_by_an_id_keyed_prefix_closes_and_by_a_decision_id_does_not():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| E3b | one | here | proposed |', '| E4 | two | here | proposed |'),
+            b=_rows(
+                '| E3b | one | here | superseded by SW57a |',
+                '| E4 | two | here | superseded (see decision D8) |',
+            ),
+        )
+        assert ta.open_rows(corpus) == [('E4', 'proposed', '2026-01-01-triage-a')]
+
+
+def test_a_waiting_row_is_open():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| T9 | one | here | proposed |'),
+            b=_rows('| T9 | one | here | waiting - owner decision |'),
+        )
+        assert ('T9', 'waiting - owner decision', '2026-02-01-triage-b') in ta.open_rows(corpus)
+
+
+def test_rows_sort_by_prefix_then_number_then_letter():
+    ids = ('W1', 'SW10', 'E10', 'SW2b', 'E2', 'SW2a', 'Q1', 'T1')
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d), 'keel', a=_rows(*(f'| {i} | row {i} | here | proposed |' for i in ids))
+        )
+        want = ['E2', 'E10', 'Q1', 'SW2a', 'SW2b', 'SW10', 'T1', 'W1']
+        assert [r[0] for r in ta.open_rows(corpus)] == want
+        proc = run_cli('open-rows', str(corpus))
+        assert [ln.split()[0] for ln in proc.stdout.splitlines()[:-1]] == want
+
+
+def test_a_routed_status_row_of_any_prefix_is_a_routed_row():
+    for row in ('| SW3 | the change | keel | routed out to keel |', '| E2 | x | keel | routed |'):
+        assert ta.routed_rows(row + '\n') == [row], row
+
+
+def test_a_status_cell_with_an_escaped_pipe_is_read_whole():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'other-tool', a=_rows('| T1 | x | here | watch - a \\| b |'))
+        assert ta.open_rows(corpus) == [('T1', 'watch - a \\| b', '2026-01-01-triage-a')]
+
+
+def test_the_table_prints_the_rows_of_plain_open_rows():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows(
+                '| SW2 | second | here | proposed |',
+                '| E1 | first | there | watch - one report |',
+                '| E9 | gone | here | shipped(0.1.0) |',
+            ),
+        )
+        table = _table_lines(corpus)
+        assert table == [
+            ['`E1`', 'first', 'there', 'watch - one report', '2026-01-01-triage-a'],
+            ['`SW2`', 'second', 'here', 'proposed', '2026-01-01-triage-a'],
+        ]
+        plain = run_cli('open-rows', str(corpus)).stdout.splitlines()[:-1]
+        assert [ln.split()[0] for ln in plain] == [c[0].strip('`') for c in table]
+
+
+def test_the_table_resolves_the_home_of_each_row():
+    first = _rows(
+        '| SW1 | p | `a.py` | proposed |',
+        '| SW2 | p | same | proposed |',
+        '| SW3 | p | same file, "Re-review mode" | proposed |',
+        '| SW4 | p | b.md | proposed |',
+        '| SW5 | p |  | proposed |',
+        '| SW6 | p | unchanged | proposed |',
+        '| SW9 | p | same | proposed |',
+        header='| id | promotion | Home | status |',
+    )
+    # A second table: nothing above its first row, so `same` finds no home there.
+    second = _rows('| SW10 | p | same | proposed |')
+    no_home = _rows(
+        '| SW4 | p | watch |', '| SW7 | p | proposed |', header='| id | promotion | status |'
+    )
+    later = _rows(
+        '| SW1 | p | unchanged | watch |',
+        '| SW3 | p |  | watch |',
+        '| SW8 | p | same | proposed |',
+        '| SW2 | p | same | watch |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=f'{first}\n{second}', b=f'{no_home}\n{later}')
+        homes = {c[0].strip('`'): c[2] for c in _table_lines(corpus)}
+        assert homes == {
+            'SW1': '`a.py`',  # unchanged: the earlier statement
+            'SW2': '`a.py`',  # same, nothing above in this table: the earlier statement
+            'SW3': '`a.py` (same file, "Re-review mode")',  # empty: the earlier statement
+            'SW4': 'b.md',  # no home column: the earlier statement
+            'SW5': '-',
+            'SW6': '-',
+            'SW7': '-',
+            'SW8': '-',
+            'SW9': 'b.md',  # same: the nearest row above that states one
+            'SW10': '-',
+        }
+
+
+def test_the_table_cuts_long_cells_at_160_characters():
+    words = ' '.join(['abcd'] * 40)
+    cut_words = ' '.join(['abcd'] * 31)  # 154 characters; one more word passes 156
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows(
+                f'| SW1 | {words} | here | watch - see `{words}` end |',
+                f'| SW2 | {"x" * 160} | here | proposed |',
+                f'| SW3 | {"y" * 161} | here | proposed |',
+            ),
+        )
+        table = _table_lines(corpus)
+        assert table[0][1] == f'{cut_words} ...'
+        status = table[0][3]
+        assert status.startswith('watch - see `abcd') and status.endswith('abcd ...`'), status
+        assert len(status) <= 160, len(status)
+        assert status.count('`') == 2
+        assert table[1][1] == 'x' * 160, 'a cell of 160 characters is not cut'
+        assert table[2][1] == 'y' * 156 + ' ...'
+
+
+def test_a_cut_cell_is_at_most_160_characters_with_its_balancing_backtick():
+    # A word ends at character 156 inside a code span: the mark and the closing
+    # backtick after it would make 161.
+    cell = '`' + ' '.join(['ab'] * 60)
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(f'| SW1 | {cell} | here | proposed |'))
+        printed = _table_lines(corpus)[0][1]
+        assert len(printed) <= 160, len(printed)
+        assert printed == '`' + ' '.join(['ab'] * 51) + ' ...`'
+
+
+def test_a_cut_never_leaves_half_of_an_escaped_pipe():
+    cell = 'x' * 155 + '\\|' + 'y' * 20  # the 156th character is the backslash
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(f'| SW1 | {cell} | here | proposed |'))
+        assert _table_lines(corpus)[0][1] == 'x' * 155 + ' ...'
+
+
+def test_a_row_one_cell_short_does_not_state_its_status_as_its_home():
+    rows = _rows(
+        '| SW1 | p | a.py | proposed |',
+        '| SW2 | p | proposed |',
+        '| SW3 | p | same | proposed |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=rows)
+        homes = {c[0].strip('`'): c[2] for c in _table_lines(corpus)}
+        assert homes == {'SW1': 'a.py', 'SW2': '-', 'SW3': 'a.py'}
+
+
+def test_the_newest_earlier_statement_gives_the_home():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| SW1 | p | a.py | proposed |'),
+            b=_rows('| SW1 | p | b.py | proposed |'),
+            c=_rows('| SW1 | p | unchanged | watch |'),
+        )
+        assert [c[2] for c in _table_lines(corpus)] == ['b.py']
+
+
+def test_a_reworded_t_row_in_a_keel_folder_stays_two_rows():
+    # keel's unique ids are E, Q, SW and W; its T ids are not among them.
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| T70a | the first wording | here | proposed |'),
+            b=_rows('| T70a | reworded | here | watch |'),
+        )
+        assert [r[:2] for r in ta.open_rows(corpus)] == [('T70a', 'proposed'), ('T70a', 'watch')]
+
+
+def test_the_table_keeps_an_escaped_pipe():
+    row = '| SW1 | run `grep a \\| sort` | x \\| y | watch - a \\| b |'
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(row))
+        assert _table_lines(corpus) == [
+            ['`SW1`', 'run `grep a \\| sort`', 'x \\| y', 'watch - a \\| b', '2026-01-01-triage-a']
+        ]
+
+
+def test_a_pasted_table_restates_no_row():
+    for name in ('keel', 'other-tool'):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(
+                Path(d),
+                name,
+                a=_rows('| SW1 | one | here | proposed |', '| T2 | two | same | watch |'),
+            )
+            before = ta.open_rows(corpus)
+            assert len(before) == 2
+            proc = run_cli('open-rows', '--table', str(corpus))
+            assert proc.returncode == 0, proc.stderr
+            (corpus / '2026-02-01-triage-pasted.md').write_text(
+                f'# Triage - pasted\n\n{proc.stdout}', encoding='utf-8'
+            )
+            assert ta.open_rows(corpus) == before
+
+
+def _untriaged_corpus(root: Path) -> None:
+    bare = '# demo feedback\n\n## What worked\n\n- it ran.\n'
+    for stem, body in (('r-one', REPORT), ('r-two', REPORT), ('r-late', REPORT), ('r-bare', bare)):
+        (root / f'{stem}.md').write_text(body, encoding='utf-8')
+    (root / '2026-01-01-triage-demo.md').write_text(
+        '# Triage - demo\n\n## Inputs\n\n- `r-one`\n\n## Addendum 2026-01-02\n\n- `r-late`\n',
+        encoding='utf-8',
+    )
+    # A stale index that would credit everything, were it read.
+    (root / 'INDEX.md').write_text(
+        '# Feedback index\n\n## Triage coverage\n\n- covers: `r-two`\n', encoding='utf-8'
+    )
+
+
+def test_untriaged_lists_exactly_the_uncovered_reports():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        _untriaged_corpus(root)
+        proc = run_cli('coverage', '--emit', '--untriaged', str(root))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        lines = proc.stdout.splitlines()
+        assert lines == [
+            '- `r-bare` declares no finding -> ',
+            '- `r-two#1` -> ',
+            '- `r-two#2` -> ',
+            '- `r-two \u00a7Friction` -> ',
+        ]
+        named = {re.match(r'- `([\w-]+)', ln).group(1) for ln in lines}
+        section = bfi.build_index(root).partition('\n### Untriaged')[2]
+        assert named == set(re.findall(r'^- `([^`]+)`', section, re.MULTILINE))
+
+
+def test_untriaged_with_every_report_covered_prints_one_sentence():
+    with tempfile.TemporaryDirectory() as d:
+        _, root = _corpus(Path(d), COVERED)
+        proc = run_cli('coverage', '--emit', '--untriaged', str(root))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert proc.stdout == 'No untriaged report: every report is covered by a triage doc.\n'
+
+
+def test_the_new_options_outside_their_mode_are_usage_errors():
+    with tempfile.TemporaryDirectory() as d:
+        doc, root = _corpus(Path(d), COVERED)
+        for args in (
+            ('coverage', '--untriaged', str(root)),
+            ('open-rows', '--emit', '--untriaged', str(root)),
+            ('coverage', '--emit', '--untriaged'),
+            ('coverage', '--table', str(doc)),
+            ('coverage', '--emit', '--table', str(doc)),
+        ):
+            proc = run_cli(*args)
+            assert proc.returncode == 2, (args, proc.stdout, proc.stderr)
+            assert proc.stderr.startswith('usage: triage_audit.py'), (args, proc.stderr)
+
+
 if __name__ == '__main__':
     test_covered_doc_passes()
     test_an_undispositioned_finding_reddens_coverage()
@@ -607,9 +928,28 @@ if __name__ == '__main__':
     test_open_rows_on_a_corpus_with_no_triage_docs()
     test_usage_error_without_a_mode()
     test_a_qualified_status_is_still_an_open_row()
-    test_non_t_table_rows_are_counted_on_stderr_not_silently_dropped()
-    test_a_doc_with_only_t_rows_prints_no_unread_note()
-    test_the_unread_note_is_printed_when_no_t_row_is_open()
+    test_rows_of_any_prefix_are_listed_and_no_unread_note_is_printed()
+    test_a_reworded_keel_row_of_each_unique_prefix_is_one_row()
+    test_a_reworded_row_in_an_unlisted_folder_stays_two_rows()
+    test_a_convoy_b_row_stays_open_under_a_note()
+    test_superseded_by_an_id_keyed_prefix_closes_and_by_a_decision_id_does_not()
+    test_a_waiting_row_is_open()
+    test_rows_sort_by_prefix_then_number_then_letter()
+    test_a_routed_status_row_of_any_prefix_is_a_routed_row()
+    test_a_status_cell_with_an_escaped_pipe_is_read_whole()
+    test_the_table_prints_the_rows_of_plain_open_rows()
+    test_the_table_resolves_the_home_of_each_row()
+    test_the_table_cuts_long_cells_at_160_characters()
+    test_a_cut_cell_is_at_most_160_characters_with_its_balancing_backtick()
+    test_a_cut_never_leaves_half_of_an_escaped_pipe()
+    test_a_row_one_cell_short_does_not_state_its_status_as_its_home()
+    test_the_newest_earlier_statement_gives_the_home()
+    test_a_reworded_t_row_in_a_keel_folder_stays_two_rows()
+    test_the_table_keeps_an_escaped_pipe()
+    test_a_pasted_table_restates_no_row()
+    test_untriaged_lists_exactly_the_uncovered_reports()
+    test_untriaged_with_every_report_covered_prints_one_sentence()
+    test_the_new_options_outside_their_mode_are_usage_errors()
     test_a_successorless_superseded_restatement_does_not_close_an_open_row()
     test_a_superseded_status_naming_a_successor_still_closes_the_row()
     test_description_keyed_mode_keeps_a_successorless_superseded_closing_its_row()

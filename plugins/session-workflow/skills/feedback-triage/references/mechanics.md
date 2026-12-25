@@ -32,10 +32,10 @@ and the triage doc it came from), and the routed row names that file's path,
 absolute or relative to the target's `feedback_dir`. `triage_audit.py coverage`
 reads three shapes as routed rows: a bullet or table row under `## Routed out`
 (a bullet opening "Nothing" or "None" routes nothing), a cluster heading whose
-disposition says ROUTE OUT, with its body to the next heading, and a `T<n>` row
-whose status opens "routed". A relative path is tried against the feedback dir of
-each registered target the row names, or of every registered target when it names
-none. A row none of whose paths exists fails coverage.
+disposition says ROUTE OUT, with its body to the next heading, and a row of any
+id prefix whose status opens "routed". A relative path is tried against the
+feedback dir of each registered target the row names, or of every registered
+target when it names none. A row none of whose paths exists fails coverage.
 
 ## Later passes — the delta form
 
@@ -46,7 +46,8 @@ each other, and an edited baseline erases the audit trail. The delta doc:
 - lists only the new reports under **Inputs**;
 - states that it supersedes the prior promotion table as the status of record;
 - carries a consolidated current-backlog table — every open row, its current
-  status, and which pass set it;
+  status, and which pass set it; paste the output of `triage_audit.py open-rows
+  --table <dir>` rather than write the table by hand;
 - continues the baseline's cluster-ID namespace (a baseline ending at T4 makes
   the next new cluster T5), so statuses track across passes.
 
