@@ -157,7 +157,8 @@ def test_the_measurement_skeleton_calls_its_per_arm_intervals_planned():
     for warning in (
         'independent trials on a design whose unit is the prompt',
         'will be DESCRIPTIVE',
-        'headline belongs on the clustered scale',
+        'an upper bound on precision',
+        'and the headline belongs on the clustered scale',
     ):
         assert warning in paragraph, warning
 
