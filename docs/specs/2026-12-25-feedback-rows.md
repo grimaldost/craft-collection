@@ -5,7 +5,7 @@
 - **Status:** ready
 - **Audience:** the implementing agents of the series `feedback-rows-2026-12-25` and their reviewers
 - **Rows:** T544a (repository); T306a, T374a, T311a, T410a, T376a, T376e, T316a, T304b, T379a, T379b, T441a (session-workflow); T395a, T331a, T109a, T95a, T71b, T296a (humblepowers); T556a (experiment-discipline). Added by the amendment: T323a, T378a, T422a, T547a, T431a, T301a, T433a (session-workflow); T530a (repository)
-- **Output artifact(s):** eight changes now and four held ones, which reach `main` in five pull requests, and PR12 alone (see Amendment, "Release pull requests"); no change moves a version itself; those that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01, PR08 and PR12 touch no plugin and have none
+- **Output artifact(s):** nine changes now and three held ones, which reach `main` in five pull requests, and PR12 alone (see Amendment, "Release pull requests"); no change moves a version itself; those that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01, PR08 and PR12 touch no plugin and have none
 
 ## Context
 
@@ -569,7 +569,8 @@ runner does not have.
 **Risks.** The block ages in silence when the vocabulary changes, until someone runs the check. The repository is
 public; the block names nouns and one command, and nothing private.
 
-**Held** until the owner answers whether the block may enter the public repositories.
+**Released** on 2026-12-25: the owner answered that the block may enter each repository of the tools, one small pull
+request in each.
 
 **Acceptance criterion:** a test in `evals/harness/test_gen_agents_md.py`, red on `1be3d81`, finds exactly one block in the rendered index, with both markers and a digest, and finds it in the committed `AGENTS.md`; `gen_agents_md.py --check` passes; `keel vocabulary --check` exits 0 on the machine that wrote the block, and the pull request shows its output.
 
@@ -590,11 +591,11 @@ public; the block names nouns and one command, and nothing private.
 | PR11 | §11 | yes |
 | PR12 | §12 | yes |
 
-PR09 to PR12 are held. PR09, PR10 and PR11 start after the port's release is on `main`, from the session-workflow
-branch rebased on it, which holds PR02, whose text and pins PR11 changes. PR12 waits for the owner's answer. No other PR depends
+PR09, PR10 and PR11 are held. They start after the port's release is on `main`, from the session-workflow
+branch rebased on it, which holds PR02, whose text and pins PR11 changes. No other PR depends
 on another. PR07 and PR04 edit `phase-briefs.md` in different paragraphs, and PR07 adds to the same CHANGELOG.
 PR02, PR03 and PR04 add to the same place of one CHANGELOG, so the second and
-third to merge need that one conflict resolved by keeping all entries; the build session proves the eight
+third to merge need that one conflict resolved by keeping all entries; the build session proves the nine
 together on a local integration branch.
 
 ## Definition of Done (this spec)
@@ -618,7 +619,8 @@ On 2026-12-25 the owner accepted the triage's recommendation on its five open de
 seven rows in five changes, and asked that the design of the reports to him, approved on 2026-12-20, enter the same
 work. §7 and §8 are built in this series, as PR07 and PR08. §9, §10 and §11 change hook scripts that the opencode
 port owns this week: they are specified now, with their acceptance tests, and built after the port's release. §9
-carries the first part of that design, and T547a, which edits the same text. §12 waits for one answer of the owner.
+carries the first part of that design, and T547a, which edits the same text. §12 waited for one answer of
+the owner, which came the same day, after the last review: PR12 is built in this series too.
 
 - **Edits sections:** §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
   command's. PR05 already says so.
@@ -630,8 +632,8 @@ carries the first part of that design, and T547a, which edits the same text. §1
   CONTRIBUTING asks for one release pull request per plugin; the release check also reads one version from a title.
   So PR02, PR03, PR04 and PR07 join in one pull request that ends with a commit that sets session-workflow 0.34.0
   and moves its entries under that heading; PR05 ends with humblepowers 0.20.0 and PR06 with experiment-discipline
-  0.3.9. PR01 and PR08 touch no plugin and go alone. The numbers follow the port's 0.33.0 and 0.19.0. None of the
-  five merges before the port's releases; then each is rebased, its AGENTS.md generated and its gate run again. PR09, PR10 and
+  0.3.9. PR01, PR08 and PR12 touch no plugin and go alone. The numbers follow the port's 0.33.0 and 0.19.0. None of them
+  merges before the port's releases; then each is rebased, its AGENTS.md generated and its gate run again. PR09, PR10 and
   PR11 join the session-workflow one, since the port's bridge lists each entry by plugin version, and its release
   commit is made again after the last of them. One that is not ready when the owner approves the merge goes into the
   next session-workflow release. The titles are `release(<plugin>): X.Y.Z`, which the release check accepts from any
@@ -682,7 +684,7 @@ For §11:
 - **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r7.md`; the earlier rounds are saved beside it
 - **Date:** 2026-12-25
 - **Reviewed against:** `1be3d81`
-- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved.
+- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, only the state of section 12 changed, from held to released.
 - **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one; nothing else in them was edited.
 
 ### Series review
