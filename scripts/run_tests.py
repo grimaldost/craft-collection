@@ -96,15 +96,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         has_sentinel = any(line.startswith(('ok:', 'skip:')) for line in proc.stdout.splitlines())
         ok = proc.returncode == 0 and has_sentinel
-        print(f'{"PASS" if ok else "FAIL"} {rel}')
+        # Flushed: a piped stdout is buffered, and a long run would show nothing until it ends.
+        print(f'{"PASS" if ok else "FAIL"} {rel}', flush=True)
         if not ok:
             if proc.returncode == 0:
                 print(
                     "  exit 0 without an 'ok:'/'skip:' sentinel on stdout — "
                     'the module ran zero tests (vacuous pass)'
                 )
-            sys.stdout.write(proc.stdout)
-            sys.stderr.write(proc.stderr)
+            # Both on stdout, so the reason stays under its own FAIL line. A block that
+            # ends mid-line is closed, so it cannot swallow the line that follows.
+            for block in (proc.stdout, proc.stderr):
+                if block:
+                    sys.stdout.write(block if block.endswith('\n') else f'{block}\n')
+            sys.stdout.flush()
             failed.append(str(rel))
     print('---')
     print(f'{len(tests) - len(failed)}/{len(tests)} passed')
