@@ -75,17 +75,26 @@ motivated this).
      the anchor.
    - **Cursor** — done / in progress / the single next action. This is the
      load-bearing section; make it current, not aspirational. Number the
-     entries `- Step N: ...`, newest first: the fold-candidate warning offers
-     only numbered entries.
+     entries `- Step N: ...`, newest first, in a run with one track: the
+     fold-candidate warning offers only numbered entries. With several tracks,
+     write one line per track (track, state, next action, who acts), unnumbered,
+     the track that acts next first. A time comes from the clock, in ISO form;
+     a fact about external state carries the time and the source it was read
+     from. These shapes, and those of Parallel tracks and In-flight work, follow
+     `<this-plugin>/skills/compaction-survival/references/anchor-spec.md`.
    - **Resume steps** — how a cold reader re-orients: read this file, verify
      the real state, continue from the cursor. Keep them idempotent, in
      absolute paths.
    - **Invariants** — decisions about the task that a post-reset turn must not
      relitigate; not inviolable rules, which belong in a hook.
    - **Parallel tracks** — only when a peer run shares these trees: the other
-     track's anchor path and this track's never-touch surface.
-   - **In-flight work** — background or async tasks the cursor depends on: ids,
-     log paths, and a do-not-relaunch guard.
+     track's anchor path and this track's never-touch surface. A claim about a
+     peer lives here and never in the Invariants; the peer's anchor is the
+     first source to read again.
+   - **In-flight work** — background or async tasks the cursor depends on: one
+     fixed line per item (what it is and its id, where its output lands, the
+     command that proves its state, what happens next; "running" is unverified
+     until that command shows a result), and a do-not-relaunch guard.
    - **Last-known-good** — branch and commit SHA, artifacts written,
      checkpoints reached. Check the real state (`git log --oneline -1`,
      the files on disk) rather than recalling it.
@@ -117,4 +126,5 @@ Between snapshots, when only a step boundary moved, one edit does both halves of
 `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --step <the anchor> "<what moved>"`
 numbers the entry one past the Cursor's newest `Step N` and puts `- Step N: <what moved>` first in
 the Cursor section, atomically, then prints the head's size. It does not fold older entries; do that
-at the phase boundary. The frontmatter holds no step counter.
+at the phase boundary. `--step` applies to a run with one track. The frontmatter holds no step
+counter.
