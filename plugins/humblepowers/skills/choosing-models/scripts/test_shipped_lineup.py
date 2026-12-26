@@ -131,6 +131,16 @@ def test_calibration_floor_verdict_names_the_variable_by_its_mechanism():
     ) in calibration
 
 
+def test_the_reconciliation_note_records_the_change_of_2026_12_25():
+    note = _data()['meta']['lineup_reconciled']
+    assert '\n' not in note
+    assert '2026-12-25: ' in note, 'the change of 2026-12-25 is not recorded'
+    entry = note.split('2026-12-25: ', 1)[1]
+    for api in ('claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2'):
+        assert api in entry, f'{api} is not in the entry'
+    assert 'last_reviewed moves with the release that carries these rows' in entry, entry
+
+
 def test_review_stamp():
     meta = _data()['meta']
     assert meta['last_reviewed'] == '2026-10-08', meta['last_reviewed']
@@ -145,6 +155,7 @@ def main() -> int:
     test_new_rows_mark_unmeasured_what_is_unmeasured()
     test_calibration_note_records_the_5_5_run()
     test_calibration_floor_verdict_names_the_variable_by_its_mechanism()
+    test_the_reconciliation_note_records_the_change_of_2026_12_25()
     test_review_stamp()
     print('ok: shipped_lineup')
     return 0

@@ -49,32 +49,6 @@
       "status": "inherited"
     },
     {
-      "basis": "smoke",
-      "class": "bounded",
-      "cost_basis": "unknown",
-      "currency": "usd",
-      "effort": "high",
-      "endpoint": null,
-      "escalation": {
-        "class": "open",
-        "currency": "subscription",
-        "route": "claude-code/anthropic/claude-opus-5-6@high",
-        "status": "inherited"
-      },
-      "expected_cost_usd": null,
-      "family": "fam",
-      "first_attempt_only": true,
-      "harness": "opencode",
-      "launch_model": "café",
-      "model": "café",
-      "model_key": "acme/café",
-      "provider": "acme",
-      "reason": "provisional, as a second reader only",
-      "route": "opencode/acme/café@high",
-      "second_reader": true,
-      "status": "provisional"
-    },
-    {
       "avoided": true,
       "basis": "operating_default",
       "class": "bounded",
@@ -99,6 +73,32 @@
       "reason": "operating default at the class asked",
       "route": "claude-code/acme/avoided@high",
       "status": "inherited"
+    },
+    {
+      "basis": "smoke",
+      "class": "bounded",
+      "cost_basis": "unknown",
+      "currency": "usd",
+      "effort": "high",
+      "endpoint": null,
+      "escalation": {
+        "class": "open",
+        "currency": "subscription",
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited"
+      },
+      "expected_cost_usd": null,
+      "family": "fam",
+      "first_attempt_only": true,
+      "harness": "opencode",
+      "launch_model": "café",
+      "model": "café",
+      "model_key": "acme/café",
+      "provider": "acme",
+      "reason": "provisional, as a second reader only",
+      "route": "opencode/acme/café@high",
+      "second_reader": true,
+      "status": "provisional"
     }
   ],
   "class_basis": "review_stakes",

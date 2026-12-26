@@ -500,8 +500,8 @@ def parse_table(data: bytes) -> dict:
         table = parse_json(data)
     except RepeatedKeyError as exc:
         raise invalid(str(exc)) from None
-    except ValueError:
-        raise invalid('not valid UTF-8 JSON') from None
+    except ValueError as exc:
+        raise invalid(f'not valid UTF-8 JSON: {exc}') from None
     schema = table.get('schema') if isinstance(table, dict) else None
     if isinstance(schema, str) and schema != FILE_SCHEMA:
         message = f'the file is {schema!a}; this command reads {FILE_SCHEMA}'
@@ -515,15 +515,19 @@ def parse_table(data: bytes) -> dict:
 
 def parse_policy(data: bytes) -> dict:
     """The machine-local policy file of these bytes: the tables of `policy`, at top level."""
-    message = 'not valid UTF-8 TOML'
+
+    def invalid(message: str) -> RefusalError:
+        return RefusalError('invalid_file', {'file': 'policy', 'message': message})
+
     try:
         policy = tomllib.loads(data.decode('utf-8'))
-        problems = policy_problems(policy)
-        message = '; '.join(problems)
-    except (ValueError, RecursionError):
-        problems = [message]
+    except RecursionError:
+        raise invalid('not valid UTF-8 TOML: nested too deeply') from None
+    except ValueError as exc:
+        raise invalid(f'not valid UTF-8 TOML: {exc}') from None
+    problems = policy_problems(policy)
     if problems:
-        raise RefusalError('invalid_file', {'file': 'policy', 'message': message})
+        raise invalid('; '.join(problems))
     return policy
 
 
@@ -868,10 +872,37 @@ def step_effort(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
 
 
 def step_families(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
-    out = {*ask.context['exclude_families'], *ask.policy['families']['exclude']}
+    out = {family_key(name) for name in excluded_families(ask.context, ask.policy)}
     return run.keep(
-        entries, 'families', 'only_excluded_families', lambda e: e.route['family'] not in out
+        entries,
+        'families',
+        'only_excluded_families',
+        lambda e: family_key(e.route['family']) not in out,
     )
+
+
+def family_key(name: str) -> str:
+    """What two family names are compared by: a person writes them in a request or a policy,
+    so neither letter case nor surrounding space tells one from another."""
+    return name.strip().casefold()
+
+
+def excluded_families(context: dict, policy: dict) -> list[str]:
+    """The names excluded by the request and by the policy, as they were written."""
+    return [*context.get('exclude_families', []), *policy['families']['exclude']]
+
+
+def unmatched_exclusions(request: dict, setup: Setup) -> list[str]:
+    """The excluded names that no route of the routes file has as its family, each once: most
+    likely misspelt, and then excluding nothing. The factory table holds one family only, so
+    it says nothing about a name."""
+    if setup.table.is_factory:
+        return []
+    known = {family_key(route['family']) for route in setup.table.routes}
+    names = {}
+    for name in excluded_families(request['context'], setup.policy):
+        names.setdefault(family_key(name), name)
+    return [name for key, name in names.items() if key not in known]
 
 
 def step_money(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
@@ -937,13 +968,15 @@ def measured_cost(ask: Ask, cls: str, route: dict) -> float | None:
 
 
 def order_key(ask: Ask, cls: str, entry: Entry) -> tuple:
-    """The order of the list, each part ascending; the identifier makes it total."""
+    """The order of the list, each part ascending; the identifier makes it total. A second
+    reader comes after an avoided family: avoiding is a preference, and being only a second
+    reader is a limit on what the route may do."""
     route = entry.route
     cost = None if entry.on_subscription else measured_cost(ask, cls, route)
     price = route['cost']['list_usd_per_mtok'] or {'output': None, 'input': None}
     return (
-        is_avoided(ask, route),
         entry.second_reader,
+        is_avoided(ask, route),
         entry.on_subscription != ask.policy['order']['subscription_first'],
         entry.first_attempt_only and ask.policy['gate_exception']['order'] == 'after',
         _rank(entry.grant['class']),
@@ -959,7 +992,8 @@ def _none_last(number: float | None) -> tuple:
 
 
 def is_avoided(ask: Ask, route: dict) -> bool:
-    return route['family'] in {*ask.context['avoid_families'], *ask.policy['families']['avoid']}
+    avoided = [*ask.context['avoid_families'], *ask.policy['families']['avoid']]
+    return family_key(route['family']) in {family_key(name) for name in avoided}
 
 
 STEPS = (
@@ -1150,9 +1184,14 @@ def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
 
 def read_source(kind: str, env: Mapping[str, str]) -> bytes | RefusalError | None:
     """The bytes of the file of this kind; None when it is absent, which is said on standard
-    error when its variable names it. One that is there and cannot be read is refused, since
-    answering from the defaults would hide it."""
-    path = locate(kind, env, Path.home)
+    error when its variable names it, or when the home folder it would be in is unknown. One
+    that is there and cannot be read is refused, since answering from the defaults would hide
+    it."""
+    try:
+        path = locate(kind, env, Path.home)
+    except RuntimeError:  # what Path.home() raises when the system names no home folder
+        warn(f'no home folder is known, so there is no {kind} file: {WITHOUT[kind]}')
+        return None
     try:
         return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
@@ -1191,12 +1230,19 @@ def command_resolve(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         kind = setup.refusal.detail['file']
         warn(f'{kind} file {locate(kind, env, Path.home)}: {setup.refusal}')
     result = answer(request, setup, args.now or datetime.now(timezone.utc))
+    if result['effective_class'] is not None:  # not refused at step 0
+        for name in unmatched_exclusions(request, setup):
+            warn(f'excluded family {name!a} is no family of the routes file')
     emit(json.dumps(result, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
     return 0
 
 
 def command_check(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    path = args.path or locate('routes', env, Path.home)
+    try:
+        path = args.path or locate('routes', env, Path.home)
+    except RuntimeError:
+        warn('no home folder is known, so there is no routes file to check')
+        return 1
     try:
         parse_table(path.read_bytes())
     except OSError as exc:
