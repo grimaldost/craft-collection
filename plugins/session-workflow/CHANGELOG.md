@@ -120,11 +120,13 @@ tagged.
 
 - The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
   counts by document the table rows that open with an id and change nothing though they may
-  mean to, and prints their ids, ten at most: several ids in one cell, a status that does
+  mean to, and prints their ids, each once and with lists and ranges such as `T7a/b` and
+  `B18-B26` spelled out: several ids in one cell, a status that does
   not begin with a letter, an open status in any cell under no status header, a backlog
   line that matches several rows or states the promotion of none, an unknown status on a
-  row that is not closed, and an open status left as printed on a row the document closes.
-  An id that a later statement reads is left out. In `references/mechanics.md`, the `T<n>`
+  row that is not closed, or on a closed one when it names an open status, and an open
+  status left as printed on a row the document closes. An id that a later statement reads
+  is left out, even when, where ids can repeat, that statement is of another row. In `references/mechanics.md`, the `T<n>`
   limit on routed status rows.
 - From the opening of `compaction-survival`'s body, "not only in the context window" and
   "is small", to make room for the one-track limit.

@@ -87,12 +87,15 @@ whose new status opens with none of these and with no open status (`partially sh
 `passed`, `promoted`) stays open with its earlier status, and the line is not read. A row
 first stated with such a status is not listed, and its line is not read either.
 
-stderr counts by doc the table rows that were not read and prints their ids, ten at
-most: those with an unknown status, several ids in one cell, a status that does not open
-with a letter, an open status in a table that names no status column, a backlog line that
+stderr counts by doc the table rows that were not read and prints their ids, each once,
+with a list or a range in one cell (`T7a/b`, `T1a-c`, `B18-B26`) spelled out: those with
+an unknown status (on a closed row, only when it names an open one, as `certain -
+proposed` does), several ids in one cell, a status that does not open with a letter, an open status in a table that names no status column, a backlog line that
 could be more than one row or whose promotion is that of no known row, and an open status
 left as printed on a row the doc closes. An id that a later statement reads, in the same
-doc or a later one, is left out. What remains is read by eye.
+doc or a later one, is left out. What remains is read by eye. One limit is kept: where an
+id can be minted twice, any later row of that id takes the line out of the note, even
+when it is another row.
 
 ## Why step 2 checks the checkout, and step 5 checks the row set
 

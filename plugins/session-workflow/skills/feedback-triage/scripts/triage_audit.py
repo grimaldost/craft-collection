@@ -81,7 +81,15 @@ from build_feedback_index import (
 # than no reader at all.
 _ROW_ID = re.compile(r'([A-Z]{1,4})(\d+)([a-z]?)')
 _OPENS_WITH_ID = re.compile(rf'[`*\s]*{_ROW_ID.pattern}\b')
-_LEADING_IDS = re.compile(rf'{_OPENS_WITH_ID.pattern}(?:[`*\s]*[,/+&][`*\s]*{_ROW_ID.pattern}\b)*')
+# What follows an id in a cell that names several: `, T8`, `/b`, `-T7c`, `-c`, `-12`. A
+# letter after a space goes on with the list only when it is later in the alphabet
+# (`T1b, a wider change` names one id); after a spaced dash only an id does.
+_NEXT_ID = re.compile(rf'\s*[,/+&]\s*({_ROW_ID.pattern})\b')
+_NEXT_LETTER = re.compile(r'\s*[,/+&](\s*)([a-z])\b')
+_DASH = r'[-\u2013\u2014]'
+_RANGE_TO_ID = re.compile(rf'\s*{_DASH}\s*({_ROW_ID.pattern})\b')
+_RANGE_TO = re.compile(rf'{_DASH}([a-z]|\d+)\b(?!-)')
+_RANGE_LIMIT = 40  # the most ids a range is spelled out into
 _LEAD = re.compile(r'[`*]+')
 _OPEN_STATUSES = ('proposed', 'watch', 'accepted', 'waiting')
 _TABLE_RULE = re.compile(r'^\|[\s:|-]+\|$')
@@ -90,11 +98,11 @@ _SAME = re.compile(r'same\b', re.IGNORECASE)
 # `unchanged`, or `carried - watch`: the status is the one after it, else the last one set.
 _REPEATS = re.compile(r'(?:unchanged|carried)\b[^\w`*]*', re.IGNORECASE)
 # `promoted` is left out: it can also mean a watch row raised to a proposal.
+_OPEN_WORD = re.compile(rf'\b(?:{"|".join(_OPEN_STATUSES)})\b', re.IGNORECASE)
 _STATUSES = (*_OPEN_STATUSES, 'shipped', 'declined', 'superseded', 'routed', 'closed')
 _DATED = re.compile(r'(?:\d{4}-)?\d\d-\d\d\b')  # how a doc is named after a status
 _CELL_LIMIT = 160  # the most characters a cut cell of `--table` holds
 _CUT_MARK = ' ...'
-_NOTE_LIMIT = 10  # the most ids one line of the stderr note prints
 _USAGE = (
     'usage: triage_audit.py {coverage [--emit] <doc> [feedback-dir] | '
     'coverage --emit --untriaged <dir> | open-rows [--table] [feedback-dir]}'
@@ -229,10 +237,54 @@ class _TableReader:
         return len(cells) - 1 - after if after == 0 or len(cells) > len(self.names) else at
 
 
+def _span(first: str, last: str) -> list[str] | None:
+    """The ids from `first` to `last`: `T1a` to `T1c`, `B08` to `B11`. Empty when they
+    are more than `_RANGE_LIMIT`; None when the two are not ends of one series."""
+    ends = [_ROW_ID.fullmatch(row_id) for row_id in (first, last)]
+    (prefix, start, a), (other, end, z) = (m.groups() if m else ('', '0', '') for m in ends)
+    if prefix != other:
+        return None
+    if start == end and a and a <= z:
+        return [f'{prefix}{start}{chr(n)}' for n in range(ord(a), ord(z) + 1)]
+    if a or z or int(start) > int(end):
+        return None
+    if int(end) - int(start) >= _RANGE_LIMIT:
+        return []
+    return [f'{prefix}{n:0{len(start)}}' for n in range(int(start), int(end) + 1)]
+
+
 def _leading_ids(cell: str) -> tuple[str, ...]:
-    """The id a cell opens with, and the ones listed after it (`T1a, T1b`)."""
-    lead = _LEADING_IDS.match(cell)
-    return tuple(m.group() for m in _ROW_ID.finditer(lead.group())) if lead else ()
+    """The ids a cell opens with: one, a list (`T7a/b`, `T1a, T2`), a range (`T1a-c`,
+    `B8-B11`) or a mix. A range too long to spell out is one entry, as written."""
+    text = re.sub(r'[`*]', '', cell).strip()
+    match = _ROW_ID.match(text)
+    if not match:
+        return ()
+    last, ids, at = match.group(), [match.group()], match.end()
+    while True:
+        stem, letter = last.rstrip('abcdefghijklmnopqrstuvwxyz'), last[-1]
+        if found := _RANGE_TO_ID.match(text, at) or _RANGE_TO.match(text, at):
+            end = found.group(1)
+            if end.isdigit():
+                end = _id_parts(last)[0] + end
+            elif len(end) == 1:
+                end = stem + end
+            span = _span(last, end)
+            if span is None:
+                break
+            ids[-1:] = span or [last + text[at : found.end()]]
+        elif found := _NEXT_ID.match(text, at):
+            end = found.group(1)
+            ids.append(end)
+        elif (found := _NEXT_LETTER.match(text, at)) and (
+            not found.group(1) or found.group(2) > letter
+        ):
+            end = stem + found.group(2)
+            ids.append(end)
+        else:
+            break
+        last, at = end, found.end()
+    return tuple(ids)
 
 
 def rows_in(doc: Path) -> list[Row | Unread]:
@@ -504,7 +556,8 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
             if row.status and not row.status.lower().startswith(_STATUSES):
                 # `partially shipped`, `certain - proposed`: no known word, so not known
                 # to close an open row, nor to open a new one.
-                if still_open or not settled:
+                # A closed row stays closed, but `certain - proposed` may reopen it.
+                if still_open or not settled or _OPEN_WORD.search(row.status):
                     unread.append(missed)
                 if still_open:
                     continue
@@ -800,9 +853,8 @@ def _cut(cell: str) -> str:
 def cmd_open_rows(feedback_dir: Path, table: bool = False) -> int:
     rows, unread = _read_open_rows(feedback_dir)
     for stem, lines in unread.items():
-        ids = [row_id for line in lines for row_id in line]
-        shown = ', '.join(ids[:_NOTE_LIMIT]) + (', ...' if len(ids) > _NOTE_LIMIT else '')
-        print(f'{stem}: {len(lines)} table row(s) not read: {shown}', file=sys.stderr)
+        ids = ', '.join(dict.fromkeys(row_id for line in lines for row_id in line))
+        print(f'{stem}: {len(lines)} table row(s) not read; ids: {ids}', file=sys.stderr)
     if not rows:
         print('no open rows')
         return 0
@@ -825,8 +877,9 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # Finding ids carry a section sign; a cp1252 console would raise on the way
     # out and lose the whole report.
-    if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(encoding='utf-8')
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
     flags = {a for a in argv if a in ('--emit', '--table', '--untriaged')}
     argv = [a for a in argv if a not in flags]
     mode = argv[0] if argv else ''

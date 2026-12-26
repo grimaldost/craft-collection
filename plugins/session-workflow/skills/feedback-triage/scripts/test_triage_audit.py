@@ -1103,18 +1103,67 @@ def test_the_note_names_the_ids_no_later_statement_reads():
     with tempfile.TemporaryDirectory() as d:
         corpus = _folder(Path(d), 'other-tool', a=first, b=later)
         assert run_cli('open-rows', str(corpus)).stderr.splitlines() == [
-            '2026-01-01-triage-a: 2 table row(s) not read: T3, T5',
-            '2026-02-01-triage-b: 1 table row(s) not read: T3',
+            '2026-01-01-triage-a: 2 table row(s) not read; ids: T3, T5',
+            '2026-02-01-triage-b: 1 table row(s) not read; ids: T3',
         ]
 
 
-def test_the_note_prints_ten_ids_at_most():
-    rows = _rows(*(f'| T{n} | x | here | 2026 |' for n in range(1, 13)))
+def test_the_note_prints_every_id_and_each_one_once():
+    lines = [f'| T{n} | x | here | 2026 |' for n in range(1, 13)]
     with tempfile.TemporaryDirectory() as d:
-        corpus = _folder(Path(d), 'other-tool', a=rows)
-        ids = ', '.join(f'T{n}' for n in range(1, 11))
-        want = f'2026-01-01-triage-a: 12 table row(s) not read: {ids}, ...\n'
+        corpus = _folder(Path(d), 'other-tool', a=_rows(*lines, *lines[:2]))
+        ids = ', '.join(f'T{n}' for n in range(1, 13))
+        want = f'2026-01-01-triage-a: 14 table row(s) not read; ids: {ids}\n'
         assert run_cli('open-rows', str(corpus)).stderr == want
+
+
+def test_the_note_expands_lists_and_ranges_of_ids():
+    for cell, ids in (
+        ('T7a/b', 'T7a, T7b'),
+        ('`T24a`/b/c', 'T24a, T24b, T24c'),
+        ('T1a, b and more', 'T1a, T1b'),
+        ('T1b, a wider change', 'T1b'),
+        ('T1a-c', 'T1a, T1b, T1c'),
+        ('**T1a**\u2013c, T4', 'T1a, T1b, T1c, T4'),
+        ('T1a \u2014 T1c', 'T1a, T1b, T1c'),
+        ('B8\u2013B11', 'B8, B9, B10, B11'),
+        ('B8-10', 'B8, B9, B10'),
+        ('B8\u2013B800', 'B8\u2013B800'),
+        ('T1a \u2014 a named cause', 'T1a'),
+        ('T1a \u2014 T60 extends it', 'T1a'),
+        ('E1a \u2014 A12 asserts it', 'E1a'),
+    ):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(Path(d), 'other-tool', a=_rows(f'| {cell} | x | here | 2026 |'))
+            want = f'2026-01-01-triage-a: 1 table row(s) not read; ids: {ids}\n'
+            assert run_cli('open-rows', str(corpus)).stderr == want, cell
+
+
+def test_an_id_of_a_list_stays_in_the_note_when_only_another_one_is_read():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'other-tool',
+            a=_rows('| T7a/b | x | here | watch |'),
+            b=_rows('| T7a | x | here | shipped(0.1) |'),
+        )
+        want = '2026-01-01-triage-a: 1 table row(s) not read; ids: T7b\n'
+        assert run_cli('open-rows', str(corpus)).stderr == want
+
+
+def test_a_closed_row_stated_with_an_unknown_status_that_names_an_open_one_is_counted():
+    marked = '| id | promotion | home | mark, status |'
+    for name in ('keel', 'other-tool'):
+        for status, note in (('certain - proposed', {'2026-02-01-triage-b': 1}), ('done', {})):
+            with tempfile.TemporaryDirectory() as d:
+                corpus = _folder(
+                    Path(d),
+                    name,
+                    a=_rows('| SW26 | p | here | shipped(0.1) |'),
+                    b=_rows(f'| SW26 | p | here | {status} |', header=marked),
+                )
+                assert ta.open_rows(corpus) == [], (name, status)
+                assert _counted(corpus) == note, (name, status)
 
 
 def test_a_first_statement_with_an_unknown_status_is_counted_until_one_is_read():
@@ -1382,7 +1431,10 @@ if __name__ == '__main__':
     test_a_line_above_a_new_row_of_a_known_id_does_not_move_the_older_row()
     test_a_line_tied_to_its_row_does_not_wait_past_an_addendum()
     test_the_note_names_the_ids_no_later_statement_reads()
-    test_the_note_prints_ten_ids_at_most()
+    test_the_note_prints_every_id_and_each_one_once()
+    test_the_note_expands_lists_and_ranges_of_ids()
+    test_an_id_of_a_list_stays_in_the_note_when_only_another_one_is_read()
+    test_a_closed_row_stated_with_an_unknown_status_that_names_an_open_one_is_counted()
     test_a_first_statement_with_an_unknown_status_is_counted_until_one_is_read()
     test_closed_closes_an_open_row_and_promoted_does_not()
     test_an_addendum_below_a_backlog_table_has_the_last_word()
