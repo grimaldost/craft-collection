@@ -35,6 +35,43 @@ tagged.
 
 ### Changed
 
+- **`step-digest` has five forms in place of the four-field block** (T378a, T422a, T547a):
+  turn reply, decision request, program state, closing report and hand-back, each with its
+  moment, the questions it answers and its limit. The style describes its reader. A new
+  decision goes in full, once, as a question to the reader; every later message gives it one
+  line, `Still open (since <date>): <the ask>? <recommendation>`, until
+  `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>` closes
+  it, with the labels also in Portuguese. After a notice with nothing new, one or two
+  sentences and those lines; after more than a day without the reader, the program state,
+  with every open decision in full. Beside a next-step box the message still holds each new
+  decision in full. Taken out: the fields Outcome, Decisions, Next and Ask; the rule that
+  every ask is repeated in full in every closing message; the rule against pointing to an
+  earlier message; the note that the block has no total word cap; the line "Decisions: none";
+  and the Ask line under a next-step box. The description changed with it.
+- **The pending-asks gate keeps an open ask until a line closes it** (T378a, T422a, T547a).
+  The list outlives the turn: an owner-typed prompt starts a round in which each ask is owed
+  a line again, and an ask that nothing carries is named once a round. Only an `Answered`
+  line with a quotation or a `Withdrawn` line with a reason takes a decision off, and one
+  that fits two asks closes neither. A question carries one ask, and only the same one; two
+  shared words count only for an ask raised in the same turn. More than 24 hours after the
+  last owner-typed prompt, each ask is owed in full, once. The words compared are those of
+  three letters or more and numbers, and bold, list markers and item numbers are not part of
+  an ask. A heading "Decisions", alone or with "none", is no longer taken for an ask. The
+  gate stays in observe mode by default, and a ledger of an earlier version loads as it is.
+  Taken out: the reset of the list at an owner-typed prompt, and two shared words as proof
+  that two asks are the same.
+
+### Added
+
+- **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
+  answered and withdrawn, the headings and courtesies that left at a prompt, the shorter text
+  of two joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
+  message, from a record outside the cap on events. It also prints the `maybe answered`
+  hints: a statement that reads like the answer to an ask the message left out, which changes
+  nothing. A character the console cannot encode is escaped.
+
+### Changed
+
 - **The anchor reference states facts with their source, one line per track and one line
   per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
   clock in ISO form, and a fact about external state carries the time and source it was

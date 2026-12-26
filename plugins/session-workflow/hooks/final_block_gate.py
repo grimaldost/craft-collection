@@ -1,8 +1,8 @@
-"""Pending-asks gate: the asks a turn raised reach its final block.
+"""Pending-asks gate: every open ask reaches the closing message until a line closes it.
 
-    python final_block_gate.py --prompt-submit   # UserPromptSubmit: an owner-typed prompt opens a turn
-    python final_block_gate.py --stop            # Stop: record this stop's asks; advise on dropped ones
-    python final_block_gate.py --health          # print the ledgers' counts (no hook input)
+    python final_block_gate.py --prompt-submit   # UserPromptSubmit: an owner-typed prompt opens a round
+    python final_block_gate.py --stop            # Stop: read this message against the open asks
+    python final_block_gate.py --health          # print the ledgers' counts and what left them
 
 Why. Measured on 2026-10-25 over 499 turns of long autonomous sessions: in a
 third of the turns that asked the operator for a decision, the ask was first
@@ -10,32 +10,45 @@ raised in a message the agent then continued past (a stop that a subagent result
 or a notification woke again), and 36% of those asks were absent from the turn's
 final block, the only text the operator reads. The loss rose from 2% with no such
 stop to 35% with five or more. Prose rules about it were in context the whole
-time; this hook is the mechanism.
+time; this hook is the mechanism. The list outlives the turn since the step-digest
+style gives an open decision one line in every later message.
 
 How. A per-session ledger under the plugin's data directory keeps the asks each
 stop's `last_assistant_message` carried (the field the harness fills at Stop, so
-nothing here reads the transcript, which may lag). At a stop with nothing in
-flight (`background_tasks` empty or absent) whose message does not restate an
-earlier ask of the same turn, the hook returns `hookSpecificOutput.additionalContext`
-naming the dropped asks verbatim, once per ask, so the model restates each one
-with its options and a recommendation or says it is resolved. An ask is marked
-advised only after the advice was written to stdout, so an advice that fails to
-print is given again at the next stop. `UserPromptSubmit` empties the ledger only
-for an owner-typed prompt (`prompt_kind.py`): a task notification, a subagent
-hand-back or a peer message wakes the session inside the same turn, and the asks
-raised before it are still owed. So does a prompt that an adapter on another harness
-marks as its own (`toolframe.prompt_origin` `adapter`).
+nothing here reads the transcript, which may lag). Three exact lines are read, in
+English or Portuguese, and are never asks themselves:
 
-There is no channel for the desktop app's next-step box. 0.28.0 recorded the
-box's question from a PostToolUse hook on `mcp__ccd_turn__wrap_up`; that entry is
-gone. The collection hooks none of the desktop app's own `mcp__ccd_*` tools, and
-the final block's Decisions field carries every ask in text, which is what this
-hook reads, so a question shown only in the box is not counted as carried.
+    Still open (since <date>): <the ask>? <recommendation>     Em aberto (...)
+    Answered (<the ask>): "<the reader's words>"               Respondida (...)
+    Withdrawn (<the ask>): <reason>                            Retirada (...)
+
+- `Answered` and `Withdrawn` are the only way an ask leaves the ledger, but for a list
+  heading and a courtesy ("let me know if ..."), which leave at the next owner-typed
+  prompt. A closing line that fits two asks closes neither. The quotation is not checked:
+  that would mean storing the prompts.
+- An ask is carried by the same ask put again, by a `Still open` line, or, in the turn
+  that raised it, by two of its words in the rest of the text. At a stop with nothing in
+  flight (`background_tasks` empty or absent), the asks nothing carried are named through
+  `hookSpecificOutput.additionalContext`, once each until the next owner-typed prompt. An
+  ask is marked advised only after the advice was written to stdout, so an advice that
+  fails to print is given again at the next stop.
+- An owner-typed prompt (`prompt_kind.py`) keeps the list and starts a new round: each ask
+  is owed a line again. A task notification, a subagent hand-back, a peer message, or a
+  prompt that an adapter on another harness marks as its own (`toolframe.prompt_origin`
+  `adapter`) starts none and is not the owner's last prompt.
+- More than a day after the owner's last prompt, each ask is owed in full, once, and a line
+  does not carry it.
+- A statement that reads like an answer to an ask left out is logged as `maybe answered`.
+  It changes nothing.
+
+There is no channel for the desktop app's next-step box: the collection hooks none of the
+desktop app's own `mcp__ccd_*` tools, so a question shown only in the box is not seen, and
+the style keeps it in the message.
 
 Asks are found lexically (question-mark sentences with a second-person or
 permission marker, explicit requests, pending-list markers; Portuguese and
-English), which the measurement put at 82% recall. Restatement is a token
-overlap, not a judgment: the model does the judging when it reads the advice.
+English), which the measurement put at 82% recall. Every match is a comparison of
+words, not a judgment: the model does the judging when it reads the advice.
 
 Gate: `SESSION_WORKFLOW_FINAL_BLOCK_GATE`. Unset, `observe` or any other value:
 observe, the default: the ledger records what it would have advised (the asks, in
@@ -78,7 +91,10 @@ GATE = 'SESSION_WORKFLOW_FINAL_BLOCK_GATE'
 STATE_DIR_ENV = 'SESSION_WORKFLOW_FINAL_BLOCK_GATE_DIR'
 MAX_ASKS = 40
 MAX_EVENTS = 200
-MAX_ASKS_PER_MESSAGE = 10
+MAX_ASKS_PER_MESSAGE = 10  # new ones
+GAP_SECONDS = 24 * 3600
+TIME_FORMAT = '%Y-%m-%dT%H:%M:%S'
+HINT = 'maybe answered'
 
 _PT_MARK = re.compile(
     r'(voc[eê]|\bseu\b|\bsua\b|\bquer\b|prefere|\bposso\b|\bdevo\b|podemos|confirma|autoriza|'  # ascii-ok
@@ -115,7 +131,33 @@ _LIST_MARKER = re.compile(
     re.I,
 )
 _SENTENCE = re.compile(r'(?<=[.!?])\s+|\n+')
-_TOKEN = re.compile(r'[a-zà-ü0-9]{4,}')  # ascii-ok
+# Bold is taken out of a line before these are read.
+_LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
+_LABELS = {
+    'Still open': 'open',
+    'Em aberto': 'open',
+    'Answered': 'answered',
+    'Respondida': 'answered',
+    'Withdrawn': 'withdrawn',
+    'Retirada': 'withdrawn',
+}
+_LABEL = re.compile(rf'(?P<label>{"|".join(_LABELS)})\s*\((?P<body>.*)$')
+_PARENTHESIS_END = re.compile(r'\)\s*:')
+_QUOTATION = re.compile(
+    r'\s*["\'\u201c\u201e\u2018\u00ab]\s*[^\s"\u201d\u00bb][^"\u201d\u00bb]*["\'\u201c\u201d\u2019\u00bb]'
+)
+_REASON = re.compile(r'.*\w')
+_DECISIONS = re.compile(
+    r'(decisions?|decis(ão|ao|ões|oes))\W*(none|nenhuma)?\W*$',  # ascii-ok
+    re.I,
+)
+_NONE = re.compile(r'[:\u2013\u2014-]\s*(none|nothing|nenhuma?|nada)\W*$', re.I)
+_LABEL_ONLY = re.compile(r':\W*$')
+_COURTESY = re.compile(
+    r'\b(let me know if|if you want|me avise se|se voc[eê] quiser)\b',  # ascii-ok
+    re.I,
+)
+_TOKEN = re.compile(r'[a-zà-ü0-9]+')  # ascii-ok
 _STOPWORDS = frozenset(
     [
         'para',
@@ -180,6 +222,20 @@ _STOPWORDS = frozenset(
         'what',
         'when',
         'where',
+        'the',
+        'and',
+        'for',
+        'not',
+        'now',
+        'you',
+        'can',
+        'may',
+        'que',
+        'com',
+        'por',
+        'uma',
+        'dos',
+        'das',
     ]
 )
 
@@ -227,10 +283,17 @@ def _load_stdin_json() -> dict:
 
 
 def _empty_ledger(session_id: object) -> dict:
+    """`owner_at`: when the owner last typed. `gap`: more than a day has passed since, and
+    the asks of that moment were marked `full`. `unclear`: closing lines of this round that
+    fit several asks. `left`: what is no longer on the list, never cut."""
     return {
         'session_id': str(session_id or ''),
         'turn': 0,
+        'owner_at': None,
+        'gap': False,
+        'unclear': [],
         'asks': [],
+        'left': [],
         'events': [],
     }
 
@@ -242,20 +305,27 @@ def _read_json(path: Path) -> object:
         return None
 
 
+def _oldest_ask_time(asks: list[dict]) -> float | None:
+    """When the first ask was recorded, as an epoch time. The gate that wrote a ledger with
+    no `owner_at` emptied it at each owner's prompt, so that prompt came before this ask."""
+    try:
+        return time.mktime(time.strptime(asks[0]['ts'], TIME_FORMAT))
+    except (IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def load_ledger(session_id: object) -> dict:
     data = _read_json(ledger_path(session_id))
     if isinstance(data, dict) and isinstance(data.get('asks'), list):
         data.pop('box_asks', None)  # a 0.28.0 ledger; the box channel is gone
-        data.setdefault('events', [])
-        data.setdefault('turn', 0)
-        return data
+        data.setdefault('owner_at', _oldest_ask_time(data['asks']))
+        return {**_empty_ledger(session_id), **data}
     return _empty_ledger(session_id)
 
 
 def save_ledger(session_id: object, ledger: dict) -> None:
     """Whole-file replace through a temp file, so a crash leaves the old ledger, not a half one."""
     path = ledger_path(session_id)
-    ledger['asks'] = ledger['asks'][-MAX_ASKS:]
     ledger['events'] = ledger['events'][-MAX_EVENTS:]
     with contextlib.suppress(Exception):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -264,7 +334,31 @@ def save_ledger(session_id: object, ledger: dict) -> None:
         os.replace(tmp, path)
 
 
-# ---------------------------------------------------------------- detection
+def _stamp() -> str:
+    return time.strftime(TIME_FORMAT)
+
+
+def _log_left(ledger: dict, kind: str, text: str) -> None:
+    """Record that `text` left the list, or never entered it. The same one again adds to its count."""
+    for entry in ledger['left']:
+        if entry['kind'] == kind and entry['text'] == text:
+            entry['n'] += 1
+            return
+    ledger['left'].append({'ts': _stamp(), 'kind': kind, 'text': text, 'n': 1})
+
+
+# ---------------------------------------------------------- reading a message
+
+
+class Message:
+    """One closing message, taken apart. Each sentence goes to one list."""
+
+    def __init__(self) -> None:
+        self.asks: list[str] = []  # what the ask detector sees
+        self.questions: list[str] = []  # other questions
+        self.statements: list[str] = []  # sentences that ask nothing
+        self.open_lines: list[str] = []  # the ask each `Still open` line names
+        self.closings: list[tuple[str, str]] = []  # (kind, parenthesis)
 
 
 def _strip_code(text: str) -> str:
@@ -279,71 +373,319 @@ def _strip_code(text: str) -> str:
     return '\n'.join(out)
 
 
-def ask_sentences(text: str) -> list[str]:
-    """Sentences of `text` that ask the operator for a decision, approval, answer or action.
+def _plain(line: str) -> str:
+    """`line` without bold and without the list marker, item number or `#` it starts with."""
+    return _LEAD.sub('', line.replace('**', '')).strip()
+
+
+def _exact_line(line: str) -> tuple[str, str, str] | None:
+    """(kind, parenthesis, rest) when a plain `line` is one of the three exact lines.
+
+    An `Answered` without a quotation or a `Withdrawn` without a reason is not one."""
+    match = _LABEL.match(line)
+    if match is None:
+        return None
+    body = match['body']
+    ends = list(_PARENTHESIS_END.finditer(body))
+    whole = [e for e in ends if body.count('(', 0, e.start()) == body.count(')', 0, e.start())]
+    for end in (whole or ends)[:1]:
+        kind, name, rest = _LABELS[match['label']], body[: end.start()].strip(), body[end.end() :]
+        proof = {'answered': _QUOTATION, 'withdrawn': _REASON}.get(kind)
+        if name and (proof is None or proof.match(rest)):
+            return kind, name, rest
+    return None
+
+
+def _is_ask(sentence: str) -> bool:
+    if len(sentence.split()) < 3:
+        return False
+    asks_reader = _PT_MARK.search(sentence) or _EN_MARK.search(sentence)
+    return bool((sentence.endswith('?') and asks_reader) or _IMPERATIVE.search(sentence))
+
+
+def _owes_nothing(line: str) -> bool:
+    """A Decisions heading alone, or any list heading that says "none"."""
+    return bool(_DECISIONS.match(line) or (_LIST_MARKER.search(line) and _NONE.search(line)))
+
+
+def _leaves_at_prompt(text: str) -> str | None:
+    """'heading' or 'courtesy' when a listed ask holds no decision of its own."""
+    line = _plain(text)
+    bare = _LABEL_ONLY.search(line) or not (':' in line or line.endswith('.') or _is_ask(line))
+    if _owes_nothing(line) or (_LIST_MARKER.search(line) and bare):
+        return 'heading'
+    return 'courtesy' if _COURTESY.search(line) and '?' not in line else None
+
+
+def read_message(text: str) -> Message:
+    """Sort the lines and sentences of `text`, leaving out code, quoted lines and tables.
 
     Waits on subagents, CI or documents ("aguardo o PR13") are not asks: only a wait
     addressed to the reader ("aguardo o seu sim") counts.
     """
-    found: list[str] = []
-    clean = _strip_code(text or '')
-    for line in clean.split('\n'):
-        stripped = line.strip()
-        if 0 < len(stripped) < 140 and _LIST_MARKER.search(stripped):
-            found.append(stripped)
-    for sentence in _SENTENCE.split(clean):
-        sentence = sentence.strip()
-        if len(sentence.split()) < 3:
+    message = Message()
+    for raw in _strip_code(text or '').split('\n'):
+        line = _plain(raw)
+        exact = _exact_line(line)
+        if exact:
+            kind, name, rest = exact
+            if kind == 'open':
+                message.open_lines.append(rest.split('?', 1)[0])
+            else:
+                message.closings.append((kind, name))
             continue
-        if (
-            sentence.endswith('?') and (_PT_MARK.search(sentence) or _EN_MARK.search(sentence))
-        ) or _IMPERATIVE.search(sentence):
-            found.append(sentence)
-    unique: list[str] = []
-    for item in found:
-        if item not in unique:
-            unique.append(item)
-    return unique[:MAX_ASKS_PER_MESSAGE]
+        if not line or _owes_nothing(line):
+            continue
+        if len(line) < 140 and _LIST_MARKER.search(line):
+            message.asks.append(line)
+        for part in _SENTENCE.split(line):
+            sentence = _plain(part)
+            if _is_ask(sentence):
+                message.asks.append(sentence)
+            elif sentence.endswith('?'):
+                message.questions.append(sentence)
+            elif sentence and sentence not in message.asks:
+                message.statements.append(sentence)
+    message.asks = list(dict.fromkeys(message.asks))
+    return message
 
 
-def _content_tokens(text: str) -> set[str]:
-    return {t for t in _TOKEN.findall((text or '').lower()) if t not in _STOPWORDS}
+def ask_sentences(text: str) -> list[str]:
+    """Sentences of `text` that ask the operator for a decision, approval, answer or action."""
+    return read_message(text).asks
 
 
-def restated(ask: str, text: str) -> bool:
-    """True when `text` carries the ask's words again: two of its content tokens (one
-    when it has only one), or half of them by Jaccard. A lexical floor, not a judgment."""
-    ask_tokens = _content_tokens(ask)
-    if not ask_tokens:
-        return ask.strip().lower() in (text or '').lower()
-    text_tokens = _content_tokens(text)
-    shared = len(ask_tokens & text_tokens)
-    if shared >= min(2, len(ask_tokens)):
-        return True
-    return shared / len(ask_tokens | text_tokens) >= 0.5
+# ------------------------------------------------------------ comparing words
+
+
+def _has_digit(word: str) -> bool:
+    return any(c.isdigit() for c in word)
+
+
+def _words(text: str) -> list[str]:
+    """The words that name an ask, in order: numbers, and content words of three letters or more."""
+    found = _TOKEN.findall((text or '').lower())
+    return list(
+        dict.fromkeys(w for w in found if _has_digit(w) or (len(w) > 2 and w not in _STOPWORDS))
+    )
+
+
+def _stems(text: str) -> list[str]:
+    """`_words` cut to four letters, so "merging" meets "merge"; what holds a digit stays whole."""
+    return list(dict.fromkeys(w if _has_digit(w) else w[:4] for w in _words(text)))
+
+
+def _key(text: str) -> str:
+    return ' '.join(_plain(text).lower().split()).strip(' .,:;!?"\'')
 
 
 def _same_ask(a: str, b: str) -> bool:
-    return a == b or (restated(a, b) and restated(b, a))
+    """The same text, or one holds every word of the other and that is three words or more."""
+    if _key(a) == _key(b):
+        return True
+    few, many = sorted((set(_words(a)), set(_words(b))), key=len)
+    return len(few) >= 3 and few <= many
 
 
-def advice(asks: list[str]) -> str:
-    lines = '\n'.join(f'- {a}' for a in asks)
-    return (
-        'Earlier in this turn you asked the operator something and then continued working. '
-        'Your last message does not carry these asks:\n'
-        f'{lines}\n'
-        'If a decision, approval or action is still owed, restate each one in full in the final '
-        'block, with its options and your recommendation; if one is resolved or no longer applies, '
-        'say so in one line.'
+def restated(ask: str, text: str) -> bool:
+    """True when `text` carries the ask's words again: two of its content words (one
+    when it has only one), or half of them by Jaccard. A lexical floor, not a judgment."""
+    ask_words = set(_words(ask))
+    if not ask_words:
+        return ask.strip().lower() in (text or '').lower()
+    text_words = set(_words(text))
+    shared = len(ask_words & text_words)
+    if shared >= min(2, len(ask_words)):
+        return True
+    return shared / len(ask_words | text_words) >= 0.5
+
+
+def _named_by(asks: list[dict], name: str) -> list[dict]:
+    """The asks a closing line's parenthesis fits: the one with that text, else all that hold
+    each of its words."""
+    by_text = [a for a in asks if _key(a['text']) == _key(name)]
+    stems = set(_stems(name))
+    return by_text[:1] or [a for a in asks if stems and stems <= set(_stems(a['text']))]
+
+
+def _line_ask(asks: list[dict], line: str) -> dict | None:
+    """The one ask a `Still open` line carries: the one with that text, else the most words in
+    common, then one still owed, then the oldest. A number in the line keeps it to the asks
+    with that number."""
+    for ask in asks:
+        if _key(ask['text']) == _key(line):
+            return ask
+    words, stems = set(_words(line)), set(_stems(line))
+    numbers = {w for w in words if _has_digit(w)}
+    pool = (
+        [a for a in asks if numbers and numbers <= set(_words(a['text']))]
+        or [a for a in asks if numbers & set(_words(a['text']))]
+        or asks
     )
+    best, best_rank = None, (0, 0, False)
+    for ask in pool:
+        shared = len(stems & set(_stems(ask['text'])))
+        rank = (len(words & set(_words(ask['text']))), shared, not ask['restated'])
+        if shared and rank > best_rank:
+            best, best_rank = ask, rank
+    return best
+
+
+def _maybe_answers(ask: str, sentence: str) -> bool:
+    """`sentence` has the ask's first word, two thirds of its words and all its numbers."""
+    stems, said = _stems(ask), set(_stems(sentence))
+    if not stems or stems[0] not in said:
+        return False
+    numbers = {s for s in stems if _has_digit(s)}
+    return numbers <= said and 3 * len(said.intersection(stems)) >= 2 * len(stems)
+
+
+# ---------------------------------------------------- the message and the list
+
+
+def _in(asks: list[dict], ask: dict) -> bool:
+    return any(a is ask for a in asks)
+
+
+def _open_gap(ledger: dict) -> None:
+    """More than a day after the owner's last prompt, once: every ask is owed again, in full."""
+    owner_at = ledger['owner_at']
+    if ledger['gap'] or owner_at is None or time.time() - owner_at <= GAP_SECONDS:
+        return
+    ledger['gap'] = True
+    for ask in ledger['asks']:
+        ask.update(advised=False, restated=False, full=True)
+
+
+def _close(ledger: dict, closings: list[tuple[str, str]]) -> list[dict]:
+    """Take off the asks the closing lines name; return those a line could not tell apart.
+
+    Every line is read against the list as the message found it. A line that fits several
+    asks is reported once a round, so a model that repeats it is not advised without end."""
+    found = list(ledger['asks'])
+    closed: list[dict] = []
+    unclear: list[dict] = []
+    for kind, name in closings:
+        named = _named_by(found, name)
+        if len(named) == 1 and not _in(closed, named[0]):
+            closed += named
+            _log_left(ledger, kind, named[0]['text'])
+        elif len(named) > 1 and name not in ledger['unclear']:
+            ledger['unclear'].append(name)
+            unclear += named
+    ledger['asks'] = [a for a in found if not _in(closed, a)]
+    return [a for a in ledger['asks'] if _in(unclear, a)]
+
+
+def _join(ledger: dict, sentence: str) -> dict | None:
+    """The listed ask that `sentence` puts again, under the longer text of the two, or None."""
+    same = [a for a in ledger['asks'] if _same_ask(sentence, a['text'])]
+    if not same:
+        return None
+
+    def size(text: str) -> tuple[int, int]:
+        return len(_words(text)), len(text)
+
+    for ask in same:
+        if _key(ask['text']) == _key(sentence):
+            return ask
+    longer = [a for a in same if size(a['text']) >= size(sentence)]
+    if longer:
+        _log_left(ledger, 'joined', sentence)
+        return min(longer, key=lambda a: a['restated'])
+    for ask in same:
+        _log_left(ledger, 'joined', ask['text'])
+    ledger['asks'] = [a for a in ledger['asks'] if a is same[0] or not _in(same, a)]
+    same[0]['text'] = sentence
+    return same[0]
+
+
+def _record(ledger: dict, sentences: list[str]) -> tuple[list[dict], list[dict]]:
+    """Put the message's asks on the list. Returns (the new ones, the listed ones put again)."""
+    new: list[dict] = []
+    again: list[dict] = []
+    for sentence in sentences:
+        ask = _join(ledger, sentence)
+        if ask is not None:
+            if not _in(new, ask):
+                again.append(ask)
+        elif len(new) < MAX_ASKS_PER_MESSAGE:
+            new.append({'text': sentence, 'ts': _stamp(), 'advised': False, 'restated': False})
+            ledger['asks'].append(new[-1])
+        else:
+            _log_left(ledger, 'past the tenth', sentence)
+    return new, again
+
+
+def _carry(ledger: dict, message: Message, again: list[dict], old: list[dict]) -> list[dict]:
+    """Mark the `old` asks that the message carries, and return them."""
+    carried = list(again)
+    for question in message.questions:
+        same = [a for a in old if _same_ask(question, a['text']) and not _in(carried, a)]
+        carried += same[:1]
+    for ask in carried:
+        ask.update(restated=True, full=False)
+    for line in message.open_lines:
+        ask = _line_ask(old, line)
+        if ask is not None and not ask.get('full'):
+            ask['restated'] = True
+            carried.append(ask)
+    text = '\n'.join(message.statements)
+    for ask in old:
+        same_turn = not (ask.get('kept') or ask.get('full') or ledger['gap'])
+        if same_turn and restated(ask['text'], text):
+            ask['restated'] = True
+            carried.append(ask)
+    return carried
+
+
+def _hint(ledger: dict, statements: list[str], left_out: list[dict]) -> None:
+    """Log the statements that read like the answer to an ask the message left out."""
+    seen = {(e['asks'][0], e['sentence']) for e in ledger['events'] if e.get('kind') == HINT}
+    for ask in left_out:
+        said = next((s for s in statements if _maybe_answers(ask['text'], s)), None)
+        if said is not None and (ask['text'], said) not in seen:
+            ledger['events'].append(
+                {'ts': _stamp(), 'kind': HINT, 'n': 1, 'asks': [ask['text']], 'sentence': said}
+            )
+
+
+def advice(asks: list[dict], unclear: list[str] | None = None) -> str:
+    """What the model is told: each ask left out, and the lines that would carry or close it."""
+
+    def listed(group: list[dict]) -> str:
+        return '\n'.join(f'- {a["text"]}' for a in group)
+
+    line, full = [a for a in asks if not a.get('full')], [a for a in asks if a.get('full')]
+    parts = []
+    if line:
+        parts.append(
+            'You asked the operator for these, and your last message does not carry them:\n'
+            f'{listed(line)}\n'
+            'End the closing message with one line for each that is still open: '
+            '`Still open (since <date>): <the ask>? <your recommendation>`.'
+        )
+    if full:
+        parts.append(
+            'The operator had not written for more than a day. Put each of these again in full, '
+            'once, as a question to the operator, with its options and your recommendation:\n'
+            f'{listed(full)}'
+        )
+    if unclear:
+        names = ', '.join(f'({name})' for name in unclear)
+        parts.append(f'These closing lines fit more than one ask and closed none: {names}.')
+    parts.append(
+        'For one that is closed, write instead, in the words of the ask, '
+        '`Answered (<the ask>): "<the operator\'s words>"` or `Withdrawn (<the ask>): <reason>`.'
+    )
+    return '\n'.join(parts)
 
 
 # ------------------------------------------------------------------ handlers
 
 
 def handle_prompt_submit(payload: dict) -> int:
-    """An owner-typed prompt starts a new turn: the ledger forgets the previous turn's asks.
+    """An owner-typed prompt starts a new round: the list stays, and each ask is owed again.
 
     A synthetic prompt (a task notification, a subagent hand-back, a peer message), or
     one an adapter marks as its own, wakes the session inside the same turn and leaves
@@ -354,10 +696,20 @@ def handle_prompt_submit(payload: dict) -> int:
     if not session_id or not is_owner_typed_payload(payload):
         return 0
     ledger = load_ledger(session_id)
-    fresh = _empty_ledger(session_id)
-    fresh['turn'] = int(ledger.get('turn', 0)) + 1
-    fresh['events'] = ledger.get('events', [])[-MAX_EVENTS:]
-    save_ledger(session_id, fresh)
+    _open_gap(ledger)
+    asks = []
+    for ask in ledger['asks']:
+        kind = _leaves_at_prompt(ask['text'])
+        if kind:
+            _log_left(ledger, kind, ask['text'])
+            continue
+        full = bool(ledger['gap'] and ask.get('full'))
+        ask.update(advised=False, restated=False, kept=True, full=full)
+        asks.append(ask)
+    ledger.update(
+        turn=int(ledger['turn']) + 1, owner_at=time.time(), gap=False, unclear=[], asks=asks
+    )
+    save_ledger(session_id, ledger)
     return 0
 
 
@@ -372,7 +724,7 @@ def emit_json(output: dict) -> None:
 
 
 def handle_stop(payload: dict, emit=None) -> dict | None:
-    """Record this stop's asks; advise, once per ask, on earlier asks the message dropped.
+    """Read the message against the list; advise, once a round, on the asks it left out.
 
     With `emit` (the CLI passes `emit_json`), the advice is written first and the
     asks are marked advised only when the write succeeded; a failed write leaves
@@ -387,25 +739,27 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
     text = payload.get('last_assistant_message')
     text = text if isinstance(text, str) else ''
     ledger = load_ledger(session_id)
-    pending = [a for a in ledger['asks'] if not a.get('advised') and not a.get('restated')]
-    missing: list[dict] = []
-    for ask in pending:
-        if restated(ask['text'], text):
-            ask['restated'] = True
-        else:
-            missing.append(ask)
+    _open_gap(ledger)
+    message = read_message(text)
+    unclear = _close(ledger, message.closings)
+    new, again = _record(ledger, message.asks)
+    old = [a for a in ledger['asks'] if not _in(new, a)]
+    carried = _carry(ledger, message, again, old)
+    for ask in unclear:
+        ask.update(advised=False, restated=False)
+    _hint(ledger, message.statements, [a for a in old if not _in(carried, a)])
+    missing = [a for a in old if not a['advised'] and not a['restated']]
     tasks = payload.get('background_tasks')
     busy = isinstance(tasks, list) and len(tasks) > 0
     output = None
-    now = time.strftime('%Y-%m-%dT%H:%M:%S')
+    unclear_names = [n for n in ledger['unclear'] if len(_named_by(missing, n)) > 1]
     if text.strip() and missing and not busy:
-        texts = [a['text'] for a in missing]
         delivered = True
         if current_mode == 'on':
             output = {
                 'hookSpecificOutput': {
                     'hookEventName': 'Stop',
-                    'additionalContext': advice(texts),
+                    'additionalContext': advice(missing, unclear_names),
                 }
             }
             if emit is not None:
@@ -417,38 +771,59 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
             for ask in missing:
                 ask['advised'] = True
             kind = 'advised' if current_mode == 'on' else 'observed'
-            ledger['events'].append({'ts': now, 'kind': kind, 'n': len(missing), 'asks': texts})
-    for sentence in ask_sentences(text):
-        if not any(_same_ask(sentence, a['text']) for a in ledger['asks']):
-            ledger['asks'].append(
-                {'text': sentence, 'ts': now, 'advised': False, 'restated': False}
+            ledger['events'].append(
+                {
+                    'ts': _stamp(),
+                    'kind': kind,
+                    'n': len(missing),
+                    'asks': [a['text'] for a in missing],
+                }
             )
+    while len(ledger['asks']) > MAX_ASKS:
+        _log_left(ledger, 'cut by the cap', ledger['asks'].pop(0)['text'])
     save_ledger(session_id, ledger)
     return output
 
 
 def health() -> str:
-    """One line per ledger: turns, asks recorded, advised, observed."""
+    """Per ledger: turns, asks open, advised and observed, then each ask that left the list
+    or was never on it, with its reason, and each `maybe answered` hint."""
     lines = []
     for path in sorted(_state_dir().glob('*.json')):
         data = _read_json(path)
         if not isinstance(data, dict):
             continue
-        events = data.get('events', [])
-        advised = sum(int(e.get('n', 0)) for e in events if e.get('kind') == 'advised')
-        observed = sum(int(e.get('n', 0)) for e in events if e.get('kind') == 'observed')
+        events, left = data.get('events', []), data.get('left', [])
+        counts = {
+            kind: sum(int(e.get('n', 0)) for e in events if e.get('kind') == kind)
+            for kind in ('advised', 'observed', HINT)
+        }
+        for entry in left:
+            counts[entry['kind']] = counts.get(entry['kind'], 0) + entry['n']
+        numbers = ', '.join(f'{kind} {n}' for kind, n in counts.items())
         lines.append(
-            f'{path.stem}: turn {data.get("turn", 0)}, asks {len(data.get("asks", []))}, '
-            f'advised {advised}, observed {observed}'
+            f'{path.stem}: turn {data.get("turn", 0)}, asks {len(data.get("asks", []))}, {numbers}'
         )
+        lines += [f'  {e["kind"]}: {e["text"]}' for e in left]
+        lines += [
+            f'  {HINT}: {e["asks"][0]} <- {e["sentence"]}' for e in events if e.get('kind') == HINT
+        ]
     return '\n'.join(lines) if lines else f'no ledgers under {_state_dir()}'
+
+
+def _print_health() -> None:
+    """A character the console cannot encode is escaped, so the report never fails on one."""
+    reconfigure = getattr(sys.stdout, 'reconfigure', None)
+    if reconfigure is not None:
+        reconfigure(errors='backslashreplace')
+    print(health())
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
         if '--health' in argv:
-            print(health())
+            _print_health()
             return 0
         payload = _load_stdin_json()
         if '--prompt-submit' in argv:
