@@ -24,6 +24,7 @@ import locale
 import os
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +65,10 @@ def working_tree_state(root: Path) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A module's output can hold a character this stdout cannot encode. Escape it:
+    # the echo would otherwise raise, and the later verdicts would never print.
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]).resolve() if argv else ROOT
     tests = discover(root)
@@ -96,15 +101,23 @@ def main(argv: list[str] | None = None) -> int:
         )
         has_sentinel = any(line.startswith(('ok:', 'skip:')) for line in proc.stdout.splitlines())
         ok = proc.returncode == 0 and has_sentinel
-        print(f'{"PASS" if ok else "FAIL"} {rel}')
+        # Flushed: a piped stdout is buffered, and a long run would show nothing until it ends.
+        print(f'{"PASS" if ok else "FAIL"} {rel}', flush=True)
         if not ok:
             if proc.returncode == 0:
                 print(
                     "  exit 0 without an 'ok:'/'skip:' sentinel on stdout — "
                     'the module ran zero tests (vacuous pass)'
                 )
-            sys.stdout.write(proc.stdout)
-            sys.stderr.write(proc.stderr)
+            # Both on stdout, so the reason stays under its own FAIL line. Indented: a module
+            # may print another suite's report, and only this runner's verdicts start at
+            # column zero. A block that ends mid-line is closed, so it cannot swallow the
+            # line that follows.
+            for block in (proc.stdout, proc.stderr):
+                if block:
+                    echo = textwrap.indent(block, '    ')
+                    sys.stdout.write(echo if echo.endswith('\n') else f'{echo}\n')
+            sys.stdout.flush()
             failed.append(str(rel))
     print('---')
     print(f'{len(tests) - len(failed)}/{len(tests)} passed')
