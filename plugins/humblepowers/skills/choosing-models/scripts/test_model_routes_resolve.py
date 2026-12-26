@@ -32,7 +32,9 @@ import model_routes as mr  # noqa: E402 - sys.path set up first
 
 try:
     import jsonschema
-except ImportError:
+except ModuleNotFoundError as exc:
+    if exc.name != 'jsonschema':  # present but broken is a failure, never a skip
+        raise
     jsonschema = None
 
 
@@ -53,6 +55,7 @@ DRAFT = jsonschema and jsonschema.validators.extend(
 SKILL = SCRIPTS.parent
 COMMAND = SCRIPTS / 'model_routes.py'
 SCHEMAS = SKILL / 'contracts' / 'model-routes.schemas.json'
+CONTRACTS = {s['$id']: s for s in json.loads(SCHEMAS.read_text(encoding='utf-8'))['schemas']}
 FACTORY = json.loads((SKILL / 'factory-routes.json').read_text(encoding='utf-8'))
 NOW_TEXT = '2027-01-12T14:03:00Z'
 NOW = datetime(2027, 1, 12, 14, 3, tzinfo=timezone.utc)
@@ -349,12 +352,11 @@ def schema_validators() -> dict | None:
         if os.environ.get('MODEL_ROUTES_REQUIRE_JSONSCHEMA') == '1':
             raise AssertionError('jsonschema is required by MODEL_ROUTES_REQUIRE_JSONSCHEMA=1')
         return None
-    schemas = {s['$id']: s for s in json.loads(SCHEMAS.read_text(encoding='utf-8'))['schemas']}
-    file_schema = schemas['model-routes.file/1']
+    file_schema = CONTRACTS['model-routes.file/1']
     policy_schema = {'$ref': '#/$defs/policy', '$defs': file_schema['$defs']}
     return {
-        'request': DRAFT(schemas['model-routes.request/1']).is_valid,
-        'response': DRAFT(schemas['model-routes.response/1']).is_valid,
+        'request': DRAFT(CONTRACTS['model-routes.request/1']).is_valid,
+        'response': DRAFT(CONTRACTS['model-routes.response/1']).is_valid,
         'file': DRAFT(file_schema).is_valid,
         'policy': DRAFT(policy_schema).is_valid,
     }
@@ -386,6 +388,41 @@ def test_validation_agrees_with_the_schemas_on_every_variant():
         assert counts[True] > 10 and counts[False] > 100, f'{kind}: a one-sided corpus {counts}'
 
 
+def closed_lists(schema: dict, value, root: dict, path=()):
+    """The path and the `enum` of every closed list that this instance has a value for."""
+    if '$ref' in schema:
+        schema = root['$defs'][schema['$ref'].removeprefix('#/$defs/')]
+    if 'enum' in schema:
+        yield path, schema['enum']
+    if isinstance(value, dict):
+        for key, inner in schema.get('properties', {}).items():
+            if key in value:
+                yield from closed_lists(inner, value[key], root, (*path, key))
+    elif isinstance(value, list) and value:
+        yield from closed_lists(schema.get('items', {}), value[0], root, (*path, 0))
+
+
+def test_every_value_of_a_closed_list_is_accepted():
+    """The corpus tries values outside the lists; this one tries every value inside them. It
+    reads the schemas as data, so it runs without `jsonschema`."""
+    root = CONTRACTS['model-routes.file/1']
+    seen = {}
+    for kind, schema in (
+        ('request', CONTRACTS['model-routes.request/1']),
+        ('file', root),
+        ('policy', root['$defs']['policy']),
+    ):
+        problems, build = VALIDATORS[kind]
+        for path, allowed in closed_lists(schema, build(), root):
+            seen[(kind, *path)] = allowed
+            for one in allowed:
+                found = problems(replaced(build(), path, one))
+                assert found == [], f'{kind} {path} = {one!r}: {found}'
+    assert 'deny' in seen[('policy', 'hook', 'mode')], 'the walk missed the hook'
+    source = ('file', 'routes', 0, 'cost', 'measured', 0, 'source')
+    assert 'production' in seen[source], 'the walk missed the measured costs'
+
+
 def test_shipped_factory_table_is_valid_and_complete():
     assert mr.file_problems(table(*FACTORY['routes'], policy=FACTORY['policy'])) == []
     assert mr.unusable_values(table(*FACTORY['routes'])) == []
@@ -393,7 +430,28 @@ def test_shipped_factory_table_is_valid_and_complete():
     assert set(FACTORY) == {'policy', 'routes'}, sorted(FACTORY)
     assert len(FACTORY['routes']) == 12
     for entry in FACTORY['routes']:
-        assert entry['id'] == f'claude-code/anthropic/{entry["model"]}@{entry["effort"]}'
+        name = entry['id']
+        assert name == f'claude-code/anthropic/{entry["model"]}@{entry["effort"]}'
+        cls, input_, output = {
+            'claude-haiku-5-5': ('enumerated', 0.1, 0.5),
+            'claude-sonnet-5-6': ('bounded', 2, 10),
+            'claude-opus-5-6': ('open', 4, 20),
+            'claude-fable-5-2': ('open', 8, 40),
+        }[entry['model']]
+        assert entry['grants'] == [grant(cls)], f'{name}: {entry["grants"]}'
+        price = {'input': input_, 'output': output, 'as_of': '2026-12-25'}
+        assert entry['cost'] == {'list_usd_per_mtok': price, 'measured': []}, name
+        shared = {key: entry[key] for key in ('harness', 'provider', 'endpoint', 'family')}
+        shared |= {key: entry[key] for key in ('currency', 'data', 'reach')}
+        assert shared == {
+            'harness': 'claude-code',
+            'provider': 'anthropic',
+            'endpoint': None,
+            'family': 'anthropic',
+            'currency': 'subscription',
+            'data': ['public', 'private'],
+            'reach': {'status': 'reachable', 'checked': '2026-12-25', 'expires': None},
+        }, f'{name}: {shared}'
     native = {(entry['intent'], entry['effort']) for entry in FACTORY['routes']}
     assert native == {('economy', 'medium'), ('standard', 'high'), ('careful', 'xhigh')}
 
@@ -769,6 +827,11 @@ for name, measure in (
 ):
     case(f'4 no gate exception for {name}', request(measure), table(LOW),
          reason='no_route_for_role_class', excluded={'role_class': 1})
+case('4 a repair has no exception for a provisional grant', request({**GATED, 'attempt': 'repair'}),
+     table(route('a', PROVISIONAL)), reason='no_route_for_role_class', excluded={'role_class': 1})
+case('4 a repair has no exception above its floor',
+     request(of(cls='open', **GATED, attempt='repair')),
+     table(route('mid')), reason='no_route_for_role_class', excluded={'role_class': 1})
 case('4 no judge', request({'judge': 'none'}), table(LOW, route('mid')), models=['mid'],
      excluded={'role_class': 1}, warnings=['no_judge'])
 case('4 gate_exception.enabled off', request(GATED), table(LOW, route('a', PROVISIONAL)),
@@ -866,6 +929,30 @@ case('6 the policy excludes and the request adds', request(exclude_families=['fa
 case('6 nothing but excluded families', request(exclude_families=['fam']), table(route('a')),
      reason='only_excluded_families', excluded={'families': 1})
 
+case('6 no case and no surrounding space, in the request', request(exclude_families=[' FAM\t']),
+     table(route('a'), route('b', **OTHER)), models=['b'], excluded={'families': 1})
+case('6 no case and no surrounding space, in the policy', request(),
+     table(route('a'), route('b', **OTHER)), '[families]\nexclude = ["Other "]\n',
+     models=['a'], excluded={'families': 1})
+case('6 no case and no surrounding space, in the file', request(exclude_families=['fam']),
+     table(route('a', family=' Fam')), reason='only_excluded_families', excluded={'families': 1})
+case('6 case is folded, not lowered', request(exclude_families=['STRASSE']),
+     table(route('a', family='stra\u00dfe'), route('b')), models=['b'], excluded={'families': 1})
+case('6 a name inside another is another family', request(exclude_families=['fa']),
+     table(route('a')), models=['a'])
+
+# The order of the steps: a route that fails two of them is counted at the first.
+case('2 before 3: a lapsed grant on public data only', request(data='private'),
+     table(route('a', LAPSED, **PUBLIC_ONLY), route('b')), models=['b'], excluded={'expired': 1})
+case('3 before 4: public data only, below the class', request(data='private'),
+     table(route('a', grant('enumerated'), **PUBLIC_ONLY), route('b')),
+     models=['b'], excluded={'data': 1})
+case('5 before 6: the intent had a route, whose family is excluded',
+     request(exclude_families=['fam']), table(route('a'), route('b', **OTHER, **CAREFUL)), NEAREST,
+     reason='only_excluded_families', excluded={'effort': 1, 'families': 1})
+case('6 before 7: an excluded family above the ceiling', request(exclude_families=['other']),
+     table(paid('p', usd=9.0, **OTHER), route('b')), models=['b'], excluded={'families': 1})
+
 # Step 7, the subscription.
 case('7 no headroom', request(subscription_headroom=False), table(route('a'), paid('p')),
      models=['p'], waiting=['a'], warnings=['subscription_waiting'])
@@ -892,6 +979,8 @@ case('7 ceilings.per_task_usd raised', request(), table(paid('p', usd=5.01)),
      '[ceilings]\nper_task_usd = 6\n', models=['p'])
 case('7 what the task already spent', request(spent_usd=4.5), table(paid('p')),
      reason='above_ceiling', excluded={'ceiling': 1})
+case('7 what the task spent leaves the request ceiling too', request(max_usd=2, spent_usd=1.5),
+     table(paid('p')), reason='above_ceiling', excluded={'ceiling': 1})
 case('7 the sums are decimal', request(spent_usd=4.9), table(paid('p', usd=0.1)), models=['p'])
 case('7 what the day already spent', request(spent_today_usd=19.5), table(paid('p')),
      reason='above_ceiling', excluded={'ceiling': 1})
@@ -917,11 +1006,19 @@ case('7 the list price is never the ceiling', request(max_usd=1),
      table(paid('p', cost=listed(99.0))), models=['p'], warnings=['cost_unknown'])
 
 # Step 7, the order. The names run against the order wanted, so the last part cannot give it.
-case('order 1 an avoided family is last, on the subscription too',
+case('order 2 an avoided family is last, on the subscription too',
      request(avoid_families=['fam']), table(route('a'), paid('p', **OTHER)), models=['p', 'a'])
-case('order 1 families.avoid', request(), table(route('a'), paid('p', **OTHER)),
+case('order 2 families.avoid', request(), table(route('a'), paid('p', **OTHER)),
      '[families]\navoid = ["fam"]\n', models=['p', 'a'])
-case('order 2 a second reader after the others, on the other currency',
+case('order 2 avoided without case or surrounding space, in the request',
+     request(avoid_families=['Fam ']), table(route('a'), paid('p', **OTHER)), models=['p', 'a'])
+case('order 2 avoided without case or surrounding space, in the policy and the file', request(),
+     table(route('a', family=' fam'), paid('p', **OTHER)), '[families]\navoid = ["FAM"]\n',
+     models=['p', 'a'])
+case('order 1 a second reader after an avoided family', request(SECOND, avoid_families=['fam']),
+     table(route('a'), route('b', READING, **OTHER)),
+     models=['a', 'b'], second=['b'], first_only=['b'])
+case('order 1 a second reader after the others, on the other currency',
      request(SECOND), table(route('a', READING), paid('p', grant(status='qualified'), usd=None)),
      models=['p', 'a'], second=['a'], first_only=['a'], warnings=['cost_unknown'])
 case('order 3 the subscription first', request(), table(paid('a'), route('b')), models=['b', 'a'])
@@ -945,6 +1042,14 @@ case('order 6 the list price of input', request(),
      table(route('a', cost=listed(3, 2)), route('b', cost=listed(3, 1))), models=['b', 'a'])
 case('order 6 a measured cost of a subscription route orders nothing', request(),
      table(route('a', cost=measured(9.0)), route('b', cost=measured(1.0))), models=['a', 'b'])
+def costs(usd: float, output: float) -> dict:
+    return {**measured(usd), 'list_usd_per_mtok': listed(output)['list_usd_per_mtok']}
+case('order 5 before 6: the class before the cost', request(),
+     table(paid('a', grant('open', 'qualified'), usd=1.0), paid('b', usd=2.0)), models=['b', 'a'])
+case('order 6 the measured cost before the list price', request(),
+     table(paid('a', cost=costs(2.0, 1)), paid('b', cost=costs(1.0, 20))), models=['b', 'a'])
+case('order 6 the price of output before that of input', request(),
+     table(route('a', cost=listed(20, 1)), route('b', cost=listed(3, 9))), models=['b', 'a'])
 case('order 7 the identifier by code point', request(), table(route('a'), route('B')),
      models=['B', 'a'])
 
@@ -1399,13 +1504,10 @@ def test_the_table_covers_the_closed_lists_and_the_policy_keys():
     assert reasons | elsewhere == set(mr.EMPTY_REASONS), 'an empty reason has no case'
     warned = {code for row in CASES for code in row['expected'].get('warnings', [])}
     assert warned == set(mr.WARNINGS), set(mr.WARNINGS) ^ warned
-    if SCHEMA_VALID:
-        schemas = json.loads(SCHEMAS.read_text(encoding='utf-8'))['schemas']
-        properties = next(s for s in schemas if s['$id'].startswith('model-routes.response'))
-        properties = properties['properties']
-        codes = properties['warnings']['items']['properties']['code']['enum']
-        assert set(codes) == set(mr.WARNINGS)
-        assert set(properties['empty_reason']['enum']) - {None} == set(mr.EMPTY_REASONS)
+    properties = CONTRACTS['model-routes.response/1']['properties']
+    codes = properties['warnings']['items']['properties']['code']['enum']
+    assert set(codes) == set(mr.WARNINGS), set(codes) ^ set(mr.WARNINGS)
+    assert set(properties['empty_reason']['enum']) - {None} == set(mr.EMPTY_REASONS)
     set_by_a_row = {
         (name, key)
         for row in CASES
@@ -1555,6 +1657,81 @@ def test_a_named_file_that_is_absent_is_said_on_standard_error():
             )
 
 
+def test_family_names_are_echoed_as_written():
+    asked = request(exclude_families=[' X '], avoid_families=['FAM'])
+    response = ask(asked, table(route('a', family=' Fam')))
+    assert only(response)['family'] == ' Fam' and only(response)['avoided'] is True
+    assert response['request']['context']['exclude_families'] == [' X ']
+    assert response['request']['context']['avoid_families'] == ['FAM']
+
+
+def test_an_excluded_name_that_matches_no_family_is_said_on_standard_error():
+    names = ['fam', ' Opnai', 'opnai', 'caf\u00e9']
+    given = json.dumps(request(exclude_families=names, avoid_families=['nobody'])).encode()
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
+        here = {'XDG_CONFIG_HOME': tmp}
+        code, out, err = inside('resolve', stdin=given, env=here)
+        assert (code, err) == (0, b''), f'the factory table has nothing to match: {err}'
+        folder = Path(tmp) / 'model-routes'
+        write_json(folder / 'routes.json', table(route('a'), route('b', **OTHER)))
+        (folder / 'policy.toml').write_bytes(b'[families]\nexclude = ["OTHER", "Zeta"]\n')
+        code, out, err = inside('resolve', stdin=given, env=here)
+        assert code == 0 and json.loads(out)['empty_reason'] == 'only_excluded_families', out
+        assert json.loads(out)['warnings'] == [], 'a code was added to the closed list'
+        lines = err.decode('ascii').splitlines()
+        assert len(lines) == 3, f'one line for each of Opnai, caf\u00e9 and Zeta: {lines}'
+        for line, name in zip(lines, ("' Opnai'", "'caf\\xe9'", "'Zeta'"), strict=True):
+            assert name in line and 'no family of the routes file' in line, line
+        broken = request(exclude_families='x')
+        code, out, err = inside('resolve', stdin=json.dumps(broken).encode(), env=here)
+        assert (code, err) == (0, b''), f'a refused request excludes nothing: {code} {err}'
+
+
+def test_an_unknown_home_folder_is_an_absent_file():
+    good = json.dumps(request()).encode('utf-8')
+    unknown = mock.patch.object(mr.Path, 'home', side_effect=RuntimeError('no home'))
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp, unknown:
+        code, out, err = inside('resolve', stdin=good)
+        assert code == 0, f'{code} {err}'
+        assert [w['code'] for w in json.loads(out)['warnings']] == ['factory_table']
+        lines = err.decode('ascii').splitlines()
+        assert len(lines) == 2 and all('home folder' in line for line in lines), lines
+        assert 'factory table' in lines[0] and 'machine-local policy' in lines[1], lines
+        named = write_json(Path(tmp) / 'routes.json', table(route('a')))
+        code, out, err = inside('resolve', stdin=good, env={'MODEL_ROUTES_FILE': str(named)})
+        assert code == 0 and models(json.loads(out)) == ['a'], f'{code} {err}'
+        assert err.count(b'\n') == 1 and b'machine-local policy' in err, err
+        code, out, err = inside('check')
+        assert (code, out) == (1, b'') and b'home folder' in err and b'internal' not in err, err
+
+
+def test_a_refused_file_says_why():
+    """The text of the exception, in the response and on standard error, and no path."""
+    good = json.dumps(request()).encode('utf-8')
+    routes = json.dumps(table(route('a'))).encode('utf-8')
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
+        folder = Path(tmp) / 'model-routes'
+        folder.mkdir()
+        for name, data, needle in (
+            ('routes.json', b'\xef\xbb\xbf' + routes, 'BOM'),
+            ('routes.json', b'{\n"a": }', 'line 2'),
+            ('routes.json', b'{"a": "\xe3"}', '0xe3'),
+            ('policy.toml', b'[order]\nunknown_cost\n', 'line 2'),
+            ('policy.toml', '[order]\n\u00e9 = 1\n'.encode(), 'line 2'),
+            ('policy.toml', b'a = ' + b'[' * 100_000, ''),
+        ):
+            (folder / name).write_bytes(data)
+            code, out, err = inside('resolve', stdin=good, env={'XDG_CONFIG_HOME': tmp})
+            (folder / name).unlink()
+            response = json.loads(out)
+            assert code == 0 and response['empty_reason'] == 'invalid_file', f'{name}: {response}'
+            said = response['empty_detail']['message']
+            form = 'not valid UTF-8 ' + ('JSON' if name.endswith('json') else 'TOML')
+            assert said.startswith(form + ': ') and needle in said, f'{name} {data[:20]}: {said}'
+            assert tmp not in said, f'a path of this machine in the response: {said}'
+            assert needle.encode() in err and err.isascii(), f'{name}: {err}'
+
+
 def test_a_file_that_exists_and_cannot_be_read_is_not_an_absent_one():
     with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
         absent, folder = str(Path(tmp) / 'absent'), tmp
@@ -1565,7 +1742,8 @@ def test_a_file_that_exists_and_cannot_be_read_is_not_an_absent_one():
             response = json.loads(out)
             assert code == 0 and response['empty_reason'] == 'invalid_file', response
             assert response['empty_detail']['file'] == file
-            assert tmp not in out.decode('utf-8'), 'a path of this machine in the response'
+            said = response['empty_detail']['message']
+            assert tmp not in said, f'a path of this machine in the response: {said}'
             assert err, 'the path is not named on standard error'
 
 
@@ -1573,6 +1751,8 @@ def main() -> int:
     for name, test in list(globals().items()):
         if name.startswith('test_') and callable(test):
             test()
+    if SCHEMA_VALID is None:
+        print('skip: jsonschema is not installed; nothing was compared with the schemas')
     print('ok: model_routes_resolve')
     return 0
 
