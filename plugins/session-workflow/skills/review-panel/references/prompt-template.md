@@ -19,10 +19,10 @@ of iteration. For a design that carries a recommendation, the reviewer gets a
 copy without the recommendation and without its per-option verdicts.>
 
 ## Out of bounds — do not open these
-<a reviewer with file tools is blind only to what it cannot open, so list the paths
-by name: the repo, the spec, the corpus contract, anything that states the intended
-design. Include version-control history: `git log / show / blame` carry your
-justification even when the diff does not.>
+<list the paths by name: the repo, the spec, the corpus contract, anything that
+states the intended design, the original of a copy without its recommendation.
+Include version-control history: `git log / show / blame` carry your
+justification.>
 
 ## What to judge
 <the specific question(s): worth doing? well-designed, correct, going to work?
@@ -44,11 +44,11 @@ refute.>
 - What the author is most likely missing: <1–2 sentences>
 - Top improvements: <1–3 concrete, actionable changes>
 
-Read the artifact and cite specifics: no generic praise. Modify nothing;
-your final message is the deliverable.
+Read the artifact and cite specifics: no generic praise. Modify nothing; what
+your lens has you build goes in a new temporary folder outside the artifact.
+Your final message is the deliverable.
 
-A finding's severity is a sort key, not a label: rank findings against each other;
-inflated severities sort nothing.
+A finding's severity is a sort key, not a label: rank findings against each other.
 ```
 
 ## Firing the panel

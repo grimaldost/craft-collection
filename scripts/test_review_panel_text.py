@@ -15,7 +15,8 @@ check failing.
   requiring several lenses for a prompt with no stated high stakes.
 - The reviewer brief (`references/prompt-template.md`): the "Could not verify"
   line and the synthesis starting from it (T316a); a recommending design handed
-  over without its recommendation, with a "Candidate ranking" line (T304b); the
+  over without its recommendation, the original out of bounds, with a
+  "Candidate ranking" line (T304b); the
   second round reading the difference first, with one fresh reviewer (T379a);
   the headings and output fields it already had; and its 657-word ceiling.
 - The design persona pack's security lens, framed as a defensive coverage
@@ -160,6 +161,14 @@ def test_a_recommending_design_is_reviewed_without_its_recommendation():
     artifact = _template_section('The artifact')
     assert 'For a design that carries a recommendation' in artifact, artifact
     assert 'without the recommendation and without its per-option verdicts' in artifact, artifact
+    # The copy hides nothing from a reviewer that can open the original.
+    bounds = _template_section('Out of bounds')
+    assert 'the original of a copy without its recommendation' in bounds, bounds
+    _, body = _parts()
+    assert (
+        "A recommending design is snapshotted without its recommendation, the original's path"
+        ' out of bounds.' in body
+    ), body
     output = _template_section('Output')
     assert '- Candidate ranking:' in output, output
     assert 'used when the brief names options' in output, output
@@ -190,10 +199,23 @@ def test_the_design_pack_has_a_defensive_security_lens():
         '(source, asset, missing control, evidence)',
         'no exploitation steps, commands or payloads',
         'confinement or boundary design',
-        'the reviewer builds the smallest stand-in',
+        'the reviewer builds the smallest stand-in, in a new temporary folder outside the artifact',
         'what can be reached from inside it',
     ):
         assert phrase in lens, f'the security lens lacks {phrase!r}: {lens}'
+
+
+def test_a_lens_that_builds_has_one_place_to_do_it():
+    # The security lens builds a stand-in; the template it is pasted into forbids
+    # every other write. The table of packs names the lens.
+    output = _template_section('Output')
+    assert (
+        'Modify nothing; what your lens has you build goes in a new temporary folder outside'
+        ' the artifact.' in output
+    ), output
+    _, body = _parts()
+    row = re.search(r'`references/personas-design\.md` \|([^|]*)\|', body)
+    assert row and 'security' in row.group(1), row
 
 
 def test_the_template_keeps_its_headings_and_output_fields():
@@ -223,6 +245,7 @@ if __name__ == '__main__':
     test_a_recommending_design_is_reviewed_without_its_recommendation()
     test_re_review_reads_the_difference_and_adds_a_fresh_reviewer()
     test_the_design_pack_has_a_defensive_security_lens()
+    test_a_lens_that_builds_has_one_place_to_do_it()
     test_the_template_keeps_its_headings_and_output_fields()
     test_the_template_stays_within_its_word_ceiling()
     print('ok: review-panel keeps its hand-off trigger, its default rung and its reviewer brief')

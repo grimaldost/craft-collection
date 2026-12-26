@@ -12,20 +12,26 @@ tagged.
 
 - **`triage_audit.py open-rows --table` prints the backlog table** (T376a): a Markdown
   table of id, promotion, home, status and set by, over exactly the rows of plain
-  `open-rows`, then their count. The ids are in backticks, so the table pasted into a
-  triage document restates no row. Promotion and status are cut to at most 160
-  characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
+  `open-rows`, then their count. Pasted into a triage document the table changes no
+  row, and a row whose status is then edited moves that row. Promotion and status are cut
+  to at most 160 characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
   paste it.
 - **`triage_audit.py coverage --emit --untriaged <dir>` prints the checklist before a
   triage document exists** (T376e): the finding lines of every report that no triage
   document's Inputs or addendum covers, read from the documents and never from
-  `INDEX.md`. A report that declares no finding is still named. `--untriaged` without
+  `INDEX.md`. A report that declares no finding is still named. Step 1 of the skill
+  names it; the sentence is paid for by dropping "capture is tuned for recall; triage is
+  tuned for precision", "nothing makes those meet on its own" and "don't conflate them"
+  from the body, none of them a rule. `--untriaged` without
   `--emit`, or `--table` outside `open-rows`, is a usage error.
 - **The design persona pack has a security lens** (T379b). review-panel's
   `references/personas-design.md` frames it as a defensive coverage review: each gap is a
   missing or wrong row (source, asset, missing control, evidence), with no exploitation
   steps, commands or payloads, and for a confinement or boundary design the reviewer builds
-  the smallest stand-in and lists what can be reached from inside it. Nothing was taken out.
+  the smallest stand-in and lists what can be reached from inside it. It builds in a new
+  temporary folder outside the artifact, the one place where the reviewer brief, which
+  still says "Modify nothing", lets a lens write. The table of packs in the skill's body
+  names the lens. Nothing was taken out of the pack.
 
 ### Changed
 
@@ -34,7 +40,8 @@ tagged.
   clock in ISO form, and a fact about external state carries the time and source it was
   read from and is read again before an ask or an act rests on it (T306a); in a run with
   several tracks the Cursor holds one line per track, the next to act first, with no
-  `Step N`, so the newest-two-steps rule and `--step` are now scoped to a run with one
+  `Step N`, so the newest-two-steps rule (there and in the body of
+  `compaction-survival`) and `--step` are now scoped to a run with one
   track, and a claim about a peer lives in Parallel tracks, never in the Invariants
   (T374a); In-flight work is one fixed line per item, "running" is unverified until its
   proof command shows a result, and a verdict is quoted from its file (T311a). The
@@ -50,15 +57,30 @@ tagged.
   craft-collection's `T` rows from 67 are; every other pair is still keyed by id and
   description. A `superseded` status closes an id-keyed row only when it names an id that
   is keyed by id in that folder, and `waiting` is an open status. Rows sort by prefix,
-  number and letter. A row of any prefix whose status opens "routed" is a routed row, so
+  number and letter. A folder is keel's or craft-collection's when the feedback-targets
+  file registers it for that target, whatever its name, and by its name when it is
+  registered for none; a relative `feedback_dir` is read under its target's `repo`. The
+  skill's status vocabulary lists `waiting`. A row of any prefix whose status opens
+  "routed" is a routed row, so
   `coverage` run again on an older document can report route-outs it did not read before.
+- **A status is read under the table's `status` header** (T410a), where the last cell was
+  read whatever its header. A header that has the word (`new status`) counts, and a table
+  with no header line is still read by its last cell. A table whose header names no status
+  column declares no row, so a table of evidence that cites an id no longer replaces the
+  status of the row. A row with cells after its status, or none before it, is a backlog
+  line: it moves the row it carries, found by its promotion, by its `set by` document or
+  by being the only open row of its id, and only when its status is another. `unchanged`
+  and `carried` keep the last status. Ids and statuses are read through backticks and
+  bold. `references/mechanics.md` describes the reading, with the condition under which an
+  id alone names a row.
 - **A status cell with an escaped pipe is read whole.** It was read as the text after
   that pipe.
 - **The reviewer brief asks what could not be checked and hides a recommendation**
   (T316a, T304b, T379a). In review-panel's `references/prompt-template.md` the output
   block gains a "Could not verify" line, and the synthesis starts its check of factual
   claims from those lines. For a design that carries a recommendation, the reviewer gets a
-  copy without the recommendation and without its per-option verdicts, and a "Candidate
+  copy without the recommendation and without its per-option verdicts, the original's path
+  is out of bounds (step 5 of the protocol says so too), and a "Candidate
   ranking" line is used when the brief names options. In re-review mode each lens gets the
   difference between the two versions with its prior findings and reads the changed lines
   first, and one fresh reviewer joins the resolution check. The additions are paid for by
@@ -67,7 +89,10 @@ tagged.
   review); the sentence "This is the payload." (the list is already ordered by value); the
   words "the artifact itself", "you have been through", "for the whole panel", "between
   reviewers", "three things" and "into one number" (the rule now reads "Surface the score
-  range; never average it."); and shorter phrasing and punctuation elsewhere.
+  range; never average it."); the reasons "a reviewer with file tools is blind only to what
+  it cannot open" (the body's guard-rail still gives it), "even when the diff does not" and
+  "inflated severities sort nothing"; in step 5 of the body, the routing sentence that the
+  guard-rail "Cost is real" repeats; and shorter phrasing and punctuation elsewhere.
 - **A phase brief's fixed constraints name their source** (T441a). context-handoff's
   `references/phase-briefs.md`: a fixed constraint quotes the owner's words with their
   date, or cites the file that holds the rule, and the author's own suggestions are
@@ -76,7 +101,7 @@ tagged.
 - **A brief says what its reader cannot find** (T323a, and the vocabulary line). The
   `feedback-triage` description keeps every clause and adds that a brief cannot start the
   skill: in a delegated pass the owner types `/feedback-triage` in the child session. The
-  body is unchanged, the skill stays manual-only, and the index in `AGENTS.md` follows the
+  skill stays manual-only, and the index in `AGENTS.md` follows the
   description. `context-handoff/references/phase-briefs.md` gains two bullets under "How a
   brief uses a phase": a brief cannot start a manual-only skill, so it says that the owner
   types the command in the child session, and the receiver asks for that in its first
@@ -87,10 +112,13 @@ tagged.
 
 ### Removed
 
-- The stderr note that counted the table rows `open-rows` did not read, and the
-  `unread_row_counts` function behind it: rows of those ids are now read. A row whose
-  last cell does not begin with a letter (`**shipped**`) is still not read, and nothing
-  counts it now. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
+- The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
+  and counts by document the table rows that open with an id and still cannot be read:
+  several ids in one cell, a status that does not begin with a letter, an open status under
+  no status header, or a backlog line that could be more than one row. In
+  `references/mechanics.md`, the `T<n>` limit on routed status rows.
+- From the opening of `compaction-survival`'s body, "not only in the context window" and
+  "is small", to make room for the one-track limit.
 
 ## [0.32.1] - 2026-12-20
 
