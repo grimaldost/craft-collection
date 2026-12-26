@@ -22,14 +22,16 @@ what the request contract admits, so no unknown key and no invalid value reaches
 `record` appends what came of a run, or with `--owner-wait` opens a matter that waits for the
 owner, and prints the line; it exits 2 on an input that makes no valid line and 1 when the line
 could not be written. `spend` sums the costs recorded this UTC day, which a caller passes as
-`spent_today_usd`, and counts the day's outcomes that state no cost. The ledger is no place for
-the text of a task: names (of a route, a family, an environment, a tool) are free text in the
-contracts, and whoever records keeps them to names.
+`spent_today_usd`, and counts the day's outcomes that state no cost; it exits 0 with the sum,
+a missing ledger being none, and 1 with no sum when the ledger is there and cannot be read.
+The ledger is no place for the text of a task: names (of a route, a family, an environment, a
+tool) are free text in the contracts, and whoever records keeps them to names.
 
 `verify` reads a recorded response, or a TOML series file with `[[model_routes]]` tables whose
 `response` holds one. It exits 0 when each list still holds, 1 with the problems found, and 2
 when it cannot read the input. It does not check the recorded escalation of a candidate:
-resolve again before escalating. The codes of its problems:
+resolve again before escalating. Nor does it look at the routes the list held waiting, or say
+that a route is paid in another currency now. The codes of its problems:
 
     not_admitted            a candidate is no longer admitted for the recorded request, or is
                             admitted now for a first attempt or as a second reader only
@@ -52,7 +54,8 @@ absent file, never a reason to look in the next location):
     state folder  $MODEL_ROUTES_STATE,  $XDG_STATE_HOME/model-routes,
                   ~/.local/state/model-routes
 
-The state folder holds `outcomes/YYYY-MM.jsonl` (the ledger) and `owner-wait.jsonl`.
+The state folder holds `outcomes/YYYY-MM.jsonl` (the ledger) and `owner-wait.jsonl`. One named by
+a path that is not absolute counts as none, since every working folder would have its own ledger.
 
 Layout: pure functions first (validate, load, resolve), then the shell that owns files, streams and
 the command line. Nothing here calls a model or uses the network.
@@ -168,6 +171,7 @@ OWNER_WAIT_KINDS = (
     'qualification_choice',
 )
 LOCK_WAIT_SECONDS = 5
+DEEPEST = 100  # levels of JSON: the contracts need fewer than ten, and the stack of Python ends
 
 
 class RefusalError(Exception):
@@ -631,9 +635,17 @@ class RepeatedKeyError(ValueError):
     """An object that gives one key twice: valid JSON by its grammar, and ambiguous."""
 
 
+class TooDeepError(ValueError):
+    """JSON of more than DEEPEST levels, or of more than its own reader follows."""
+
+    def __init__(self):
+        super().__init__('nested too deeply')
+
+
 def parse_json(data: bytes) -> object:
     """Strict UTF-8 JSON: no byte-order mark, no NaN, no key given twice in an object, nothing
-    UTF-8 cannot write back. ValueError otherwise."""
+    UTF-8 cannot write back, and no more than DEEPEST levels, so that whatever walks the value
+    or writes it again comes to its end. ValueError otherwise."""
 
     def members(pairs):
         value = {}
@@ -661,7 +673,14 @@ def parse_json(data: bytes) -> object:
         )
         json.dumps(value, ensure_ascii=False).encode('utf-8')
     except RecursionError:
-        raise ValueError('nested too deeply') from None
+        raise TooDeepError from None
+    level = [value]
+    for _ in range(DEEPEST):
+        nested = [item for item in level if isinstance(item, (dict, list))]
+        inner = [item.values() if isinstance(item, dict) else item for item in nested]
+        level = [item for items in inner for item in items]
+    if any(isinstance(item, (dict, list)) for item in level):
+        raise TooDeepError
     return value
 
 
@@ -1445,7 +1464,7 @@ def recorded_responses(data: bytes) -> list[dict]:
     file. ValueError when there is none, or one that `verify` cannot read."""
     try:
         found = [parse_json(data)]
-    except RepeatedKeyError:
+    except (RepeatedKeyError, TooDeepError):  # JSON, so there is no TOML to look for
         raise
     except ValueError:
         found = [parse_json(text.encode('utf-8')) for text in _series_blocks(data)]
@@ -1550,7 +1569,14 @@ def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
 
 
 def state_folder(env: Mapping[str, str]) -> Path:
-    """Where the ledger is; FileNotFoundError when the system names no home folder for it."""
+    """Where the ledger is; FileNotFoundError when there is no such place: no home folder is
+    known, or a variable names a path that would be another folder in each working folder."""
+    for variable in LOCATIONS['state'][:2]:
+        if env.get(variable):
+            if not Path(env[variable]).is_absolute():
+                why = f'{variable} is not an absolute path ({env[variable]})'
+                raise FileNotFoundError(f'{why}, so there is no state folder')
+            break
     try:
         return locate('state', env, Path.home)
     except RuntimeError:
@@ -1833,19 +1859,27 @@ def build_parser() -> argparse.ArgumentParser:
         'append what came of a run to the ledger',
         clock,
         more='`tokens` holds numbers and `request` what the request contract admits. The other '
-        'texts are free: keep them to names, never the text of a task.',
+        'texts, the keys of `tokens` included, are free: keep them to names, never the text of '
+        'a task.',
     )
     record.add_argument('--input', default='-', metavar='PATH', help='default: standard input')
     record.add_argument(
         '--owner-wait', action='store_true', help='record a matter that waits for the owner'
     )
-    add('spend', command_spend, 'sum the costs recorded this UTC day', clock)
+    add(
+        'spend',
+        command_spend,
+        'sum the costs recorded this UTC day',
+        clock,
+        more='Exits 0 with the sum, and 1 with none when the ledger is there and cannot be read.',
+    )
     verify = add(
         'verify',
         command_verify,
         'say whether a recorded list still holds',
         clock,
-        more='The recorded escalation is not checked: resolve again before escalating.',
+        more='The recorded escalation is not checked: resolve again before escalating. Nor are '
+        'the routes the list held waiting, or a change of the currency of a route.',
     )
     verify.add_argument('path', type=Path, help='a response, or a TOML series file')
     return parser

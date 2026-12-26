@@ -9,6 +9,7 @@ records is held to the JSON Schemas by the corpus of `test_model_routes_resolve.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -215,6 +216,7 @@ def test_lines_are_validated_as_the_schemas_say():
         problems = own[build](value)
         assert (not problems) == expected, f'{build.__name__} {path} = {new}: {problems}'
     if base.jsonschema is None:
+        print('skip: jsonschema is not installed; no instance was validated')
         return
     for build, problems in own.items():
         schema_id = build()['schema']
@@ -421,6 +423,38 @@ def test_an_unknown_home_folder_holds_no_ledger():
                     assert out == (want if status == 0 else b''), f'{args}: {out}'
 
 
+def test_a_state_folder_that_is_not_absolute_is_none():
+    """Such a path is another folder in each working folder: a cost recorded in one would be
+    missing from the sum of another."""
+    with house() as at, contextlib.chdir(at.folder):
+        asked = base.request()
+        want = at('resolve', '--no-record', given=asked)[1]
+        before = sorted(at.folder.iterdir())
+        for state in ('state', '~/state', './state'):
+            for name, env in (
+                ('MODEL_ROUTES_STATE', {'MODEL_ROUTES_STATE': state}),
+                ('XDG_STATE_HOME', {'MODEL_ROUTES_STATE': '', 'XDG_STATE_HOME': state}),
+            ):
+                for args, given, status in (
+                    (['resolve'], asked, 0),
+                    (['record'], outcome(cost_usd=5), 1),
+                    (['record', '--owner-wait'], wait(), 1),
+                    (['spend'], None, 0),
+                    (['spend'], None, 0),
+                ):
+                    code, out, err = at(*args, given=given, **env)
+                    where = f'{name}={state} {args}: {code} {out} {err}'
+                    assert code == status and err.count(b'\n') == 1, where
+                    assert f'{name} is not an absolute path'.encode() in err, where
+                    if args == ['spend']:
+                        assert json.loads(out) == day(0, 0, 0), where
+                    else:
+                        assert out == (want if status == 0 else b''), where
+        assert sorted(at.folder.iterdir()) == before, 'a ledger was begun in the working folder'
+        relative_and_unused = {'XDG_STATE_HOME': 'state'}
+        assert at('record', given=outcome(), **relative_and_unused)[0] == 0
+
+
 @contextmanager
 def writes(raw: type[io.FileIO]):
     """Ledger files opened as this kind of raw file, buffered when the command asks for it."""
@@ -517,6 +551,15 @@ def test_a_lock_not_obtained_is_a_ledger_that_cannot_be_written():
             assert 0.2 <= took < 5, took
             assert at('record', given=outcome())[0] == 1
         assert path.read_bytes() == b'', 'a line was written without the lock'
+        out_by_then = []
+
+        def held(*_):
+            out_by_then.append(sys.stdout.buffer.getvalue())
+            raise TimeoutError('held')
+
+        with mock.patch.object(mr, 'append_line', held):
+            at('resolve', given=base.request())
+        assert out_by_then == [want], 'the answer waits for the lock'
         assert at('record', given=outcome())[0] == 0 and len(at.ledger()) == 1
 
 
@@ -566,7 +609,9 @@ def test_the_help_states_the_limits():
     for command, needle in (
         ('resolve', f'{mr.LOCK_WAIT_SECONDS} seconds'),
         ('record', 'never the text of a task'),
+        ('spend', '1 with none when the ledger is there and cannot be read'),
         ('verify', 'escalation is not checked'),
+        ('verify', 'the routes the list held waiting, or a change of the currency'),
     ):
         code, out, _ = base.inside(command, '--help')
         said = ' '.join(out.decode('ascii').split())
@@ -716,6 +761,14 @@ def test_spend_names_the_paid_routes_that_state_no_cost():
         assert (code, err) == (0, b'') and json.loads(out) == day(1, 0.5, 4), f'{code} {err}'
 
 
+def test_spend_gives_no_sum_when_the_ledger_cannot_be_read():
+    with house() as at:
+        (at.state / 'outcomes' / MONTH).mkdir(parents=True)
+        code, out, err = at('spend')
+        assert (code, out) == (1, b''), f'an unreadable ledger was taken for no spend: {out}'
+        assert b'the ledger cannot be read' in err and b'internal' not in err, err
+
+
 def test_spend_says_when_the_state_folder_named_is_none():
     with house() as at:
         file = at.folder / 'a file'
@@ -762,9 +815,37 @@ def test_verify_reports_a_route_retired_after_authoring():
             expected = [p if isinstance(p, tuple) else (p, 'not_admitted') for p in expected]
             assert problems(at('verify', recorded)) == expected, name
         at.routes(base.route('a'), base.route('b'))
+        unasked = {**json.loads(Path(recorded).read_bytes()), 'request': {}}
+        done = at('verify', str(base.write_json(at.folder / 'unasked.json', unasked)))
+        assert len(problems(done)) == 2, 'a request that asks for nothing admits nothing'
         at.policy('[families]\nexclude = ["fam"]\n')
         assert len(problems(at('verify', recorded))) == 2, 'the policy in force is not applied'
         assert not at.state.exists(), 'verify wrote to the ledger'
+
+
+def test_an_input_nested_too_deeply_is_one_that_cannot_be_read():
+    """JSON reads far more levels than Python's own stack walks, and how many depends on its
+    version: the command stops at a number of its own."""
+
+    def nested(levels: int, given: dict, *where: str) -> bytes:
+        """The object with this many levels in all, the deepest ones at `where`."""
+        text = json.dumps(base.replaced(given, where, '@'))
+        inner = levels - len(where)
+        return text.replace('"@"', '{"a": ' * inner + '1' + '}' * inner).encode()
+
+    with house() as at:
+        listed = json.loads(at('resolve', '--no-record', given=base.request())[1])
+        path = at.folder / 'nested.json'
+        for levels in (mr.DEEPEST, mr.DEEPEST + 1, 400, 900, 1500, 3000):
+            read = levels <= mr.DEEPEST
+            code, _, err = at('resolve', given=nested(levels, base.request(), 'brief'))
+            assert code == (0 if read else 2), f'resolve, {levels} levels: {code} {err[:200]}'
+            code, _, err = at('record', given=nested(levels, outcome(), 'tokens'))
+            assert code == (0 if read else 2), f'record, {levels} levels: {code} {err[:200]}'
+            path.write_bytes(nested(levels, listed, 'request', 'context', 'task_ref'))
+            code, _, err = at('verify', str(path))
+            assert code == (1 if read else 2), f'verify, {levels} levels: {code} {err[:200]}'
+            assert read or b'nested too deeply' in err, f'{levels} levels: {err[:200]}'
 
 
 def test_verify_refuses_an_old_list():
