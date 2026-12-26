@@ -31,9 +31,10 @@ default. The hook has to import on Python 3.8, which has no `tomllib`, so it rea
 
 A value it cannot read, in either file, makes the decision `observe` and is noted in the log:
 the hook never refuses a launch on a policy it misread. A variable that names a file which
-does not exist counts as such a value; its path is used as written, `~` included. The reader
-judges the `[hook]` table
-alone, so a file that is broken elsewhere can still say `deny`.
+does not exist counts as a file with both keys unreadable, so an absent routes file matters
+only for a key the policy file leaves out. The path is used as written, `~` included. The
+reader judges the `[hook]` table alone, so a file that is broken elsewhere can still say
+`deny`.
 
 Log. `launch-hook.jsonl` under `MODEL_ROUTES_STATE`, else `model-routes/` under
 `$XDG_STATE_HOME` or `~/.local/state`; it holds no text of the launch's prompt and has no size
@@ -176,7 +177,8 @@ def routes_policy(text: str) -> dict:
 
 def _layer(variable: str, name: str, parse) -> dict:
     """What one file sets. A file that cannot be read or parsed sets every key to None, and so
-    does a variable that names no file: a mistyped path must not hide the owner's setting."""
+    does a variable that names no file: what that file would set is unknown, a mode or an
+    exemption, and no launch is refused on a guess."""
     try:
         text = _read_text(_config_file(variable, name))
         if text is not None:

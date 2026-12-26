@@ -485,14 +485,38 @@ def test_a_variable_that_names_no_file_is_observe_with_a_note():
         ('MODEL_ROUTES_POLICY', 'policy file'),
         ('MODEL_ROUTES_FILE', 'routes file'),
     ):
-        for path in ('absent.toml', '~/absent.toml'):
-            with house(routes=deny) as home:
-                home.extra[variable] = path if path[0] == '~' else home.root / path
-                line = assert_observed(home, launch(model=None), note=True)
-                assert line['note'].startswith(source), line
+        with house(routes=deny) as home:
+            home.extra[variable] = home.root / 'absent.toml'
+            line = assert_observed(home, launch(model=None), note=True)
+            assert line['note'].startswith(source), line
     with house('[hook]\nmode = "deny"\nexempt_agent_types = []\n') as home:
         home.extra['MODEL_ROUTES_FILE'] = home.root / 'absent.json'  # it would supply no key
         assert_denied(home.run(launch(model=None)), 'model')
+
+
+def test_an_absent_routes_file_matters_for_a_key_the_policy_file_leaves_out():
+    # The absent file may hold exemptions, so a `deny` on its own refuses nothing.
+    with house(DENY) as home:
+        home.extra['MODEL_ROUTES_FILE'] = home.root / 'absent.json'
+        line = assert_observed(home, launch(model=None), note=True)
+        assert line['note'] == 'routes file: hook.exempt_agent_types could not be read', line
+
+
+def test_a_tilde_in_a_variable_is_not_expanded():
+    # The files exist in the home folder and say `deny`, so an expansion would refuse.
+    keys = {'mode': 'deny', 'exempt_agent_types': []}
+    for variable, name, content in (
+        ('MODEL_ROUTES_POLICY', 'mine.toml', '[hook]\nmode = "deny"\nexempt_agent_types = []\n'),
+        ('MODEL_ROUTES_FILE', 'mine.json', routes_with(keys)),
+    ):
+        with house() as home:
+            path = home.write(home.home / name, content)
+            home.extra[variable] = path
+            assert_denied(home.run(launch(model=None)), 'model')
+        with house() as home:
+            home.write(home.home / name, content)
+            home.extra[variable] = f'~/{name}'
+            assert_observed(home, launch(model=None), note=True)
 
 
 def test_with_no_home_folder_the_launch_is_still_decided_and_logged():
@@ -645,6 +669,7 @@ def test_the_registered_command_exits_as_documented():
     stop = 'import os\nos._exit(2)\n'
     old_pin = '[project]\nname = "x"\nversion = "0"\n[tool.uv]\nrequired-version = ">=99"\n'
     not_toml = {'bad.toml': 'not toml ['}
+    good = {'good.toml': 'offline = true\n'}
     cases = [
         ('a plain folder, deny', {}, {}, HERE.parent, DENY, 0),
         ('a plain folder, observe', {}, {}, HERE.parent, OBSERVE, 0),
@@ -655,6 +680,8 @@ def test_the_registered_command_exits_as_documented():
         ('UV_ENV_FILE', {}, {'UV_ENV_FILE': 'absent.env'}, HERE.parent, DENY, 0),
         ('modules', {'runpy.py': stop, 'json.py': stop}, {}, HERE.parent, DENY, 0),
         ('no script', {}, {}, None, DENY, 0),
+        # The control of the two cases below it: a file that can be read is no error.
+        ('a good config file', good, {'UV_CONFIG_FILE': 'good.toml'}, HERE.parent, DENY, 0),
         ('no config file', {}, {'UV_CONFIG_FILE': 'absent.toml'}, HERE.parent, OBSERVE, 2),
         ('a bad config file', not_toml, {'UV_CONFIG_FILE': 'bad.toml'}, HERE.parent, OBSERVE, 2),
         ('a file as the cache', not_toml, {'UV_CACHE_DIR': 'bad.toml'}, HERE.parent, OBSERVE, 2),
@@ -684,7 +711,9 @@ def test_the_registered_command_exits_as_documented():
             env.update(variables)
             root = str(plugin or home.root / 'gone')
             args = [arg.replace('${CLAUDE_PLUGIN_ROOT}', root) for arg in entry['args']]
-            if name == 'no interpreter':  # a machine without one, as uv sees it
+            # Measured by asking for a version that does not exist. A machine with no Python
+            # at all was not measured: uv may have one to download for the real request.
+            if name == 'no interpreter':
                 args[args.index('>=3.8')] = '>=3.99'
             proc = subprocess.run(  # noqa: S603 - the shipped command line
                 [shutil.which(entry['command']), *args],
@@ -758,6 +787,8 @@ def main() -> int:
     test_a_policy_path_that_is_a_folder_is_observe_with_a_note()
     test_the_files_are_found_by_variable_then_xdg_then_home()
     test_a_variable_that_names_no_file_is_observe_with_a_note()
+    test_an_absent_routes_file_matters_for_a_key_the_policy_file_leaves_out()
+    test_a_tilde_in_a_variable_is_not_expanded()
     test_with_no_home_folder_the_launch_is_still_decided_and_logged()
     test_an_empty_variable_counts_as_unset()
     test_an_unwritable_log_changes_no_answer()
