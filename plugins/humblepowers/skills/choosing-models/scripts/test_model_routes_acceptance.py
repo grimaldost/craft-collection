@@ -267,7 +267,9 @@ def assert_answer(
     excluded: dict[str, int] | None = None,
     effective: tuple[str | None, str | None] = ('bounded', 'measure'),
 ) -> None:
-    """Compare the whole answer: what a case does not name is expected empty or zero."""
+    """Compare the routes in their order, the waiting ones, the empty reason, the warning codes,
+    the counters and the effective class with its basis; what a case does not name is expected
+    empty or zero. The marks, cost and escalation of a candidate are not compared here."""
     got = {
         'candidates': [c['route'] for c in response['candidates']],
         'waiting': response['waiting'],
