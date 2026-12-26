@@ -188,8 +188,7 @@ neither, gets every decision it got before except from anchor_inject's anchor-pa
 - **An unrecognized origin drops the previous authorization.** A prompt whose origin is none
   of `harness`, `command` and `adapter` (absent, null, another type, another string, or a
   `toolframe` that is not an object) clears the owner-acts gate's record for the session, so
-  nothing stays authorized until the next recognized prompt, unless the record cannot be
-  written (the log line then has `cleared` false); the owner may have been
+  nothing stays authorized until the next recognized prompt; the owner may have been
   withdrawing an authorization. An `adapter` prompt keeps the record. The discarded prompt
   leaves one line in the gate's log, `event` `prompt-discarded`, with the origin received and
   never the prompt's text, and a refusal that follows says the prompt was set aside instead
