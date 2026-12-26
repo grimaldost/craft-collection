@@ -133,8 +133,9 @@ carries `first_attempt_only`: it never runs the repair.
 
 ## Repairs and escalations
 
-Each sends a request of its own, with the same `task_ref`, and its outcome is
-recorded with the `prediction_id` of that request. The class of an attempt is
+`attempt` is `first` for the first run of a task. A repair or an escalation sends
+a request of its own, with the same `task_ref`, and its outcome is recorded with
+the `prediction_id` of that request. The class of an attempt is
 read later from the answer its id names, so an outcome filed under the first
 request's id would be counted at the wrong class.
 
