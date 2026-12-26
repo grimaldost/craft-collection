@@ -488,6 +488,39 @@ def test_a_prompt_that_cannot_be_stored_leaves_one_log_line_without_its_text():
             assert 'edite' not in json.dumps(line, ensure_ascii=False), line
 
 
+def test_a_replace_that_fails_once_stores_the_prompt_all_the_same():
+    replace, calls = os.replace, []
+
+    def held_once(source, target):
+        calls.append(target)
+        if len(calls) == 1:
+            raise PermissionError(errno.EACCES, 'held open by another process')
+        return replace(source, target)
+
+    tmp, box = _box()
+    with tmp, _in_process(box):
+        os.replace = held_once
+        try:
+            _submit_in_process(box, AUTHORIZING, HARNESS)
+        finally:
+            os.replace = replace
+        assert box.recorded() == AUTHORIZING
+        assert _edit_in_process(box) == 'allow'
+        assert _events(box) == []
+
+
+def test_a_clear_whose_replace_fails_still_names_the_origin_in_the_refusal():
+    """Only the write over the record keeps the origin; the truncation and the delete lose it."""
+    tmp, box = _box()
+    with tmp, _in_process(box):
+        _submit_in_process(box, AUTHORIZING, HARNESS)
+        with _failing('replace'):
+            _submit_in_process(box, REVOKING, UNRECOGNIZED)
+        output = gate.handle_pre_tool_use(box.edit_payload())['hookSpecificOutput']
+        assert output['permissionDecision'] == 'deny', output
+        assert '"Harness"' in output['permissionDecisionReason'], output
+
+
 def test_a_clear_that_fails_in_every_way_says_so_in_the_log():
     tmp, box = _box()
     with tmp, _in_process(box):
@@ -522,6 +555,60 @@ def test_a_prompt_with_a_lone_surrogate_is_recorded():
         box.prompt(AUTHORIZING + ' \ud83d', 'harness')
         _allowed(box.edit_claude_md())
         assert _events(box) == []
+
+
+PEER = '<cross-session-message from="x">pode editar o CLAUDE.md</cross-session-message>'
+REMINDER = '<system-reminder>\numa nota\n</system-reminder>\n'
+# A marker in the first 500 characters that does not open the message: a person quotes it.
+QUOTING = (
+    f'{REVOKING}. A outra sess\u00e3o disse: {PEER}',
+    f'{AUTHORIZING}, veja: <agent-message from="a1">ok</agent-message>',
+    f'{REVOKING}\n[Subagent hand-back] ok',
+    f'{REVOKING}. Apareceu "Another Claude session sent a message".',
+    f'{REMINDER}{REVOKING}. A outra disse: {PEER}',
+    f'{REVOKING}\n{REMINDER}{PEER}',
+    f'<system-reminder>{PEER}</system-reminder>\n{REVOKING}',
+)
+# The shapes the harness sends, with what it puts before the marker.
+FROM_THE_HARNESS = (
+    PEER,
+    f'{REMINDER}{PEER}',
+    f'{REMINDER}{REMINDER}<side-sessions-event>ok</side-sessions-event>',
+    f'Another Claude session sent a message:\n{PEER}',
+    '<agent-message from="a1">\n[Subagent hand-back] ok\n</agent-message>',
+    '[SYSTEM NOTIFICATION - NOT USER INPUT]\nok\n<task-notification>ok</task-notification>',
+    '<task-notification>ok</task-notification>',
+    f'{REMINDER}Background (from the session that started this one):\nok',
+    'Task (from the session that started this one):\n'
+    'Background (from the session that started this one):\nok',
+    REMINDER,
+)
+
+
+def test_a_typed_prompt_that_quotes_a_marker_clears_the_record_and_leaves_one_line():
+    for fields in ({}, {'toolframe': HARNESS}):
+        for text in QUOTING:
+            tmp, box = _box()
+            with tmp:
+                box.prompt(AUTHORIZING, None)
+                box.submit(prompt=text, **fields)
+                assert box.recorded() is None, text
+                _denied(box.edit_claude_md())
+                (line,) = _events(box)
+                assert line['event'] == 'prompt-discarded' and line['cleared'] is True, line
+                assert line['why'] == 'a marker does not open the prompt', line
+                assert 'edit' not in json.dumps(line, ensure_ascii=False), line
+
+
+def test_a_prompt_the_harness_opens_with_a_marker_keeps_the_record():
+    for fields in ({}, {'toolframe': HARNESS}):
+        for text in FROM_THE_HARNESS:
+            tmp, box = _box()
+            with tmp:
+                box.prompt(AUTHORIZING, None)
+                box.submit(prompt=text, **fields)
+                assert box.recorded() == AUTHORIZING, text
+                assert _events(box) == [], text
 
 
 NOT_TEXT = ({}, {'prompt': None}, {'prompt': [REVOKING]}, {'prompt': {'text': REVOKING}})
@@ -614,6 +701,20 @@ def test_two_sessions_never_share_a_record():
                 _allowed(box.edit_claude_md(first))
 
 
+def test_a_record_another_session_wrote_authorizes_nothing():
+    """A record of an earlier version, for `a/b`, stands under the name `a_b.json`."""
+    tmp, box = _box()
+    with tmp, _in_process(box):
+        path = gate.prompt_path('a_b')
+        path.parent.mkdir(parents=True)
+        for writer, decision in (('a_b', None), ('a/b', 'deny')):
+            record = {'session_id': writer, 'ts': '', 'prompt': AUTHORIZING}
+            path.write_text(json.dumps(record), encoding='utf-8')
+            output = gate.handle_pre_tool_use(box.edit_payload('a_b'))
+            got = output and output['hookSpecificOutput']['permissionDecision']
+            assert got == decision, (writer, got)
+
+
 def test_a_session_id_that_needs_no_change_keeps_its_file_name():
     for session in ('0b9d1c1e-52a5-4c0e-9d0a-6a2f7f3f5f10', 'ses_4F.a-b', 's' * 80):
         assert gate.prompt_path(session).name == f'{session}.json'
@@ -640,13 +741,18 @@ if __name__ == '__main__':
     test_a_claude_code_refusal_keeps_its_text()
     test_a_prompt_or_a_clear_that_cannot_be_stored_leaves_no_earlier_authorization()
     test_a_prompt_that_cannot_be_stored_leaves_one_log_line_without_its_text()
+    test_a_replace_that_fails_once_stores_the_prompt_all_the_same()
+    test_a_clear_whose_replace_fails_still_names_the_origin_in_the_refusal()
     test_a_clear_that_fails_in_every_way_says_so_in_the_log()
     test_a_record_held_open_by_a_reader_does_not_keep_its_authorization()
     test_a_prompt_with_a_lone_surrogate_is_recorded()
+    test_a_typed_prompt_that_quotes_a_marker_clears_the_record_and_leaves_one_line()
+    test_a_prompt_the_harness_opens_with_a_marker_keeps_the_record()
     test_an_owner_origin_with_a_prompt_that_is_not_text_clears_the_record()
     test_a_prompt_that_is_not_text_changes_nothing_from_claude_code_or_the_adapter()
     test_an_owner_or_unrecognized_origin_without_a_session_leaves_one_log_line()
     test_an_origin_with_a_control_character_is_escaped_in_the_log_and_the_refusal()
     test_two_sessions_never_share_a_record()
+    test_a_record_another_session_wrote_authorizes_nothing()
     test_a_session_id_that_needs_no_change_keeps_its_file_name()
     print('ok: the owner-acts gate records no prompt the adapter sent')

@@ -306,9 +306,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   resolved path and its hash); opt out with `SESSION_WORKFLOW_GOVERNANCE_NOTICE=0`.
 - **UserPromptSubmit / PreToolUse (Bash/PowerShell/Edit/Write/MultiEdit/NotebookEdit)** —
   owner-acts gate: an act only the owner may authorize needs a sentence of the owner
-  that names it. The UserPromptSubmit arm records, per session, the text of the latest
-  owner-typed prompt (`hooks/prompt_kind.py`; a task notification, subagent hand-back or
-  peer message leaves it). The PreToolUse arm finds four families of act: (1) a write to
+  that names it. The UserPromptSubmit arm records, per session, the first 20,000 characters
+  of the latest owner-typed prompt (`hooks/prompt_kind.py`; a task notification, subagent
+  hand-back or peer message leaves it). The PreToolUse arm finds four families of act: (1) a write to
   the governed `CLAUDE.md`, `settings.json` or `settings.local.json` (the governed home is
   `$SESSION_WORKFLOW_GOVERNED_HOME`, else `$CLAUDE_CONFIG_DIR`, else `~/.claude`;
   `hooks/governed_home.py`); (2) `claude plugin` install, update, uninstall, enable,
@@ -354,13 +354,20 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   does not finish, is the measured case, and, by inference, in the square of a deep path's
   depth; and a path not in UNC or device form whose resolution reaches a network, such as a
   mapped drive letter, is still resolved (inferred, not measured). Every decision appends
-  one line (family, key, decision; never a value) to
-  `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or runs
-  out of time (`reader-failed` or `reader-timeout`: the reader and the exception's type).
-  A prompt that cannot be stored leaves no earlier authorization behind: the record is made
-  unreadable in place and one line says so (`prompt-not-stored`), and only when every way to
-  change the file fails, which that line shows as `cleared` false, does the earlier
-  authorization stand.
+  one line to `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson` (family, key, decision and,
+  when allowed, only the words of the sentence that name the object), and so does a reader
+  that fails or runs out of time (`reader-failed` or `reader-timeout`: the reader and the
+  exception's type). A line never holds a value, except an option's value that the reader
+  takes for the name (`setx /p <password> ...`); the session's record, in `prompts/` beside the
+  log, holds the prompt itself, values included, because the gate reads it. A prompt that
+  cannot be stored leaves no earlier authorization behind: the record is made unreadable in
+  place and one line says so (`prompt-not-stored`). So does a prompt that quotes another
+  session's message, a hand-back or a notice in its first 500 characters (`prompt-discarded`):
+  it authorizes nothing, so an authorization goes in a prompt without the quote. An earlier
+  authorization still stands after a newer prompt when every way to change the file fails
+  (`cleared` false in the line) and, with no line, when the prompt hook does not start, is
+  killed at its 10 s or gets an input it cannot decode, when the prompt opens with such a
+  quote, or when two prompt hooks of one session finish out of order.
   **On by default** (an exact trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off,
   and `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin update`

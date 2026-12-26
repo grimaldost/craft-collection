@@ -259,18 +259,29 @@ tagged.
   open. Storing a prompt and clearing the record now share one writer, which escapes the
   surrogate and retries the replace; when the replace still fails, it writes an empty record
   over the file, else truncates it, else deletes it. A prompt that was not stored leaves one
-  line in the gate's log, `event` `prompt-not-stored`, with the exception's type and never the
-  prompt's text. If all of those fail, the earlier authorization still stands, and the line has
-  `cleared` false.
+  line in the gate's log, when the log can be written: `event` `prompt-not-stored`, with the
+  exception's type and never the prompt's text. The earlier authorization still stands when
+  all of those fail, and the line has `cleared` false; and, with no line, when the prompt hook
+  does not start, is killed at its 10 s or gets an input it cannot decode.
+- **The owner-acts gate: a typed prompt that quotes a message of another session clears the
+  record.** A marker of such a message in the first 500 characters made the whole prompt read
+  as automatic, so a withdrawal beside it did not count. When the marker does not open the
+  prompt, past its reminder blocks, the gate now clears the record and logs `prompt-discarded`.
+  A prompt that opens with the quote is still taken for the harness's.
+- **The owner-acts gate's log no longer holds the owner's sentence**, where a variable's value
+  may stand. An allow line's `sentence` is now only the words that name the act's object, and a
+  key loses what follows `=` and a URL's user and password.
 - **A `harness` or `command` prompt that is missing or is not text** clears the record and is
   logged as `prompt-discarded`, as an unrecognized origin is; before, the earlier authorization
-  stayed. The line says why in a new field, `why`. A payload with the `toolframe` key and no
-  `session_id` names no record to clear and leaves the same line with `cleared` false. A Claude
-  Code payload of either kind is ignored as before.
+  stayed. The line says why in a new field, `why`. Such a prompt with no `session_id`, or one
+  that would have been stored, names no record to change and leaves the same line with
+  `cleared` false; an `adapter` prompt and an automatic notice leave none. A Claude Code
+  payload of either kind is ignored as before.
 - **Two sessions whose ids made the same file name shared a record** (`a/b` and `a_b`, or two
   long ids cut at 80 characters), so one could authorize or clear for the other. An id that has
-  to be altered or cut now gets a short hash of the whole id after it. An id that needs no
-  change, which every Claude Code id is, keeps its file name.
+  to be altered or cut now gets a short hash of the whole id after it, and a record that names
+  another session is not read. An id that needs no change, which every Claude Code id is, keeps
+  its file name.
 - **The origin in the log and in the refusal is ASCII**, so a line separator or a control
   character in it (U+0085, U+2028, U+2029, U+007F and others) is written as its escape.
 
