@@ -283,6 +283,29 @@ tagged.
   limit on routed status rows.
 - From the opening of `compaction-survival`'s body, "not only in the context window" and
   "is small", to make room for the one-track limit.
+### Fixed
+
+- **The owner-acts gate: a prompt it could not store leaves no earlier authorization behind.**
+  When the record of the owner's latest prompt could not be written, the earlier prompt stayed
+  on record and went on authorizing, on Claude Code too: a lone surrogate in the prompt (it
+  does not encode as UTF-8), a full disk, or, on Windows, another process holding the record
+  open. Storing a prompt and clearing the record now share one writer, which escapes the
+  surrogate and retries the replace; when the replace still fails, it writes an empty record
+  over the file, else truncates it, else deletes it. A prompt that was not stored leaves one
+  line in the gate's log, `event` `prompt-not-stored`, with the exception's type and never the
+  prompt's text. If all of those fail, the earlier authorization still stands, and the line has
+  `cleared` false.
+- **A `harness` or `command` prompt that is missing or is not text** clears the record and is
+  logged as `prompt-discarded`, as an unrecognized origin is; before, the earlier authorization
+  stayed. The line says why in a new field, `why`. A payload with the `toolframe` key and no
+  `session_id` names no record to clear and leaves the same line with `cleared` false. A Claude
+  Code payload of either kind is ignored as before.
+- **Two sessions whose ids made the same file name shared a record** (`a/b` and `a_b`, or two
+  long ids cut at 80 characters), so one could authorize or clear for the other. An id that has
+  to be altered or cut now gets a short hash of the whole id after it. An id that needs no
+  change, which every Claude Code id is, keeps its file name.
+- **The origin in the log and in the refusal is ASCII**, so a line separator or a control
+  character in it (U+0085, U+2028, U+2029, U+007F and others) is written as its escape.
 
 ## [0.33.0] - 2026-12-23
 

@@ -16,8 +16,13 @@ owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
 peer message leaves the record as it was, and so does a prompt an adapter on another
 harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin's data
 directory. A payload whose `toolframe` origin is none of `harness`, `command` and
-`adapter` clears the record instead, so an authorization never outlives a prompt the
-gate could not read, and logs the origin received (never the prompt). The
+`adapter`, or is `harness` or `command` with a prompt that is not text, clears the record
+instead and logs the origin received (never the prompt); a prompt that cannot be stored
+makes the record unreadable in place (`_write_record`) and is logged too. So an
+authorization does not outlive a prompt the gate could not read or store, except when
+every way to change the record fails or the payload names no session: the log line then
+has `cleared` false, and the earlier authorization stands. A Claude Code payload with no
+session, or whose prompt is missing or not text, is ignored without a line. The
 PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
 finds four families of act:
 
@@ -109,6 +114,7 @@ from __future__ import annotations
 
 import bisect
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -138,7 +144,9 @@ except Exception:  # a partial install fails open: the hook does nothing at all
         return False
 
 
-try:  # the payload form of the rule; without it no prompt is recorded, so nothing is authorized
+# Each stand-in below acts only when `prompt_kind` loads without that name (a copy older than
+# this file). With the module missing, the block above has already turned the whole gate off.
+try:  # the payload form of the rule; without it no prompt is recorded, an earlier record stays
     from prompt_kind import is_owner_typed_payload
 except Exception:
 
@@ -146,7 +154,7 @@ except Exception:
         return False
 
 
-try:  # the prompt origin; without it any payload with the key clears the record (fails closed)
+try:  # the prompt origin; without it any payload with the key clears the record
     from prompt_kind import UNRECOGNIZED_ORIGIN, read_prompt_origin
 except Exception:
     UNRECOGNIZED_ORIGIN = 'unrecognized'
@@ -1696,60 +1704,102 @@ def _state_dir() -> Path:
 
 
 def _safe_session(session_id: object) -> str:
-    return re.sub(r'[^A-Za-z0-9._-]', '_', str(session_id or 'unknown'))[:80]
+    """The session's file name: the id itself when it can be one (every Claude Code id is a
+    UUID), otherwise the id altered and cut, `~` and a short hash of the whole id, so that two
+    ids do not share a record. No unaltered id holds a `~`. Two unaltered ids that differ only
+    in case still share one where the file system ignores case."""
+    text = str(session_id or 'unknown')
+    safe = re.sub(r'[^A-Za-z0-9._-]', '_', text)[:80]
+    if safe == text:
+        return safe
+    digest = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
+    return f'{safe}~{digest[:16]}'
 
 
 def prompt_path(session_id: object) -> Path:
     return _state_dir() / 'prompts' / f'{_safe_session(session_id)}.json'
 
 
-def record_prompt(session_id: object, prompt: str) -> None:
-    path = prompt_path(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
-    record = {
-        'session_id': str(session_id),
-        'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-        'prompt': prompt[:MAX_PROMPT_CHARS],
-    }
-    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
-    os.replace(tmp, path)
+REPLACE_ATTEMPTS = 3
+REPLACE_RETRY_S = 0.05
 
 
-CLEAR_ATTEMPTS = 3
-CLEAR_RETRY_S = 0.05
+class _Written(NamedTuple):
+    error: str | None  # the type of the exception that kept the record from being replaced
+    cleared: bool  # no earlier authorization is left on record
 
 
-def clear_prompt(session_id: object, origin: str) -> bool:
-    """Replace the session's record with one that holds no prompt, so nothing stays authorized
-    until the next recognized prompt, and keep the origin received for the refusal's text.
+def _write_record(session_id: object, prompt: str | None, origin: str | None = None) -> _Written:
+    """Replace the session's record with `prompt`, or, when that fails, leave no prompt on record.
 
-    A reader holding the record open on Windows makes the replace fail for a moment, and a
-    record left in place keeps an authorization the owner may have just withdrawn, so the
-    replace is tried `CLEAR_ATTEMPTS` times. True when the record was replaced."""
+    A record left in place keeps an authorization the owner may have just withdrawn. On Windows
+    a process that holds it open makes the replace fail, whatever sharing it opened it with, so
+    the replace is tried `REPLACE_ATTEMPTS` times and then the record is voided in place
+    (`_void_record`). `origin` is the origin of a discarded prompt, kept for the refusal's text.
+    """
     path = prompt_path(session_id)
     tmp = path.with_suffix(f'.{os.getpid()}.tmp')
-    record = {
+    empty = {
         'session_id': str(session_id),
         'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'prompt': None,
-        'discarded_origin': origin,
     }
+    if origin is not None:
+        empty['discarded_origin'] = origin
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(_json_text(record), encoding='utf-8')
-    except OSError:
-        return False
-    for attempt in range(CLEAR_ATTEMPTS):
+        tmp.write_text(_json_text({**empty, 'prompt': prompt}), encoding='utf-8')
+        _replace(tmp, path)
+        return _Written(None, True)
+    except Exception as exc:  # whatever stopped it, the earlier record must not stand
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        return _Written(type(exc).__name__, _void_record(path, _json_text(empty)))
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    for attempt in range(REPLACE_ATTEMPTS):
         try:
             os.replace(tmp, path)
-            return True
+            return
         except OSError:
-            if attempt + 1 < CLEAR_ATTEMPTS:
-                time.sleep(CLEAR_RETRY_S)
-    with contextlib.suppress(OSError):
-        tmp.unlink()
+            if attempt + 1 == REPLACE_ATTEMPTS:
+                raise
+            time.sleep(REPLACE_RETRY_S)
+
+
+def _void_record(path: Path, empty: str) -> bool:
+    """Make the record at `path` hold no prompt without replacing the file: write `empty` over
+    it, else truncate it, else delete it. False when all three fail and the record stands.
+
+    Measured on Windows (2026-12-26): a reader that opened the record with Python's `open`,
+    which shares writes and not deletion, makes the replace and the delete fail and lets the
+    write and the truncation through; one that shares deletion and not writes lets only the
+    delete through; one that shares neither stops all of them."""
+    for change in (
+        lambda: path.write_text(empty, encoding='utf-8'),
+        lambda: os.truncate(path, 0),
+        path.unlink,
+    ):
+        try:
+            change()
+            return True
+        except (FileNotFoundError, NotADirectoryError):
+            return True  # there is no record
+        except OSError:
+            continue
     return False
+
+
+def record_prompt(session_id: object, prompt: str) -> _Written:
+    """Store the owner's latest prompt as the session's record."""
+    return _write_record(session_id, prompt[:MAX_PROMPT_CHARS])
+
+
+def clear_prompt(session_id: object, origin: str | None = None) -> bool:
+    """Leave no prompt on the session's record, so nothing stays authorized until the next
+    recognized prompt. False when the earlier record could not be changed and still stands."""
+    return _write_record(session_id, None, origin).cleared
 
 
 def _read_record(session_id: object) -> dict | None:
@@ -1789,7 +1839,7 @@ def origin_shown(payload: dict) -> str:
         return '(missing)'
     value = extension['prompt_origin']
     try:
-        text = json.dumps(value, ensure_ascii=False)
+        text = json.dumps(value)  # ASCII: every control and line separator is escaped
     except (TypeError, ValueError, RecursionError):
         text = f'({type(value).__name__})'
     return text[:MAX_ORIGIN_CHARS]
@@ -1833,32 +1883,62 @@ def append_logs(entries: list[dict]) -> None:
 
 
 def handle_prompt_submit(payload: dict) -> None:
-    """Record the owner's latest prompt. A prompt whose `toolframe` origin is not recognized
-    (`prompt_kind.read_prompt_origin`) clears the record instead, since it may be the owner
-    withdrawing an authorization, and leaves one log line with the origin received."""
+    """Record the owner's latest prompt. A prompt the gate cannot read clears the record
+    instead, since it may be the owner withdrawing an authorization, and one that cannot be
+    stored leaves no earlier one on record (`_write_record`); each leaves one log line."""
     current = mode()
     if current == 'off':
         return
     session_id = payload.get('session_id')
-    if not session_id:
-        return
-    if read_prompt_origin(payload) == UNRECOGNIZED_ORIGIN:
-        origin = origin_shown(payload)
-        cleared = clear_prompt(session_id, origin)
-        append_log(
-            {
-                'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-                'session_id': str(session_id),
-                'event': 'prompt-discarded',
-                'origin': origin,
-                'cleared': cleared,
-                'mode': current,
-            }
-        )
-        return
+    origin = read_prompt_origin(payload)
     prompt = payload.get('prompt')
+    unread = _unread_reason(origin, prompt)
+    if not session_id:
+        # No record to write or clear: from another harness, a prompt that would have done
+        # either leaves its line.
+        if origin is not None and (unread or is_owner_typed_payload(payload)):
+            why = unread or 'no session_id'
+            _log_prompt(
+                '', 'prompt-discarded', current, False, origin=origin_shown(payload), why=why
+            )
+        return
+    if unread:
+        shown = origin_shown(payload)
+        # The refusal names the origin only when the origin is what was wrong.
+        cleared = clear_prompt(session_id, shown if origin == UNRECOGNIZED_ORIGIN else None)
+        _log_prompt(session_id, 'prompt-discarded', current, cleared, origin=shown, why=unread)
+        return
     if isinstance(prompt, str) and is_owner_typed_payload(payload):
-        record_prompt(session_id, prompt)
+        written = record_prompt(session_id, prompt)
+        if written.error is not None:
+            _log_prompt(
+                session_id, 'prompt-not-stored', current, written.cleared, error=written.error
+            )
+
+
+def _unread_reason(origin: str | None, prompt: object) -> str | None:
+    """Why the gate cannot read a prompt from another harness as the owner's or as not the
+    owner's, or None when it can. A Claude Code payload has no origin and is never unread."""
+    if origin == UNRECOGNIZED_ORIGIN:
+        return 'origin not recognized'
+    if origin in ('harness', 'command') and not isinstance(prompt, str):
+        return 'prompt is not text'
+    return None
+
+
+def _log_prompt(session_id: object, event: str, current: str, cleared: bool, **extra: str) -> None:
+    """One log line on a prompt that was not recorded; never the prompt. `cleared` false means
+    an earlier authorization may still stand."""
+    append_log(
+        {
+            'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'session_id': str(session_id),
+            'event': event,
+            **extra,
+            'cleared': cleared,
+            'mode': current,
+        }
+    )
 
 
 def _safe_key(key: str | None) -> bool:
