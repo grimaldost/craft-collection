@@ -1243,6 +1243,66 @@ def test_a_table_with_a_status_and_a_new_status_is_refused_aloud():
             assert 'one column states the status' in _refused(corpus), name
 
 
+def test_an_addendum_reopens_a_known_row_that_an_outcome_line_above_it_closed():
+    # The line waits only for a row its doc states first, not for one stated again.
+    outcome = _rows('| T1a | declined |', header='| id | status |')
+    addendum = _rows('| T1a | one | here | proposed - reopened |')
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'convoy',
+            a=_rows('| T1a | one | here | proposed |'),
+            b=f'{outcome}\n## Addendum\n\n{addendum}',
+        )
+        assert ta.open_rows(corpus) == [('T1a', 'proposed - reopened', '2026-02-01-triage-b')]
+
+
+def test_a_line_of_one_pipe_is_passed_over():
+    diagram = '```text\n  start\n    |\n    v\n  end\n```\n'
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'convoy', a=diagram + _rows('| T1a | one | here | proposed |'))
+        proc = run_cli('open-rows', str(corpus))
+        assert proc.returncode == 0, proc.stderr
+        assert '1 open row(s)' in proc.stdout and proc.stderr == '', proc.stderr
+
+
+def test_a_word_or_an_id_of_another_folder_is_no_successor():
+    for status in ('superseded, wording only; the E2E row stands', 'superseded (T2T), see Q3'):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _ck_corpus(Path(d), status)
+            assert [r[:2] for r in ta.open_rows(corpus)] == [('T80a', 'proposed')], status
+
+
+def test_a_promotion_that_opens_with_route_out_is_not_a_routed_row():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        registry, _ = _registry(root)
+        for words in ('Route out by template', 'Routed out rows carry a path'):
+            for header, row in (
+                ('| id | promotion | home | status |', f'| T3a | {words} | here | proposed |'),
+                (_BACKLOG, f'| T3a | {words} | here | proposed | 2026-01-01 |'),
+            ):
+                doc, _ = _corpus(root, f'{COVERED}\n{_rows(row, header=header)}')
+                proc = _coverage(doc, root, registry)
+                assert proc.returncode == 0, (row, proc.stdout, proc.stderr)
+
+
+def test_a_count_after_the_status_ties_a_line_to_no_doc():
+    header = '| id | promotion | home | status | reports |'
+    for count in ('2', '2026'):
+        for status in ('proposed', 'shipped(0.2)'):
+            with tempfile.TemporaryDirectory() as d:
+                corpus = _folder(
+                    Path(d),
+                    'convoy',
+                    a=_rows('| T1a | one | here | proposed |'),
+                    b=_rows(f'| T1a | another | there | {status} | {count} |', header=header),
+                )
+                case = (count, status)
+                assert ta.open_rows(corpus) == [('T1a', 'proposed', '2026-01-01-triage-a')], case
+                assert _counted(corpus) == {'2026-02-01-triage-b': 1}, case
+
+
 def test_an_open_status_in_any_cell_under_no_status_header_is_counted():
     row = '| T1a | p | proposed | 2026-01-01 |'
     with tempfile.TemporaryDirectory() as d:
@@ -1426,6 +1486,11 @@ if __name__ == '__main__':
     test_a_backlog_line_above_the_first_statement_of_its_row_waits_for_it()
     test_a_table_with_its_status_before_the_promotion_is_refused_aloud()
     test_a_table_with_a_status_and_a_new_status_is_refused_aloud()
+    test_an_addendum_reopens_a_known_row_that_an_outcome_line_above_it_closed()
+    test_a_line_of_one_pipe_is_passed_over()
+    test_a_word_or_an_id_of_another_folder_is_no_successor()
+    test_a_promotion_that_opens_with_route_out_is_not_a_routed_row()
+    test_a_count_after_the_status_ties_a_line_to_no_doc()
     test_an_open_status_in_any_cell_under_no_status_header_is_counted()
     test_ids_and_statuses_are_read_through_bold_and_backticks()
     test_a_row_that_opens_with_an_id_and_cannot_be_read_is_counted()
