@@ -358,7 +358,7 @@ def test_shipped_factory_table_is_valid_and_complete():
     assert mr.file_problems(table(*FACTORY['routes'], policy=FACTORY['policy'])) == []
     assert mr.unusable_values(table(*FACTORY['routes'])) == []
     assert mr.parse_json((SKILL / 'factory-routes.json').read_bytes()) == FACTORY
-    assert FACTORY['rules'] == 'v1'
+    assert set(FACTORY) == {'policy', 'routes'}, sorted(FACTORY)
     assert len(FACTORY['routes']) == 12
     for entry in FACTORY['routes']:
         assert entry['id'] == f'claude-code/anthropic/{entry["model"]}@{entry["effort"]}'

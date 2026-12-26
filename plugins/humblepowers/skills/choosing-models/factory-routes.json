@@ -1,5 +1,4 @@
 {
-  "rules": "v1",
   "policy": {
     "ceilings": {
       "per_task_usd": 5.0,
