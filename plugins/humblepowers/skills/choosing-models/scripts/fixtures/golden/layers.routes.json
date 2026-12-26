@@ -1,0 +1,202 @@
+{
+  "schema": "model-routes.file/1",
+  "registry": "2026-12-01",
+  "source_commit": "0123abc",
+  "environment": "personal",
+  "rules": "v1",
+  "policy": {
+    "stale_file": {
+      "after_days": 20
+    },
+    "ceilings": {
+      "per_task_usd": 3.0
+    }
+  },
+  "routes": [
+    {
+      "id": "claude-code/anthropic/claude-sonnet-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-sonnet-5-6",
+      "launch_model": "sonnet",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2027-01-10",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": null,
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-opus-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-opus-5-6",
+      "launch_model": "opus",
+      "model_key": "anthropic/claude-opus-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2027-01-10",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": null,
+        "measured": []
+      }
+    },
+    {
+      "id": "opencode/acme/café@high",
+      "harness": "opencode",
+      "provider": "acme",
+      "endpoint": null,
+      "model": "café",
+      "launch_model": "café",
+      "model_key": "acme/café",
+      "family": "fam",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "usd",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2027-01-10",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "review",
+          "class": "bounded",
+          "status": "provisional",
+          "basis": "smoke",
+          "expires": "2027-03-01"
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 0.7,
+          "output": 3.5,
+          "as_of": "2027-01-01"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/acme/avoided@high",
+      "harness": "claude-code",
+      "provider": "acme",
+      "endpoint": null,
+      "model": "avoided",
+      "launch_model": "avoided",
+      "model_key": "acme/avoided",
+      "family": "naïve",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2027-01-10",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": null,
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/acme/gone@high",
+      "harness": "claude-code",
+      "provider": "acme",
+      "endpoint": null,
+      "model": "gone",
+      "launch_model": "gone",
+      "model_key": "acme/gone",
+      "family": "fam",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "unreachable",
+        "checked": "2027-01-10",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": null,
+        "measured": []
+      }
+    }
+  ],
+  "defaults_review_by": "2027-01-05"
+}

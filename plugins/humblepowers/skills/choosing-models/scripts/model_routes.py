@@ -1,0 +1,1199 @@
+#!/usr/bin/env python3
+"""Choose a model route for a task: read a request and a routes file, write a list.
+
+    python model_routes.py resolve [--request PATH|-] [--now YYYY-MM-DDTHH:MM:SSZ]
+    python model_routes.py check [PATH]
+
+`resolve` writes an ordered list of candidate routes, each with its escalation, or an empty
+list with its reason. It exits 0 when it wrote a response, 2 when the input is not a JSON
+object or the command line is wrong, 1 on an internal error. `check` says whether a routes
+file is one the command can use: 0 or 1. With no routes file the factory table beside this
+skill answers.
+
+The contracts are the JSON Schemas of `../contracts/model-routes.schemas.json`. This file
+needs nothing outside the standard library (Python 3.11 or later), so it validates requests,
+files and policy with its own tables below; the test module holds the two to one corpus.
+
+Where files are found (the first location that is set wins; a file absent there is an
+absent file, never a reason to look in the next location):
+
+    routes file   $MODEL_ROUTES_FILE,   $XDG_CONFIG_HOME/model-routes/routes.json,
+                  ~/.config/model-routes/routes.json
+    local policy  $MODEL_ROUTES_POLICY, $XDG_CONFIG_HOME/model-routes/policy.toml,
+                  ~/.config/model-routes/policy.toml
+
+Layout: pure functions first (validate, load, resolve), then the shell that owns files, streams and
+the command line. Nothing here calls a model or uses the network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import tomllib
+
+FACTORY = Path(__file__).resolve().parent.parent / 'factory-routes.json'
+FILE_SCHEMA = 'model-routes.file/1'
+RULES = 'v1'
+
+CLASSES = ('enumerated', 'bounded', 'open')
+INTENTS = ('economy', 'standard', 'careful')
+ROLE_GROUPS = {
+    'implement': 'code_change',
+    'fix': 'code_change',
+    'mechanical': 'code_change',
+    'review': 'review',
+    'explore': 'explore',
+    'plan': 'plan',
+    'write_public': 'write_public',
+}
+GROUPS = tuple(dict.fromkeys(ROLE_GROUPS.values()))
+ADMITTING = ('provisional', 'inherited', 'qualified')  # weakest first
+NEAREST_INTENT = ('standard', 'careful', 'economy')
+CONTEXT_DEFAULTS = {
+    'launch': 'subagent',
+    'exclude_families': [],
+    'avoid_families': [],
+    'spent_usd': 0,
+}
+ROUTE_PARTS = (
+    'harness',
+    'provider',
+    'endpoint',
+    'model',
+    'launch_model',
+    'model_key',
+    'family',
+    'effort',
+    'currency',
+)
+COUNTERS = ('reach', 'expired', 'stale', 'data', 'role_class', 'effort', 'families', 'ceiling')
+WARNINGS = (
+    'data_assumed_private',
+    'no_judge',
+    'registry_stale',
+    'cost_unknown',
+    'effort_substituted',
+    'headroom_assumed',
+    'daily_spend_unknown',
+    'factory_table',
+    'class_raised',
+    'subscription_waiting',
+    'defaults_review_due',
+    'failed_route_unknown',
+)
+EMPTY_REASONS = (
+    'no_route_in_reach',
+    'no_route_for_data',
+    'no_route_for_role_class',
+    'no_route_for_effort',
+    'only_excluded_families',
+    'above_ceiling',
+    'incomplete_measure',
+    'unknown_file_version',
+    'invalid_file',
+    'subscription_exhausted',
+    'registry_stale',
+    'escalation_exhausted',
+)
+
+
+class RefusalError(Exception):
+    """A file the command cannot use: the empty reason and its detail."""
+
+    def __init__(self, reason: str, detail: dict):
+        super().__init__(detail.get('message', reason))
+        self.reason = reason
+        self.detail = detail
+
+
+# --- Validation. A check takes a value and its place and returns the problems found. ---
+
+Check = Callable[[object, str], list[str]]
+
+
+def _same(value: object, allowed: object) -> bool:
+    """Equality of JSON values: 1.0 equals 1, and true equals neither."""
+    return isinstance(value, bool) == isinstance(allowed, bool) and value == allowed
+
+
+def _one_of(*allowed: object) -> Check:
+    names = ', '.join(json.dumps(a) for a in allowed)
+
+    def check(value, where):
+        return [] if any(_same(value, a) for a in allowed) else [f'{where}: not one of {names}']
+
+    return check
+
+
+def _text(least: int = 0, pattern: str | None = None) -> Check:
+    def check(value, where):
+        if not isinstance(value, str):
+            return [f'{where}: not a string']
+        if len(value) < least:
+            return [f'{where}: shorter than {least}']
+        if pattern and not re.fullmatch(pattern, value):
+            return [f'{where}: does not match {pattern}']
+        return []
+
+    return check
+
+
+def _number(least: float | None = None, whole: bool = False) -> Check:
+    kind = 'an integer' if whole else 'a number'
+
+    def check(value, where):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return [f'{where}: not {kind}']
+        if isinstance(value, float) and not math.isfinite(value):
+            return [f'{where}: not a finite number']
+        if whole and value != int(value):
+            return [f'{where}: not {kind}']
+        return [f'{where}: below {least}'] if least is not None and value < least else []
+
+    return check
+
+
+def _flag(value: object, where: str) -> list[str]:
+    return [] if isinstance(value, bool) else [f'{where}: not a boolean']
+
+
+def _or_null(inner: Check) -> Check:
+    return lambda value, where: [] if value is None else inner(value, where)
+
+
+def _list(item: Check, least: int = 0) -> Check:
+    def check(value, where):
+        if not isinstance(value, list):
+            return [f'{where}: not a list']
+        if len(value) < least:
+            return [f'{where}: fewer than {least} items']
+        return [p for i, v in enumerate(value) for p in item(v, f'{where}[{i}]')]
+
+    return check
+
+
+def _object(required: Mapping[str, Check], optional: Mapping[str, Check] | None = None) -> Check:
+    known = {**required, **(optional or {})}
+
+    def check(value, where):
+        if not isinstance(value, dict):
+            return [f'{where or "the document"}: not an object']
+        place = f'{where}.' if where else ''
+        problems = [f'{place}{key}: missing' for key in required if key not in value]
+        for key, item in value.items():
+            if key in known:
+                problems += known[key](item, place + key)
+            else:
+                problems.append(f'{place}{key}: unknown key')
+        return problems
+
+    return check
+
+
+_TEXT = _text()
+_TEXTS = _list(_TEXT)
+_CLASS = _one_of(*CLASSES)
+_MONEY = _number(0)
+_DAYS = _number(1, whole=True)
+_CURRENCY = _one_of('subscription', 'usd')
+_DATA = _one_of('public', 'private')
+
+_MEASURE = _object(
+    {
+        'role': _one_of(*ROLE_GROUPS),
+        'class': _CLASS,
+        'effort': _one_of(*INTENTS),
+        'reversible': _flag,
+        'public': _flag,
+        'judge': _one_of('independent_gate', 'agent_review', 'none'),
+        'attempt': _one_of('first', 'repair', 'escalation'),
+    },
+    {
+        'answers': _object({'open_decision': _flag, 'itemised': _flag}),
+        'failed_route': _TEXT,
+        'failed_class': _CLASS,
+        'failed_model_key': _TEXT,
+        'second_reader': _flag,
+    },
+)
+_CONTEXT = _object(
+    {'environment': _text(least=1), 'harnesses': _list(_TEXT, least=1)},
+    {
+        'launch': _one_of('subagent', 'main_session'),
+        'data': _DATA,
+        'exclude_families': _TEXTS,
+        'avoid_families': _TEXTS,
+        'subscription_headroom': _flag,
+        'max_usd': _MONEY,
+        'spent_usd': _MONEY,
+        'spent_today_usd': _MONEY,
+        'task_ref': _text(pattern=r'[A-Za-z0-9._:/#-]{1,80}'),
+    },
+)
+_REQUEST = _object(
+    {'measure': _MEASURE, 'context': _CONTEXT}, {'schema': _one_of('model-routes.request/1')}
+)
+
+_POLICY = _object(
+    {},
+    {
+        'ceilings': _object({}, {'per_task_usd': _MONEY, 'per_day_usd': _MONEY}),
+        'order': _object(
+            {}, {'subscription_first': _flag, 'unknown_cost': _one_of('warn', 'exclude')}
+        ),
+        'headroom': _object({}, {'assume_when_absent': _flag}),
+        'families': _object({}, {'exclude': _TEXTS, 'avoid': _TEXTS}),
+        'stale_file': _object(
+            {}, {'after_days': _DAYS, 'mode': _one_of('defaults_only', 'warn', 'refuse')}
+        ),
+        'evidence': _object({}, {'validity_days': _DAYS}),
+        'defaults': _object({}, {'review_days': _DAYS}),
+        'qualification': _object(
+            {},
+            {
+                'tasks_per_class': _number(1, whole=True),
+                'pass_min': _number(0, whole=True),
+                'floor': _number(),
+                'confidence': _number(),
+            },
+        ),
+        'gate_exception': _object({}, {'enabled': _flag, 'order': _one_of('after', 'first')}),
+        'escalation': _object({}, {'max': _one_of(0, 1)}),
+        'effort': _object({}, {'fallback': _one_of('report', 'nearest')}),
+        'class_floor': _object({}, dict.fromkeys((*ROLE_GROUPS, 'repair'), _CLASS)),
+        'review': _object({}, {'second_reader': _one_of('on_request', 'never')}),
+        'verify': _object({}, {'max_list_age_days': _DAYS}),
+        'hook': _object(
+            {}, {'mode': _one_of('off', 'observe', 'deny'), 'exempt_agent_types': _TEXTS}
+        ),
+    },
+)
+
+_GRANT = _object(
+    {
+        'roles': _one_of('*', *GROUPS),
+        'class': _CLASS,
+        'status': _one_of('candidate', *ADMITTING, 'failed', 'retired'),
+        'basis': _one_of('operating_default', 'smoke', 'qualification', None),
+        'expires': _or_null(_TEXT),
+    },
+    {
+        'tasks': _number(0, whole=True),
+        'passed': _number(0, whole=True),
+        'record': _TEXT,
+        'tested': _TEXT,
+    },
+)
+_COST = _object(
+    {
+        'list_usd_per_mtok': _or_null(
+            _object({'input': _number(), 'output': _number(), 'as_of': _TEXT})
+        ),
+        'measured': _list(
+            _object(
+                {
+                    'role_group': _one_of(*GROUPS),
+                    'class': _CLASS,
+                    'usd_per_accepted_task': _MONEY,
+                    'accepted_tasks': _number(1, whole=True),
+                    'source': _one_of('production', 'qualification'),
+                }
+            )
+        ),
+    }
+)
+_ROUTE = _object(
+    {
+        'id': _TEXT,
+        'harness': _TEXT,
+        'provider': _TEXT,
+        'endpoint': _or_null(_TEXT),
+        'model': _TEXT,
+        'launch_model': _TEXT,
+        'model_key': _TEXT,
+        'family': _TEXT,
+        'effort': _TEXT,
+        'intent': _one_of(*INTENTS),
+        'currency': _CURRENCY,
+        'data': _list(_DATA),
+        'main_session_only': _flag,
+        'reach': _object(
+            {
+                'status': _one_of('reachable', 'unreachable'),
+                'checked': _TEXT,
+                'expires': _or_null(_TEXT),
+            }
+        ),
+        'grants': _list(_GRANT),
+        'cost': _COST,
+    }
+)
+_FILE = _object(
+    {
+        'schema': _one_of(FILE_SCHEMA),
+        'registry': _TEXT,
+        'source_commit': _TEXT,
+        'environment': _TEXT,
+        'rules': _TEXT,
+        'policy': _POLICY,
+        'routes': _list(_ROUTE),
+    },
+    {'generated': _one_of(True), 'defaults_review_by': _or_null(_TEXT)},
+)
+
+
+def request_problems(value: object) -> list[str]:
+    """What keeps a value from being a `model-routes.request/1`."""
+    problems = _REQUEST(value, '')
+    measure = value.get('measure') if isinstance(value, dict) else None
+    if isinstance(measure, dict) and measure.get('attempt') == 'escalation':
+        problems += [
+            f'measure.{key}: missing, and attempt is escalation'
+            for key in ('failed_route', 'failed_class')
+            if key not in measure
+        ]
+    return problems
+
+
+def file_problems(value: object) -> list[str]:
+    """What keeps a value from being a `model-routes.file/1`."""
+    return _FILE(value, '')
+
+
+def policy_problems(value: object) -> list[str]:
+    """What keeps a value from being the `policy` of a `model-routes.file/1`."""
+    return _POLICY(value, '')
+
+
+# --- Dates. Every comparison is between UTC days. ---
+
+_STAMP = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z'
+
+
+def utc_day(text: str) -> date:
+    """The UTC day of `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ`; ValueError on another form."""
+    if re.fullmatch(_STAMP, text, re.ASCII):
+        return parse_now(text).date()
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', text, re.ASCII):
+        return date.fromisoformat(text)
+    raise ValueError(f'{text!r} is not a date')
+
+
+def parse_now(text: str) -> datetime:
+    if not re.fullmatch(_STAMP, text, re.ASCII):
+        raise ValueError(f'{text!r} is not YYYY-MM-DDTHH:MM:SSZ')
+    return datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+
+
+def unusable_values(table: dict) -> list[str]:
+    """Values a valid file may hold by its schema and the rules cannot read: a date that is
+    no date, and an admitting grant that says no basis."""
+    dates = [
+        ('registry', table['registry']),
+        ('defaults_review_by', table.get('defaults_review_by')),
+    ]
+    problems = []
+    for i, route in enumerate(table['routes']):
+        dates.append((f'routes[{i}].reach.expires', route['reach']['expires']))
+        for j, grant in enumerate(route['grants']):
+            place = f'routes[{i}].grants[{j}]'
+            dates.append((f'{place}.expires', grant['expires']))
+            if grant['status'] in ADMITTING and grant['basis'] is None:
+                problems.append(f'{place}.basis: null on a grant that admits')
+    for place, text in dates:
+        try:
+            if text is not None:
+                utc_day(text)
+        except ValueError:
+            problems.append(f'{place}: not a date')
+    return problems
+
+
+# --- Reading what the shell hands over as bytes. ---
+
+
+def parse_json(data: bytes) -> object:
+    """Strict UTF-8 JSON: no byte-order mark, no NaN, nothing UTF-8 cannot write back.
+    ValueError otherwise."""
+
+    def constant(token):
+        raise ValueError(f'{token} is not a JSON value')
+
+    def number(token):
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError(f'{token} is out of range')
+        return value
+
+    try:
+        value = json.loads(data.decode('utf-8'), parse_constant=constant, parse_float=number)
+        json.dumps(value, ensure_ascii=False).encode('utf-8')
+    except RecursionError:
+        raise ValueError('nested too deeply') from None
+    return value
+
+
+def parse_table(data: bytes) -> dict:
+    """The routes file of these bytes; RefusalError when the command cannot use it."""
+
+    def invalid(message: str) -> RefusalError:
+        return RefusalError('invalid_file', {'file': 'routes', 'message': message})
+
+    try:
+        table = parse_json(data)
+    except ValueError:
+        raise invalid('not valid UTF-8 JSON') from None
+    schema = table.get('schema') if isinstance(table, dict) else None
+    if isinstance(schema, str) and schema != FILE_SCHEMA:
+        message = f'the file is {schema!a}; this command reads {FILE_SCHEMA}'
+        detail = {'file': 'routes', 'schema': schema, 'message': message}
+        raise RefusalError('unknown_file_version', detail)
+    problems = file_problems(table) or unusable_values(table)
+    if problems:
+        raise invalid('; '.join(problems))
+    return table
+
+
+def parse_policy(data: bytes) -> dict:
+    """The machine-local policy file of these bytes: the tables of `policy`, at top level."""
+    message = 'not valid UTF-8 TOML'
+    try:
+        policy = tomllib.loads(data.decode('utf-8'))
+        problems = policy_problems(policy)
+        message = '; '.join(problems)
+    except (ValueError, RecursionError):
+        problems = [message]
+    if problems:
+        raise RefusalError('invalid_file', {'file': 'policy', 'message': message})
+    return policy
+
+
+# --- What a resolution reads: the routes and the policy in force. ---
+
+
+@dataclass(frozen=True)
+class Table:
+    """The routes and what the rules read about their file. The factory table has no
+    environment, no date and no commit: it matches any environment and is never stale."""
+
+    routes: list[dict]
+    environment: str | None = None
+    registry: str | None = None
+    source_commit: str | None = None
+    schema: str | None = None
+    review_by: str | None = None
+
+    @property
+    def is_factory(self) -> bool:
+        return self.schema is None
+
+
+@dataclass(frozen=True)
+class Setup:
+    """The table and the merged policy, or why there is none."""
+
+    table: Table
+    policy: dict
+    refusal: RefusalError | None = None
+
+
+def merge_policy(*layers: dict) -> dict:
+    """The layers merged key by key, later ones winning; a table is never replaced whole."""
+    merged: dict = {}
+    for layer in layers:
+        for name, keys in layer.items():
+            merged[name] = {**merged.get(name, {}), **keys}
+    return merged
+
+
+def load_setup(
+    factory: dict,
+    routes: bytes | RefusalError | None,
+    policy: bytes | RefusalError | None,
+) -> Setup:
+    """The setup of these files. None is an absent file: the factory table, or no local
+    layer. A refused policy file leaves the shipped defaults alone in force."""
+    shipped, refusals = factory['policy'], []
+    table, block, local = Table(factory['routes']), {}, {}
+    try:
+        if routes is not None:
+            data = parse_table(_bytes(routes))
+            block = data['policy']
+            table = Table(
+                routes=data['routes'],
+                environment=data['environment'],
+                registry=data['registry'],
+                source_commit=data['source_commit'],
+                schema=data['schema'],
+                review_by=data.get('defaults_review_by'),
+            )
+    except RefusalError as refusal:
+        table = Table([], schema=refusal.detail.get('schema'))
+        refusals.append(refusal)
+    try:
+        if policy is not None:
+            local = parse_policy(_bytes(policy))
+        merged = merge_policy(shipped, block, local)
+    except RefusalError as refusal:
+        merged = merge_policy(shipped)
+        refusals.append(refusal)
+    return Setup(table, merged, refusals[0] if refusals else None)
+
+
+def _bytes(source: bytes | RefusalError) -> bytes:
+    if isinstance(source, RefusalError):
+        raise source
+    return source
+
+
+# --- The steps of `resolve`. Each takes the entries that reached it and returns those that
+# stay; it counts what it removes, and names the empty reason when it leaves none. ---
+
+
+@dataclass(frozen=True)
+class Ask:
+    """One resolution's input: a canonical request, the setup and the day."""
+
+    measure: dict
+    context: dict
+    table: Table
+    policy: dict
+    today: date
+
+    @property
+    def group(self) -> str:
+        return ROLE_GROUPS[self.measure['role']]
+
+    @property
+    def escalating(self) -> bool:
+        return self.measure['attempt'] == 'escalation'
+
+    @property
+    def file_age(self) -> int | None:
+        """Days since the registry's date, when that makes the file stale."""
+        if self.table.registry is None:
+            return None
+        age = (self.today - utc_day(self.table.registry)).days
+        return age if age > self.policy['stale_file']['after_days'] else None
+
+    def passed(self, day: str | None) -> bool:
+        """A date is in force through its own day."""
+        return day is not None and utc_day(day) < self.today
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A route on its way through the steps, with the grants that still count."""
+
+    route: dict
+    grants: tuple[dict, ...] = ()
+    grant: dict | None = None  # the one that admitted it, from step 4 on
+    first_attempt_only: bool = False
+    second_reader: bool = False
+
+    @property
+    def on_subscription(self) -> bool:
+        return self.route['currency'] == 'subscription'
+
+
+@dataclass
+class Run:
+    """What a resolution found: the response's variable half."""
+
+    effective_class: str | None = None
+    class_basis: str | None = None
+    candidates: list[dict] = field(default_factory=list)
+    waiting: list[dict] = field(default_factory=list)
+    excluded: dict[str, int] = field(default_factory=lambda: dict.fromkeys(COUNTERS, 0))
+    warnings: dict[str, dict | None] = field(default_factory=dict)
+    empty_reason: str | None = None
+    empty_detail: dict | None = None
+
+    @classmethod
+    def refused(cls, reason: str, detail: dict) -> Run:
+        """What a request refused at step 0 gets: a reason and nothing else."""
+        return cls(empty_reason=reason, empty_detail=detail)
+
+    def keep(self, entries, counter: str, reason: str, test) -> list[Entry]:
+        kept = [entry for entry in entries if test(entry)]
+        self.excluded[counter] += len(entries) - len(kept)
+        if not kept:
+            self.empty_reason = reason
+        return kept
+
+
+def effective_class(ask: Ask, run: Run) -> None:
+    """The class the rules use. It depends on the request and the policy alone."""
+    measure = ask.measure
+    if measure['role'] == 'review':
+        stakes = measure['public'] or not measure['reversible']
+        start, basis = ('open' if stakes else 'bounded'), 'review_stakes'
+    else:
+        start, basis = measure['class'], 'measure'
+    cls = _higher(start, class_floor(ask))
+    if cls != start:
+        basis = 'floor'
+        run.warnings['class_raised'] = {'from': start, 'to': cls}
+    if ask.escalating and measure['failed_class'] != 'open':
+        raised = _higher(cls, CLASSES[_rank(measure['failed_class']) + 1])
+        if raised != cls:
+            cls, basis = raised, 'escalation'
+    run.effective_class, run.class_basis = cls, basis
+
+
+def class_floor(ask: Ask) -> str:
+    """The floor that applies: the role's, and that of repairs after a first attempt."""
+    floors = ask.policy['class_floor']
+    floor = floors.get(ask.measure['role'], CLASSES[0])
+    if ask.measure['attempt'] in ('repair', 'escalation'):
+        floor = _higher(floor, floors.get('repair', CLASSES[0]))
+    return floor
+
+
+def _rank(cls: str) -> int:
+    return CLASSES.index(cls)
+
+
+def _higher(one: str, other: str) -> str:
+    return max(one, other, key=_rank)
+
+
+def standing_warnings(ask: Ask, run: Run) -> None:
+    """The warnings that the request and the file give by themselves, whatever the steps
+    leave: a list that empties early still says them."""
+    if ask.table.is_factory:
+        run.warnings['factory_table'] = None
+    if ask.passed(ask.table.review_by):
+        run.warnings['defaults_review_due'] = {'defaults_review_by': ask.table.review_by}
+    if ask.file_age is not None and ask.policy['stale_file']['mode'] != 'refuse':
+        run.warnings['registry_stale'] = {'age_days': ask.file_age}
+    if 'data' not in ask.context:
+        run.warnings['data_assumed_private'] = None
+    if ask.measure['judge'] == 'none':
+        run.warnings['no_judge'] = None
+
+
+def step_reach(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    here = ask.table.is_factory or ask.table.environment == ask.context['environment']
+    main_session = ask.context['launch'] == 'main_session'
+
+    def reachable(entry: Entry) -> bool:
+        route, reach = entry.route, entry.route['reach']
+        return (
+            here
+            and route['harness'] in ask.context['harnesses']
+            and reach['status'] == 'reachable'
+            and not ask.passed(reach['expires'])
+            and (main_session or not route['main_session_only'])
+        )
+
+    return run.keep(entries, 'reach', 'no_route_in_reach', reachable)
+
+
+def step_grants(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    mode = ask.policy['stale_file']['mode'] if ask.file_age is not None else None
+    if mode == 'refuse':
+        run.empty_detail = {'age_days': ask.file_age}
+        return run.keep(entries, 'stale', 'registry_stale', lambda entry: False)
+    kept = []
+    for entry in entries:
+        # A route whose grants never admit goes on, and leaves at step 4.
+        admitting = [g for g in entry.route['grants'] if g['status'] in ADMITTING]
+        current = [g for g in admitting if not ask.passed(g['expires'])]
+        counted = [
+            g for g in current if mode != 'defaults_only' or g['basis'] == 'operating_default'
+        ]
+        if admitting and not current:
+            run.excluded['expired'] += 1
+        elif current and not counted:
+            run.excluded['stale'] += 1
+        else:
+            kept.append(replace(entry, grants=tuple(counted)))
+    if not kept and run.excluded['stale']:
+        run.empty_reason, run.empty_detail = 'registry_stale', {'age_days': ask.file_age}
+    elif not kept:
+        run.empty_reason = 'no_route_for_role_class'
+        run.empty_detail = {'cause': 'all_grants_expired'}
+    return kept
+
+
+def step_data(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    data = ask.context.get('data', 'private')
+    return run.keep(entries, 'data', 'no_route_for_data', lambda e: data in e.route['data'])
+
+
+def step_role_class(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    exhausted = ask.escalating and ask.measure['failed_class'] == 'open'
+    failed_key = failed_model_key(ask, run) if ask.escalating else None
+
+    def stays(entry: Entry) -> bool:
+        return entry.grant is not None and not exhausted and entry.route['model_key'] != failed_key
+
+    admitted = [admit(ask, run.effective_class, entry) for entry in entries]
+    reason = 'escalation_exhausted' if exhausted else 'no_route_for_role_class'
+    return run.keep(admitted, 'role_class', reason, stays)
+
+
+def failed_model_key(ask: Ask, run: Run) -> str | None:
+    """The key of the model that failed, from the request or from the file's own route."""
+    if 'failed_model_key' in ask.measure:
+        return ask.measure['failed_model_key']
+    failed = ask.measure['failed_route']
+    for route in ask.table.routes:
+        if route['id'] == failed:
+            return route['model_key']
+    run.warnings['failed_route_unknown'] = {'failed_route': failed}
+    return None
+
+
+def admit(ask: Ask, cls: str, entry: Entry) -> Entry:
+    """The entry with the grant that admits it, or as it came when none does.
+
+    A full admission counts before an exception; then the exact role group before `*`, the
+    lowest class, and qualified before inherited before provisional."""
+    grants = sorted(
+        (g for g in entry.grants if g['roles'] in (ask.group, '*')),
+        key=lambda g: (g['roles'] == '*', _rank(g['class']), -ADMITTING.index(g['status'])),
+    )
+    for grant in grants:
+        if grant['status'] != 'provisional' and _rank(grant['class']) >= _rank(cls):
+            return replace(entry, grant=grant)
+    for grant in grants:
+        if gate_exception(ask, cls, grant):
+            return replace(entry, grant=grant, first_attempt_only=True)
+        if second_reader(ask, grant):
+            return replace(entry, grant=grant, first_attempt_only=True, second_reader=True)
+    return entry
+
+
+def gate_exception(ask: Ask, cls: str, grant: dict) -> bool:
+    """A first attempt under an independent gate, on work that can be undone, may take a route
+    that is only provisional, or one admitted a class below (never below the floor)."""
+    measure = ask.measure
+    if not (
+        ask.policy['gate_exception']['enabled']
+        and measure['judge'] == 'independent_gate'
+        and measure['reversible']
+        and measure['attempt'] == 'first'
+    ):
+        return False
+    if grant['status'] == 'provisional':
+        return ask.group != 'review' and _rank(grant['class']) >= _rank(cls)
+    one_below = _rank(grant['class']) == _rank(cls) - 1
+    return one_below and _rank(grant['class']) >= _rank(class_floor(ask))
+
+
+def second_reader(ask: Ask, grant: dict) -> bool:
+    """A provisional route may give a review a second reading when the request asks for one."""
+    return (
+        ask.measure.get('second_reader', False)
+        and ask.measure['role'] == 'review'
+        and ask.measure['attempt'] == 'first'
+        and ask.policy['review']['second_reader'] == 'on_request'
+        and grant['status'] == 'provisional'
+        and _rank(grant['class']) >= _rank('bounded')
+    )
+
+
+def step_effort(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    asked = ask.measure['effort']
+    present = {entry.route['intent'] for entry in entries}
+    used = asked
+    if asked not in present and ask.policy['effort']['fallback'] == 'nearest':
+        used = next(intent for intent in NEAREST_INTENT if intent in present)
+        run.warnings['effort_substituted'] = {'asked': asked, 'used': used}
+    kept = run.keep(entries, 'effort', 'no_route_for_effort', lambda e: e.route['intent'] == used)
+    if not kept:
+        run.empty_detail = {'available_intents': [i for i in INTENTS if i in present]}
+    return kept
+
+
+def step_families(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    out = {*ask.context['exclude_families'], *ask.policy['families']['exclude']}
+    return run.keep(
+        entries, 'families', 'only_excluded_families', lambda e: e.route['family'] not in out
+    )
+
+
+def step_money(ask: Ask, run: Run, entries: list[Entry]) -> list[Entry]:
+    """The subscription's headroom, the ceiling left, and the order of the list."""
+    entries = sorted(entries, key=lambda entry: order_key(ask, run.effective_class, entry))
+    assumed = ask.policy['headroom']['assume_when_absent']
+    if not ask.context.get('subscription_headroom', assumed):
+        run.waiting = [
+            {'route': entry.route['id'], 'reason': 'subscription_exhausted'}
+            for entry in entries
+            if entry.on_subscription
+        ]
+        entries = [entry for entry in entries if not entry.on_subscription]
+    left = ceiling_left(ask)
+
+    def affordable(entry: Entry) -> bool:
+        if entry.on_subscription:
+            return True
+        if left <= 0:
+            return False
+        cost = measured_cost(ask, run.effective_class, entry.route)
+        if cost is None:
+            return ask.policy['order']['unknown_cost'] == 'warn'
+        return _decimal(cost) <= left
+
+    reason = 'subscription_exhausted' if run.waiting else 'above_ceiling'
+    kept = run.keep(entries, 'ceiling', reason, affordable)
+    money = [entry.route for entry in kept if not entry.on_subscription]
+    unknown = [r['id'] for r in money if measured_cost(ask, run.effective_class, r) is None]
+    if kept and run.waiting:
+        run.warnings['subscription_waiting'] = None
+    if len(money) < len(kept) and 'subscription_headroom' not in ask.context:
+        run.warnings['headroom_assumed'] = None
+    if money and 'spent_today_usd' not in ask.context:
+        run.warnings['daily_spend_unknown'] = None
+    if unknown:
+        run.warnings['cost_unknown'] = {'routes': unknown}
+    return kept
+
+
+def ceiling_left(ask: Ask) -> Decimal:
+    """What this task may still spend: its own ceiling less what it spent, and never more than
+    the day's ceiling less the day's spend."""
+    ceilings, context = ask.policy['ceilings'], ask.context
+    task = _decimal(ceilings['per_task_usd'])
+    if 'max_usd' in context:
+        task = min(task, _decimal(context['max_usd']))
+    day = _decimal(ceilings['per_day_usd']) - _decimal(context.get('spent_today_usd', 0))
+    return min(task - _decimal(context['spent_usd']), day)
+
+
+def _decimal(number: float) -> Decimal:
+    """The number as it was written, so that 5 less 4.9 leaves 0.1."""
+    return Decimal(str(number))
+
+
+def measured_cost(ask: Ask, cls: str, route: dict) -> float | None:
+    """The cost per accepted task measured for this role group and this class, or None."""
+    for row in route['cost']['measured']:
+        if (row['role_group'], row['class']) == (ask.group, cls):
+            return row['usd_per_accepted_task']
+    return None
+
+
+def order_key(ask: Ask, cls: str, entry: Entry) -> tuple:
+    """The order of the list, each part ascending; the identifier makes it total."""
+    route = entry.route
+    cost = None if entry.on_subscription else measured_cost(ask, cls, route)
+    price = route['cost']['list_usd_per_mtok'] or {'output': None, 'input': None}
+    return (
+        is_avoided(ask, route),
+        entry.second_reader,
+        entry.on_subscription != ask.policy['order']['subscription_first'],
+        entry.first_attempt_only and ask.policy['gate_exception']['order'] == 'after',
+        _rank(entry.grant['class']),
+        _none_last(cost),
+        _none_last(price['output']),
+        _none_last(price['input']),
+        route['id'],
+    )
+
+
+def _none_last(number: float | None) -> tuple:
+    return (number is None, number or 0)
+
+
+def is_avoided(ask: Ask, route: dict) -> bool:
+    return route['family'] in {*ask.context['avoid_families'], *ask.policy['families']['avoid']}
+
+
+STEPS = (
+    step_reach,
+    step_grants,
+    step_data,
+    step_role_class,
+    step_effort,
+    step_families,
+    step_money,
+)
+
+
+# --- From the steps to a response. ---
+
+
+def run_steps(ask: Ask) -> Run:
+    """Apply the steps in order, up to the first that leaves no route."""
+    run = Run()
+    effective_class(ask, run)
+    standing_warnings(ask, run)
+    entries = [Entry(route) for route in ask.table.routes]
+    for step in STEPS:
+        entries = step(ask, run, entries)
+        if not entries:
+            break
+    run.candidates = [candidate(ask, run.effective_class, entry) for entry in entries]
+    return run
+
+
+def candidate(ask: Ask, cls: str, entry: Entry) -> dict:
+    """The entry as the response lists it, but for its escalation."""
+    route, grant = entry.route, entry.grant
+    cost = None if entry.on_subscription else measured_cost(ask, cls, route)
+    known = 'subscription' if entry.on_subscription else 'unknown' if cost is None else 'measured'
+    marks = {'avoided': is_avoided(ask, route), 'second_reader': entry.second_reader}
+    return {
+        'route': route['id'],
+        **{key: route[key] for key in ROUTE_PARTS},
+        'status': grant['status'],
+        'basis': grant['basis'],
+        'class': grant['class'],
+        'expected_cost_usd': cost,
+        'cost_basis': known,
+        'first_attempt_only': entry.first_attempt_only,
+        'reason': admission_reason(ask, cls, entry, known),
+        **{key: True for key, holds in marks.items() if holds},
+    }
+
+
+def admission_reason(ask: Ask, cls: str, entry: Entry, cost_basis: str) -> str:
+    grant = entry.grant
+    if entry.second_reader:
+        return 'provisional, as a second reader only'
+    if entry.first_attempt_only:
+        how = 'provisional' if grant['status'] == 'provisional' else 'one class below'
+        return f'{how}, first attempt under an independent gate'
+    above = grant['class'] != cls
+    asked = 'asked' if cls == ask.measure['class'] else 'required'
+    if grant['basis'] == 'operating_default':
+        said = f'operating default {"above" if above else "at"} the class {asked}'
+    else:
+        said = f'{grant["status"]} for {ask.group.replace("_", " ")}'
+        said += f' above the class {asked}' if above else ''
+    return said + {'measured': ', within the ceiling', 'unknown': ', cost unknown'}.get(
+        cost_basis, ''
+    )
+
+
+def escalation(ask: Ask, failed: dict) -> dict:
+    """Where to go once when this candidate fails its gate: the first candidate of the same
+    request asked again as an escalation from it."""
+    if ask.escalating or ask.policy['escalation']['max'] == 0:
+        return {'route': None, 'empty_reason': 'already_escalated'}
+    if failed['class'] == 'open':
+        return {'route': None, 'empty_reason': 'open_class'}
+    measure = {
+        **ask.measure,
+        'attempt': 'escalation',
+        'failed_route': failed['route'],
+        'failed_class': failed['class'],
+        'failed_model_key': failed['model_key'],
+    }
+    run = run_steps(replace(ask, measure=measure))
+    if not run.candidates:
+        return {'route': None, 'empty_reason': run.empty_reason}
+    return {key: run.candidates[0][key] for key in ('route', 'status', 'class', 'currency')}
+
+
+def answer(raw: dict, setup: Setup, now: datetime) -> dict:
+    """The response to a request as received: resolved, or refused at step 0."""
+    problems = request_problems(raw) or contradictions(raw)
+    if problems:
+        detail = {'message': '; '.join(problems)}
+        return response(raw, Run.refused('incomplete_measure', detail), setup, now)
+    if setup.refusal:
+        refused = Run.refused(setup.refusal.reason, setup.refusal.detail)
+        return response(raw, refused, setup, now)
+    request = canonical_request(raw)
+    ask = Ask(request['measure'], request['context'], setup.table, setup.policy, now.date())
+    run = run_steps(ask)
+    for listed in run.candidates:
+        listed['escalation'] = escalation(ask, listed)
+    return response(request, run, setup, now)
+
+
+def contradictions(request: dict) -> list[str]:
+    """The two class questions, when the request answers them, must give its class."""
+    answers = request['measure'].get('answers')
+    if answers is None:
+        return []
+    follows = 'enumerated' if answers['itemised'] else 'bounded'
+    if answers['open_decision']:
+        follows = 'open'
+    if follows == request['measure']['class']:
+        return []
+    return [f'measure.class: the answers give {follows}']
+
+
+def canonical_request(request: dict) -> dict:
+    """The request with the schema's defaults filled and other absent fields left absent."""
+    return {**request, 'context': {**CONTEXT_DEFAULTS, **request['context']}}
+
+
+def response(request: dict, run: Run, setup: Setup, now: datetime) -> dict:
+    provenance = {
+        'registry': setup.table.registry,
+        'source_commit': setup.table.source_commit,
+        'rules': RULES,
+        'file_schema': setup.table.schema,
+        'policy_digest': f'sha256:{digest(setup.policy)}',
+    }
+    detail = {} if run.empty_detail is None else {'empty_detail': run.empty_detail}
+    return {
+        'schema': 'model-routes.response/1',
+        'resolved_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'request': request,
+        'candidates': run.candidates,
+        'waiting': run.waiting,
+        'effective_class': run.effective_class,
+        'class_basis': run.class_basis,
+        'excluded': run.excluded,
+        'warnings': [
+            {'code': code, **({'detail': run.warnings[code]} if run.warnings[code] else {})}
+            for code in WARNINGS
+            if code in run.warnings
+        ],
+        'empty_reason': run.empty_reason,
+        **detail,
+        'provenance': provenance,
+        'prediction_id': prediction_id(request, provenance),
+    }
+
+
+def prediction_id(request: dict, provenance: dict) -> str:
+    """A digest of the resolution: the same request against the same file and policy has the
+    same identifier on every system, whenever it is asked."""
+    parts = ('policy_digest', 'registry', 'rules', 'source_commit')
+    return 'p-' + digest({**{key: provenance[key] for key in parts}, 'request': request})[:12]
+
+
+def digest(value: object) -> str:
+    text = json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+# --- The shell: files, streams, the command line. ---
+
+LOCATIONS = {
+    'routes': ('MODEL_ROUTES_FILE', 'routes.json'),
+    'policy': ('MODEL_ROUTES_POLICY', 'policy.toml'),
+}
+
+
+def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
+    """Where the file of this kind is, by the first variable that is set and not empty."""
+    variable, name = LOCATIONS[kind]
+    if env.get(variable):
+        return Path(env[variable])
+    base = env.get('XDG_CONFIG_HOME')
+    return (Path(base) if base else home() / '.config') / 'model-routes' / name
+
+
+def read_source(kind: str, env: Mapping[str, str]) -> bytes | RefusalError | None:
+    """The bytes of the file of this kind; None when it is absent. One that is there and cannot
+    be read is refused, since answering from the defaults would hide it."""
+    path = locate(kind, env, Path.home)
+    try:
+        return path.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError:
+        return RefusalError('invalid_file', {'file': kind, 'message': 'cannot be read'})
+
+
+def read_request(source: str) -> dict:
+    """The request as received, from a path or `-`; ValueError when it is no JSON object."""
+    try:
+        data = sys.stdin.buffer.read() if source == '-' else Path(source).read_bytes()
+    except OSError as exc:
+        raise ValueError(exc.strerror or 'cannot be read') from None
+    request = parse_json(data)
+    if not isinstance(request, dict):
+        raise ValueError('not a JSON object')
+    return request
+
+
+def command_resolve(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    try:
+        request = read_request(args.request)
+    except ValueError as exc:
+        warn(f'request {args.request}: {exc}')
+        return 2
+    setup = load_setup(
+        json.loads(FACTORY.read_text(encoding='utf-8')),
+        read_source('routes', env),
+        read_source('policy', env),
+    )
+    if setup.refusal:
+        kind = setup.refusal.detail['file']
+        warn(f'{kind} file {locate(kind, env, Path.home)}: {setup.refusal}')
+    result = answer(request, setup, args.now or datetime.now(timezone.utc))
+    emit(json.dumps(result, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
+    return 0
+
+
+def command_check(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    path = args.path or locate('routes', env, Path.home)
+    try:
+        parse_table(path.read_bytes())
+    except OSError as exc:
+        warn(f'{path}: {exc.strerror or "cannot be read"}')
+        return 1
+    except RefusalError as refusal:
+        warn(f'{path}: {refusal}')
+        return 1
+    emit(f'ok: {path}\n')
+    return 0
+
+
+def emit(text: str) -> None:
+    """Standard output as bytes: UTF-8 and LF whatever the platform's text mode does."""
+    sys.stdout.buffer.write(text.encode('utf-8'))
+    sys.stdout.buffer.flush()
+
+
+def warn(message: str) -> None:
+    print(f'model-routes: {message}', file=sys.stderr)
+
+
+def _clock(text: str) -> datetime:
+    try:
+        return parse_now(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog='model_routes.py', allow_abbrev=False)
+    commands = parser.add_subparsers(dest='command', required=True)
+    resolve = commands.add_parser('resolve', help='list the routes a request may take, in order')
+    resolve.add_argument('--request', default='-', metavar='PATH', help='default: standard input')
+    resolve.add_argument('--now', type=_clock, metavar='TIME', help='default: the system clock')
+    resolve.add_argument('--no-record', action='store_true', help='leave no line in the ledger')
+    resolve.set_defaults(run=command_resolve)
+    check = commands.add_parser('check', help='say whether a routes file can be used')
+    check.add_argument('path', nargs='?', type=Path, help='default: the routes file in use')
+    check.set_defaults(run=command_check)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Diagnostics are ASCII whatever a path or a key holds.
+    sys.stderr.reconfigure(encoding='ascii', errors='backslashreplace')
+    args = build_parser().parse_args(argv)
+    try:
+        return args.run(args, os.environ)
+    except Exception as exc:
+        warn(f'internal error: {type(exc).__name__}: {exc}')
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
