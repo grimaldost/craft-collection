@@ -61,24 +61,29 @@ one with no baseline.
 A row's status is the cell under the table's `status` header, or under a header that
 has the word (`new status`); a table with no header line is read by its last cell. A
 table whose header names no status column declares no row, so a table of decisions or
-of evidence can cite a row id without moving the row. Ids and statuses are read
-through backticks and bold.
+of evidence can cite a row id without moving the row. A table of decisions with a
+`status` column is read as rows, and `accepted` is an open status: head that column
+`outcome`. Ids and statuses are read through backticks and bold.
+
+The promotion comes before the status, and one column states the status. A table with a
+`promotion` or a second status column (`status` and `new status`) after the status is
+refused: stderr names the doc, and the rows of that table neither open nor close
+anything. Put the columns in that order, or keep the new status alone, and run again.
 
 Where an id names one row for good, a later statement of the id moves that row however
 it is worded: `T` from 67 on in craft-collection's folder, and `E`, `Q`, `SW` and `W`
-in keel's. The folder is known by the target the feedback-targets file registers it
-for, whatever it is called; a folder registered for none is known by its own name.
+in keel's. The folder is known by its own name, `craft-collection` or `keel`.
 Everywhere else an id can be minted twice, so a row is its id with its wording, and a
 reworded row is a second row.
 
 A backlog line, one with cells after its status or none before it, is matched to the
 row it carries by its promotion (whole, or as `--table` cuts it), then by the doc its
 `set by` names, then, when it states no promotion, by being the only open row of that
-id. It changes that row when its status is another; `unchanged`, `carried` or the
-beginning of the status already there changes nothing, and neither does the status the
-row had before this doc, so a pasted line left as printed never undoes a row that
-another table of the doc moves. Rows are read in document order, so an addendum has
-the last word. The one exception is a backlog line tied to no known row by its promotion
+id. It changes that row when its status is another; a bare `unchanged` or `carried`, or
+the beginning of the status already there changes nothing, and neither does the status
+the row had before this doc: a pasted line left as printed never undoes a row that
+another table of the doc moves, and stderr does not name it. Rows are read in document
+order, so an addendum has the last word. The one exception is a backlog line tied to no known row by its promotion
 or its `set by`, above a table that states a new row of the same id: it waits for that
 row, since an outcome table on top of a doc speaks of the rows below it.
 
@@ -89,11 +94,10 @@ first stated with such a status is not listed, and its line is not read either.
 
 stderr counts by doc the table rows that were not read and prints their ids, each once,
 with a list or a range in one cell (`T7a/b`, `T1a-c`, `B18-B26`) spelled out: those with
-an unknown status (on a closed row, only when it names an open one, as `certain -
-proposed` does), several ids in one cell, a status that does not open with a letter, an open status in a table that names no status column, a backlog line that
-could be more than one row or whose promotion is that of no known row, and an open status
-left as printed on a row the doc closes. An id that a later statement reads, in the same
-doc or a later one, is left out. What remains is read by eye. One limit is kept: where an
+an unknown status or none, several ids in one cell, an open status in a table that names
+no status column (a closing one there is not noted), and a backlog line that could be
+more than one row or whose promotion is that of no known row. An id that a later
+statement reads, in the same doc or a later one, is left out. What remains is read by eye. One limit is kept: where an
 id can be minted twice, any later row of that id takes the line out of the note, even
 when it is another row.
 

@@ -173,18 +173,16 @@ tagged.
   an optional lower-case letter, where only `T<n>` rows were read. A feedback folder now
   lists more open rows than before. keel's `E`, `Q`, `SW` and `W` rows are keyed by id, as
   craft-collection's `T` rows from 67 are; every other pair is still keyed by id and
-  description. A `superseded` status closes an id-keyed row only when it names an id that
-  is keyed by id in that folder, and `waiting` is an open status. Rows sort by prefix,
-  number and letter. A folder is keel's or craft-collection's when the feedback-targets
-  file registers it for that target, whatever its name, and by its name when it is
-  registered for none; a relative `feedback_dir` is read under its target's `repo`. The
-  skill's status vocabulary lists `waiting`. A row of any prefix whose status opens
-  "routed" is a routed row, so
-  `coverage` run again on an older document can report route-outs it did not read before.
+  description. A `superseded` status closes an id-keyed row only when it names a `T`, `E`,
+  `Q`, `SW` or `W` id, and `waiting` is an open status. Rows sort by prefix, number and
+  letter. The skill's status vocabulary lists `waiting`. A row of any prefix whose status
+  opens "routed" is a routed row, so `coverage` run again on an older document can report route-outs it did not read before.
 - **A status is read under the table's `status` header** (T410a), where the last cell was
   read whatever its header. A header that has the word (`new status`) counts, and a table
-  with no header line is still read by its last cell. A table whose header names no status
-  column declares no row, so a table of evidence that cites an id no longer replaces the
+  with no header line is still read by its last cell. A table that names a promotion, or a
+  second status, after its status is refused: stderr names the document and says that the
+  promotion comes before the status, and its rows neither open nor close anything.
+  A table whose header names no status column declares no row, so a table of evidence that cites an id no longer replaces the
   status of the row. A row with cells after its status, or none before it, is a backlog
   line: it moves the row it carries, found by its promotion, by its `set by` document or,
   when it states no promotion, by being the only open row of its id, and only when its
@@ -279,15 +277,19 @@ tagged.
 - The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
   counts by document the table rows that open with an id and change nothing though they may
   mean to, and prints their ids, each once and with lists and ranges such as `T7a/b` and
-  `B18-B26` spelled out: several ids in one cell, a status that does
-  not begin with a letter, an open status in any cell under no status header, a backlog
-  line that matches several rows or states the promotion of none, an unknown status on a
-  row that is not closed, or on a closed one when it names an open status, and an open
-  status left as printed on a row the document closes. An id that a later statement reads
+  `B18-B26` spelled out: several ids in one cell, an unknown status or none, an open status
+  in any cell under no status header, and a backlog line that matches several rows or states
+  the promotion of none. An id that a later statement reads
   is left out, even when, where ids can repeat, that statement is of another row. In `references/mechanics.md`, the `T<n>`
   limit on routed status rows.
 - From the opening of `compaction-survival`'s body, "not only in the context window" and
   "is small", to make room for the one-track limit.
+
+### Compatibility
+
+- The hooks digest changes. On opencode, 0.34.0 runs only under a toolframe bridge whose list
+  names this version; a bridge whose list names only an earlier version runs none of its
+  entries and refuses the calls it watches.
 
 ## [0.33.0] - 2026-12-23
 

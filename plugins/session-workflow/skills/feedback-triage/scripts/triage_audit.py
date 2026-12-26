@@ -34,7 +34,7 @@ rows as a Markdown table (id, promotion, home, status, set by) to paste into a
 triage doc: a pasted row restates its row, so it changes nothing until its status
 is edited. A row that opens with an id and cannot be read, or matched to the row it
 means, leaves that row as it was, and stderr names its id unless a later statement of
-the id is read.
+the id is read. In a table with no `status` column only an open status is noticed so.
 
 `coverage --emit` prints the checklist of a doc's Inputs. With `--untriaged` it
 prints that checklist for every report no triage doc's Inputs or addendum covers,
@@ -53,7 +53,6 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -73,23 +72,15 @@ from build_feedback_index import (
 # matched here. An id and a status are read through the backticks and asterisks
 # around them.
 #
-# A status opens with a letter and is otherwise free. A narrower character class
+# A status is free text after its first word. A narrower character class
 # dropped every QUALIFIED status -- `watch - pending a second measurement` -- which
 # is the exact shape the skill's own `watch` rule asks for ("a row whose sole
 # evidence is one measured wave names the replication it is pending"). A reader
 # of open rows that silently loses the rows most likely to be forgotten is worse
 # than no reader at all.
 _ROW_ID = re.compile(r'([A-Z]{1,4})(\d+)([a-z]?)')
-_OPENS_WITH_ID = re.compile(rf'[`*\s]*{_ROW_ID.pattern}\b')
-# What follows an id in a cell that names several: `, T8`, `/b`, `-T7c`, `-c`, `-12`. A
-# letter after a space goes on with the list only when it is later in the alphabet
-# (`T1b, a wider change` names one id); after a spaced dash only an id does.
-_NEXT_ID = re.compile(rf'\s*[,/+&]\s*({_ROW_ID.pattern})\b')
-_NEXT_LETTER = re.compile(r'\s*[,/+&](\s*)([a-z])\b')
-_DASH = r'[-\u2013\u2014]'
-_RANGE_TO_ID = re.compile(rf'\s*{_DASH}\s*({_ROW_ID.pattern})\b')
-_RANGE_TO = re.compile(rf'{_DASH}([a-z]|\d+)\b(?!-)')
-_RANGE_LIMIT = 40  # the most ids a range is spelled out into
+# One more id of a cell that names several: `, T8`, `/b`, `-T7c`, `-c`.
+_NEXT_ID = re.compile(r'\s*([,/+&\u2013\u2014-])(?:\s*([A-Z]{1,4}\d+))?([a-z]?)\b')
 _LEAD = re.compile(r'[`*]+')
 _OPEN_STATUSES = ('proposed', 'watch', 'accepted', 'waiting')
 _TABLE_RULE = re.compile(r'^\|[\s:|-]+\|$')
@@ -97,10 +88,9 @@ _CELL_BREAK = re.compile(r'(?<!\\)\|')
 _SAME = re.compile(r'same\b', re.IGNORECASE)
 # `unchanged`, or `carried - watch`: the status is the one after it, else the last one set.
 _REPEATS = re.compile(r'(?:unchanged|carried)\b[^\w`*]*', re.IGNORECASE)
-# `promoted` is left out: it can also mean a watch row raised to a proposal.
-_OPEN_WORD = re.compile(rf'\b(?:{"|".join(_OPEN_STATUSES)})\b', re.IGNORECASE)
 _STATUSES = (*_OPEN_STATUSES, 'shipped', 'declined', 'superseded', 'routed', 'closed')
-_DATED = re.compile(r'(?:\d{4}-)?\d\d-\d\d\b')  # how a doc is named after a status
+# A `superseded` status that names the row that took over.
+_SUCCESSOR = re.compile(r'\b(?:T|E|Q|SW|W)\d')
 _CELL_LIMIT = 160  # the most characters a cut cell of `--table` holds
 _CUT_MARK = ' ...'
 _USAGE = (
@@ -114,18 +104,11 @@ class Row(NamedTuple):
 
     row_id: str
     description: str  # the middle cells verbatim; never displayed, only compared
-    status: str  # empty for `unchanged`: the last one set
+    status: str  # empty for `unchanged`
     promotion: str  # the first cell after the id
     home: str | None  # what the row's own table states; None when it states none
-    note: str  # a `same ...` home cell that says more than `same`
     setters: tuple[str, ...]  # the cells after the status: `set by`, `origin`, a note
     restates: bool  # a backlog line: cells follow the status, or nothing comes before it
-
-
-class Unread(NamedTuple):
-    """A table row that opens with an id and cannot be read."""
-
-    ids: tuple[str, ...]
 
 
 class OpenRow(NamedTuple):
@@ -194,103 +177,41 @@ def _plain(cell: str) -> str:
     return text.strip()
 
 
-class _TableReader:
-    """Feed it a doc's lines in order; it knows the header a table line sits under."""
-
-    def __init__(self) -> None:
-        self.names: list[str] | None = None  # lower-case; None in a table with no header
-        self._lines = 0
-        self._first = ''
-
-    def feed(self, line: str) -> bool:
-        """True when the line is a row: not prose, and not the rule under a header."""
-        if not line.startswith('|'):
-            self.names, self._lines = None, 0
-            return False
-        self._lines += 1
-        if self._lines == 1:
-            self._first = line
-        elif self._lines == 2 and _TABLE_RULE.match(line):
-            self.names = [_plain(name).lower() for name in _cells(self._first)]
-            return False
-        return True
-
-    def column(self, name: str) -> int | None:
-        return self.names.index(name) if self.names and name in self.names else None
-
-    def status_at(self, cells: list[str]) -> int | None:
-        """Where the row's status is: under a `status` header, or one that has the word
-        (`new status`); the last cell where the table has no header. None when the
-        header names no status: a table of decisions or of evidence, whose last cell
-        would otherwise replace the status of the row it cites."""
-        if self.names is None:
-            return len(cells) - 1
-        at = self.column('status')
-        if at is None:
-            worded = [i for i, name in enumerate(self.names) if re.search(r'\bstatus\b', name)]
-            if not worded:
-                return None
-            at = worded[-1]
-        after = len(self.names) - 1 - at
-        # An unescaped pipe in an earlier cell shifts the status right, and rows are
-        # written one cell short with the status still last: count from the right.
-        return len(cells) - 1 - after if after == 0 or len(cells) > len(self.names) else at
-
-
-def _span(first: str, last: str) -> list[str] | None:
-    """The ids from `first` to `last`: `T1a` to `T1c`, `B08` to `B11`. Empty when they
-    are more than `_RANGE_LIMIT`; None when the two are not ends of one series."""
-    ends = [_ROW_ID.fullmatch(row_id) for row_id in (first, last)]
-    (prefix, start, a), (other, end, z) = (m.groups() if m else ('', '0', '') for m in ends)
-    if prefix != other:
-        return None
-    if start == end and a and a <= z:
-        return [f'{prefix}{start}{chr(n)}' for n in range(ord(a), ord(z) + 1)]
-    if a or z or int(start) > int(end):
-        return None
-    if int(end) - int(start) >= _RANGE_LIMIT:
-        return []
-    return [f'{prefix}{n:0{len(start)}}' for n in range(int(start), int(end) + 1)]
-
-
 def _leading_ids(cell: str) -> tuple[str, ...]:
     """The ids a cell opens with: one, a list (`T7a/b`, `T1a, T2`), a range (`T1a-c`,
-    `B8-B11`) or a mix. A range too long to spell out is one entry, as written."""
+    `B8-B11`) or a mix."""
     text = re.sub(r'[`*]', '', cell).strip()
-    match = _ROW_ID.match(text)
-    if not match:
-        return ()
-    last, ids, at = match.group(), [match.group()], match.end()
-    while True:
-        stem, letter = last.rstrip('abcdefghijklmnopqrstuvwxyz'), last[-1]
-        if found := _RANGE_TO_ID.match(text, at) or _RANGE_TO.match(text, at):
-            end = found.group(1)
-            if end.isdigit():
-                end = _id_parts(last)[0] + end
-            elif len(end) == 1:
-                end = stem + end
-            span = _span(last, end)
-            if span is None:
-                break
-            ids[-1:] = span or [last + text[at : found.end()]]
-        elif found := _NEXT_ID.match(text, at):
-            end = found.group(1)
-            ids.append(end)
-        elif (found := _NEXT_LETTER.match(text, at)) and (
-            not found.group(1) or found.group(2) > letter
-        ):
-            end = stem + found.group(2)
-            ids.append(end)
+    match = re.match(rf'{_ROW_ID.pattern}\b', text)
+    ids = [match.group()] if match else []
+    while match and (match := _NEXT_ID.match(text, match.end())):
+        mark, stem, letter = match.groups()
+        if not stem and not letter:
+            break
+        prefix, number, first = _id_parts(ids[-1])
+        last = (stem or f'{prefix}{number}') + letter
+        if mark in ',/+&':
+            ids.append(last)
+        elif _id_parts(last)[:2] == (prefix, number):
+            ids += [
+                f'{prefix}{number}{chr(n)}'
+                for n in range(ord(first or '`') + 1, ord(letter or '`') + 1)
+            ]
+        elif _id_parts(last)[0] == prefix and not first and not letter:
+            ids += [f'{prefix}{n}' for n in range(number + 1, _id_parts(last)[1] + 1)]
         else:
             break
-        last, at = end, found.end()
     return tuple(ids)
 
 
-def rows_in(doc: Path) -> list[Row | Unread]:
-    """The rows a triage doc declares, in document order, and among them the table rows
-    that open with an id and cannot be read: several ids in one cell, a status that
-    does not open with a letter, or an open status under no status header.
+def rows_in(doc: Path) -> list[Row | tuple[str, ...]]:
+    """The rows a triage doc declares, in document order, and among them the ids of each
+    table row that opens with an id and cannot be read: several ids in one cell, an empty
+    status, or an open status under no status header.
+
+    The status is the cell under the header that has the word (`status`, `new status`),
+    or the last cell of a table with no header. A table whose header names no status is
+    one of decisions or of evidence: it declares no row. One that names a promotion or a
+    second status after the status is refused aloud: which cell says what is a guess.
 
     `description` is the row's own middle cells (proposed promotion, fix shape,
     home) verbatim -- it is never displayed, only compared, so a row reused under
@@ -298,53 +219,61 @@ def rows_in(doc: Path) -> list[Row | Unread]:
     (T94b). `home` is the cell under a `home` header of the row's table, never
     the row's status; a cell that opens with `same` takes the nearest home stated
     above it in that table."""
-    out: list[Row | Unread] = []
-    table = _TableReader()
-    above: str | None = None
-    for raw in doc.read_text(encoding='utf-8', errors='replace').splitlines():
-        line = raw.strip()
-        if not table.feed(line):
-            above = None
+    out: list[Row | tuple[str, ...]] = []
+    lines = [raw.strip() for raw in doc.read_text(encoding='utf-8', errors='replace').splitlines()]
+    size = 0  # table lines so far
+    for n, line in enumerate(lines):
+        if not line.startswith('|'):
+            size = 0
+            continue
+        size += 1
+        if size == 1:
+            names, worded, above, refused = None, [], None, False
+        elif size == 2 and _TABLE_RULE.match(line):
+            names = [_plain(name).lower() for name in _cells(lines[n - 1])]
+            worded = [i for i, name in enumerate(names) if 'status' in name]
+            refused = bool(worded) and any(
+                'promotion' in name or 'status' in name for name in names[worded[0] + 1 :]
+            )
+            if refused:
+                print(
+                    f'{doc.stem}: a table was not read: the promotion comes before the status, '
+                    'and one column states the status',
+                    file=sys.stderr,
+                )
+            continue
+        if refused:
             continue
         cells = _cells(line)
-        at = table.status_at(cells)
-        home_at = table.column('home')
+        # Rows are written one cell short with the status still last.
+        last = names is None or worded == [len(names) - 1]
+        at = len(cells) - 1 if last else worded[0] if worded else None
+        home_at = names.index('home') if names and 'home' in names else len(cells)
         # A row one cell short would otherwise state its status as its home.
-        stated = home_at is not None and home_at < len(cells) and home_at != at
-        cell = cells[home_at] if stated else ''
-        home, note = None, ''
-        if _SAME.match(cell):
-            home, note = above, cell if cell.lower() != 'same' else ''
-        elif cell and cell.lower() != 'unchanged':
-            home = above = cell
-        if not _OPENS_WITH_ID.match(line[1:]):
+        home = cells[home_at] if home_at < len(cells) and home_at != at else ''
+        if _SAME.match(home):
+            home = above and (above if home.lower() == 'same' else f'{above} ({home})')
+        elif home.lower() in ('', 'unchanged'):
+            home = None
+        else:
+            above = home
+        ids = _leading_ids(cells[0])
+        if not ids:
             continue
         if at is None:
             if any(_plain(c).lower().startswith(_OPEN_STATUSES) for c in cells[1:]):
-                out.append(Unread(_leading_ids(cells[0])))
+                out.append(ids)
             continue
         row_id = _plain(cells[0])
         status = _plain(cells[at]) if 0 < at < len(cells) else ''
-        if not _ROW_ID.fullmatch(row_id) or not re.match(r'[A-Za-z]', status):
-            out.append(Unread(_leading_ids(cells[0])))
+        if not status or not _ROW_ID.fullmatch(row_id):
+            out.append(ids)
             continue
-        repeats = _REPEATS.match(status)
-        if repeats:
-            status = _plain(status[repeats.end() :])
-            status = status if status.lower().startswith(_STATUSES) else ''
+        status = _plain(_REPEATS.sub('', status, count=1)) if _REPEATS.match(status) else status
         middle, setters = cells[1:at], tuple(cells[at + 1 :])
-        out.append(
-            Row(
-                row_id,
-                ' | '.join(middle),
-                status,
-                middle[0] if middle else '',
-                home,
-                note,
-                setters,
-                bool(setters) or not middle,
-            )
-        )
+        promotion = middle[0] if middle else ''
+        restates = bool(setters) or not middle
+        out.append(Row(row_id, ' | '.join(middle), status, promotion, home, setters, restates))
     return out
 
 
@@ -354,8 +283,7 @@ def rows_in(doc: Path) -> list[Row | Unread]:
 # however a later doc words it. keel's `E`, `Q`, `SW` and `W` ids name one row
 # each from the first. Every other pair keeps the (id, description) keying, `T`
 # outside craft-collection among them: losing an open row in silence is worse than
-# listing one twice. The folder is known by the target registered for it, and by
-# its own name where none is (`_unique_ids_from`).
+# listing one twice.
 _UNIQUE_IDS_FROM = {
     'craft-collection': {'T': 67},
     'keel': {'E': 0, 'Q': 0, 'SW': 0, 'W': 0},
@@ -365,129 +293,56 @@ _UNIQUE_IDS_FROM = {
 def _id_parts(row_id: str) -> tuple[str, int, str]:
     """(prefix, number, letter) of a row id: how rows are keyed and sorted."""
     match = _ROW_ID.fullmatch(row_id)
-    if match is None:  # `rows_in` lets no other through
-        raise ValueError(f'not a row id: {row_id}')
     return match.group(1), int(match.group(2)), match.group(3)
-
-
-def _unique_ids_from(feedback_dir: Path) -> dict[str, int]:
-    """The folder's entry of `_UNIQUE_IDS_FROM`: by the target the feedback-targets
-    file registers it for, so a `docs/feedback` registered for keel is read as
-    keel's; by the folder's own name when it is registered for none."""
-    here = feedback_dir.resolve()
-    names = [name for name, path in registered_feedback_dirs().items() if path.resolve() == here]
-    for name in names or [here.name]:
-        if name in _UNIQUE_IDS_FROM:
-            return _UNIQUE_IDS_FROM[name]
-    return {}
 
 
 def _repeated(status: str, earlier: str) -> bool:
     """The status says nothing new: it is the earlier one or its beginning. Backlog
     tables cut a long status, with `...` and without."""
-    start = status.rstrip('`')
-    if start.endswith('...'):
-        start = start.rstrip('.').rstrip()
-    return earlier.startswith(start)
-
-
-def _set_by(setters: tuple[str, ...], stem: str, doc: str) -> bool:
-    """A cell after the status names the doc `stem`: whole, by its date, without the
-    century, or as `this pass` when it is `doc`, the one being read."""
-    cells = [_plain(cell) for cell in setters]
-    return any(
-        (_DATED.match(cell) and (stem.startswith(cell) or stem.endswith(cell)))
-        or (cell.lower() == 'this pass' and stem == doc)
-        for cell in cells
-    )
+    return earlier.startswith(status.rstrip('`').removesuffix('...').rstrip())
 
 
 _Key = tuple[str, str]
 
 
-def _tied(row: Row, own: _Key, doc: str, lineages: dict[_Key, OpenRow]) -> list[_Key]:
+def _tied(row: Row, own: _Key, lineages: dict[_Key, OpenRow]) -> list[_Key]:
     """The known rows a backlog line names by more than its id: the one of its own key,
     else the ones with its promotion (whole, or as `--table` cuts it), else the ones
-    last set by the doc it names."""
+    last set by the doc that a cell after its status names, whole or by its date."""
     if own in lineages:
         return [own]
-    known = [key for key in lineages if key[0] == row.row_id]
-    texts = [lineages[key].promotion for key in known]
-    told = [k for k, t in zip(known, texts, strict=True) if row.promotion in (t, _cut(t))]
-    named = [key for key in known if _set_by(row.setters, lineages[key].doc, doc)]
+    known = [(key, lineages[key]) for key in lineages if key[0] == row.row_id]
+    told = [key for key, r in known if row.promotion in (r.promotion, _cut(r.promotion))]
+    setters = tuple(cell for cell in map(_plain, row.setters) if cell)
+    named = [key for key, r in known if r.doc.startswith(setters)]
     return [key for key in told if key in named] or told or named
 
 
-def _restated(row: Row, own: _Key, doc: str, lineages: dict[_Key, OpenRow]) -> _Key | None:
+def _restated(row: Row, own: _Key, lineages: dict[_Key, OpenRow]) -> _Key | None:
     """Which row a backlog line restates where ids are not unique: the one it is tied to
     (`_tied`), else, when it states no promotion, the only open one of its id. Its own
-    key when it is a new row. None when it could be several, or when the promotion it
-    states is that of no known row: closing the only open row of the id would lose
-    another row's."""
+    key when no row of its id is open. None when it could be several, or when the
+    promotion it states is that of no known row: closing the only open row of the id
+    would lose another row's."""
     known = [key for key in lineages if key[0] == row.row_id]
-    if not known:
-        return own
-    found = _tied(row, own, doc, lineages)
-    if not found and row.promotion:
-        # Minted here, under an id another doc used, when it names this doc.
-        return own if _set_by(row.setters, doc, doc) else None
-    found = found or [key for key in known if _is_open(lineages[key])]
-    if not found:
-        return own
-    repeated = [key for key in found if _repeated(row.status, lineages[key].status)]
-    if repeated:
-        return repeated[0]
-    if len(found) > 1:
-        found = [key for key in found if _is_open(lineages[key])]
-    return found[0] if len(found) == 1 else None
+    found = _tied(row, own, lineages)
+    if not found and not (known and row.promotion):
+        found = [key for key in known if _is_open(lineages[key])] or [own]
+    if len(found) == 1:
+        return found[0]
+    return next((key for key in found if _repeated(row.status, lineages[key].status)), None)
 
 
 def _is_open(row: OpenRow) -> bool:
     return row.status.lower().startswith(_OPEN_STATUSES)
 
 
-def _in_order(
-    lines: list[Row | Unread],
-    doc: str,
-    lineages: dict[_Key, OpenRow],
-    key_of: Callable[[Row], _Key],
-) -> Iterator[Row | Unread]:
-    """The lines of a doc in document order, so an addendum has the last word. One
-    exception: a backlog line tied to no known row (`_tied`) waits for the row that the
-    doc first states, under the same id, further down. The caller adds each row to
-    `lineages` before it asks for the next."""
-    lines = list(lines)
-    moved: set[int] = set()
-    for at, line in enumerate(lines):  # grows as lines move down
-        below = None
-        if isinstance(line, Row) and line.restates and not _tied(line, key_of(line), doc, lineages):
-            below = next(
-                (
-                    i
-                    for i, row in enumerate(lines[at + 1 :], start=at + 1)
-                    if isinstance(row, Row)
-                    and not row.restates
-                    and row.row_id == line.row_id
-                    and key_of(row) not in lineages
-                ),
-                None,
-            )
-        if below is None:
-            yield line
-            continue
-        below += 1
-        while below < len(lines) and id(lines[below]) in moved:
-            below += 1  # behind the ones that already wait there
-        moved.add(id(line))
-        lines.insert(below, line)
-
-
 def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[tuple[str, ...]]]]:
     """Every row still open, sorted by prefix, then number, then letter; and, by doc,
     the ids of each table row that opens with an id and moved nothing though it may mean
-    to: not read (`rows_in`), matched to no row or to several (`_restated`), or stating
-    for a row that is not closed a status that opens with no known word. An id that a
-    later statement reads is left out, or the few that nobody reads are lost among them.
+    to: not read (`rows_in`), matched to no row or to several (`_restated`), or with a
+    status that opens with no known word. An id that a later statement reads is left
+    out, or the few that nobody reads are lost among them.
 
     A row's identity depends on how its id was minted. In the craft-collection
     namespace, ids are globally unique from T67 on (`_UNIQUE_IDS_FROM`, which
@@ -496,12 +351,11 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
     states it twice, updates that one row and the newest status wins -- the rule
     the delta form states in prose ("a row named in a table below takes the status
     given here"). Keyed by description there, every rewording was a separate
-    lineage and the older, open one never closed (T94c; measured: 426 open lineages in a corpus whose real open set is far
-    smaller). One exception, id-keyed mode only: a later statement whose status
-    begins `superseded` and names no successor id (no id of a prefix keyed by id
-    in that folder) does not overwrite an existing lineage, because a row
-    superseded for an old wording only is not closed; `superseded by T263a`
-    closes it (T309b).
+    lineage and the older, open one never closed (T94c; measured: 426 open lineages in
+    a corpus whose real open set is far smaller). One exception, id-keyed mode only: a
+    later statement whose status begins `superseded` and names no successor id does not
+    overwrite an existing lineage, because a row superseded for an old wording only is
+    not closed; `superseded by T263a` closes it (T309b).
 
     Below that cut, and in every other feedback dir, each triage pass re-minted
     its own local `T1a`, `T2a`, ... -- so the same bare id can name two unrelated
@@ -519,10 +373,8 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
 
     A row's home is what the statement that set its status says; where that one
     states none, the newest earlier statement of the row that does; else `-`."""
-    unique_from = _unique_ids_from(feedback_dir)
-    successor = re.compile(rf'(?<![A-Za-z])(?:{"|".join(unique_from)})\d+[a-z]?(?![A-Za-z0-9])')
+    unique_from = _UNIQUE_IDS_FROM.get(feedback_dir.resolve().name, {})
     lineages: dict[_Key, OpenRow] = {}
-    homes: dict[_Key, tuple[str, str]] = {}  # (home, note) last stated
     unread: list[tuple[int, str, tuple[str, ...]]] = []  # (when, doc, ids)
     read: dict[str, int] = {}  # when a statement of each id was last read
     when = 0
@@ -536,63 +388,51 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
 
     for doc in sorted(p for p in feedback_dir.glob('*.md') if _is_triage_doc(p)):
         before = dict(lineages)
-        for row in _in_order(rows_in(doc), doc.stem, lineages, key_of):
+        # Document order, so an addendum has the last word; but an outcome table on top of
+        # a doc speaks of the rows below it, so its lines wait for them.
+        lines = list(enumerate(rows_in(doc)))
+        minted = {
+            row.row_id: at
+            for at, row in reversed(lines)
+            if isinstance(row, Row) and not row.restates
+        }
+        placed = []
+        for at, row in lines:
+            if isinstance(row, Row) and row.restates and not _tied(row, key_of(row), lineages):
+                at = max(at, minted.get(row.row_id, 0) + 0.5)
+            placed.append((at, row))
+        for _, row in sorted(placed, key=lambda item: item[0]):
             when += 1
-            if isinstance(row, Unread):
-                unread.append((when, doc.stem, row.ids))
+            if not isinstance(row, Row):
+                unread.append((when, doc.stem, row))
                 continue
-            unique = is_unique(row)
             key: _Key | None = key_of(row)
-            if row.restates and not unique:
-                key = _restated(row, key_of(row), doc.stem, lineages)
-            earlier = lineages.get(key) if key else None
-            settled = earlier is not None and earlier.status.lower().startswith(_STATUSES)
-            missed = (when, doc.stem, (row.row_id,))
-            if key is None or (not row.status and not settled):
-                unread.append(missed)
+            if row.restates and not is_unique(row):
+                key = _restated(row, key_of(row), lineages)
+            earlier = lineages.get(key)
+            status = row.status.lower()
+            known = status.startswith(_STATUSES)
+            # No known word: not known to close an open row, nor to open one.
+            if key is None or (not known and (status or not earlier)):
+                unread.append((when, doc.stem, (row.row_id,)))
                 continue
-            still_open = earlier is not None and _is_open(earlier)
-            stood = before.get(key)
-            if row.status and not row.status.lower().startswith(_STATUSES):
-                # `partially shipped`, `certain - proposed`: no known word, so not known
-                # to close an open row, nor to open a new one.
-                # A closed row stays closed, but `certain - proposed` may reopen it.
-                if still_open or not settled or _OPEN_WORD.search(row.status):
-                    unread.append(missed)
-                if still_open:
-                    continue
-            elif earlier and (
-                not row.status
-                or (row.restates and _repeated(row.status, earlier.status))
+            read[row.row_id] = when
+            # A pasted line left as printed says what the row said, or what it said before
+            # this doc: it does not undo the table beside it that moves the row.
+            told = [r.status for r in (earlier, before.get(key)) if r]
+            if earlier and (
+                not known
+                or (row.restates and any(_repeated(row.status, was) for was in told))
                 or (
-                    unique
-                    and row.status.lower().startswith('superseded')
-                    and not successor.search(row.status)
+                    is_unique(row)
+                    and status.startswith('superseded')
+                    and not _SUCCESSOR.search(row.status)
                 )
             ):
-                read[row.row_id] = when
                 continue
-            elif earlier and stood and row.restates and _repeated(row.status, stood.status):
-                # The status the row had before this doc: a pasted line left as printed,
-                # beside the table that moved the row. Named when the row is closed, for
-                # the line may as well be there to reopen it.
-                if still_open:
-                    read[row.row_id] = when
-                else:
-                    unread.append(missed)
-                continue
-            else:
-                read[row.row_id] = when
-            home, note = row.home, row.note
-            if home is None and key in homes:
-                home, note = homes[key][0], note or homes[key][1]
-            if home is not None:
-                homes[key] = (home, note)
-            shown = f'{home or "-"} ({note})' if note else home or '-'
-            promotion = row.promotion or '-'
-            if earlier and row.restates and row.promotion in ('', _cut(earlier.promotion)):
-                promotion = earlier.promotion
-            lineages[key] = OpenRow(row.row_id, row.status, doc.stem, promotion, shown)
+            home = row.home or (earlier.home if earlier else '-')
+            promotion = row.promotion or (earlier.promotion if earlier else '-')
+            lineages[key] = OpenRow(row.row_id, row.status, doc.stem, promotion, home)
     note: dict[str, list[tuple[str, ...]]] = {}
     for at, stem, ids in unread:
         lost = tuple(row_id for row_id in ids if read.get(row_id, 0) < at)
@@ -652,7 +492,7 @@ def cmd_emit_untriaged(feedback_dir: Path) -> int:
 
 
 _TARGET_HEADER = re.compile(r'^\s*\[targets\.([^\]]+)\]\s*$')
-_TARGET_PATH = re.compile(r'^\s*(repo|feedback_dir)\s*=\s*[\'"](.+?)[\'"]\s*$')
+_FEEDBACK_DIR = re.compile(r'^\s*feedback_dir\s*=\s*[\'"](.+?)[\'"]\s*$')
 _FENCE = re.compile(r'^\s*(```|~~~)')
 _ROUTED_SECTION = re.compile(r'^##\s+routed\s+out\b', re.IGNORECASE)
 # ROUTE OUT is an item of the heading's parenthesis, alone, first or after `+ ; , &`
@@ -674,13 +514,11 @@ _CANDIDATE = re.compile(r'`([^`\n]+)`|\]\(([^)\s]+)\)|(\S+\.md)\b')
 
 def registered_feedback_dirs(targets: Path | None = None) -> dict[str, Path]:
     """{target name: feedback dir} from the feedback-targets file, line-parsed as
-    the tool-feedback nudge parses it (no TOML library needed). A relative dir is
-    under its target's `repo`."""
+    the tool-feedback nudge parses it (no TOML library needed)."""
     if targets is None:
         override = os.environ.get('FEEDBACK_TARGETS_FILE')
         targets = Path(override) if override else Path.home() / '.claude' / 'feedback-targets.toml'
     out: dict[str, Path] = {}
-    repos: dict[str, str] = {}
     name = None
     try:
         lines = targets.read_text(encoding='utf-8').splitlines()
@@ -691,16 +529,10 @@ def registered_feedback_dirs(targets: Path | None = None) -> dict[str, Path]:
         if header:
             name = header.group(1).strip()
             continue
-        found = _TARGET_PATH.match(line) if name else None
-        if found and found.group(1) == 'repo':
-            repos[name] = found.group(2)
-        elif found:
-            out[name] = Path(found.group(2))
-    return {name: Path(repos.get(name, '')) / path for name, path in out.items()}
-
-
-def _routed(status: str) -> bool:
-    return bool(_ROUTED_STATUS.match(_plain(status)))
+        found = _FEEDBACK_DIR.match(line) if name else None
+        if found:
+            out[name] = Path(found.group(1))
+    return out
 
 
 def _is_route_out_heading(heading: str) -> bool:
@@ -726,7 +558,6 @@ def routed_rows(text: str) -> list[str]:
     block: list[str] | None = None  # a ROUTE OUT cluster: every line to the next heading
     item: list[str] | None = None  # a Routed-out bullet and its indented continuation
     header: str | None = None
-    table = _TableReader()
     in_routed = in_fence = False
     for line in text.splitlines():
         stripped = line.strip()
@@ -746,15 +577,13 @@ def routed_rows(text: str) -> list[str]:
             continue
         if block is not None:
             block.append(stripped)
-        cells = _cells(stripped) if table.feed(stripped) else []
-        # The status, and the last cell whatever its header: a routed row that is
-        # missed is a report nobody writes.
-        at = (table.status_at(cells), len(cells) - 1)
+        cells = [_plain(cell) for cell in _cells(stripped)] if stripped.startswith('|') else []
+        # Whatever its header: a routed row that is missed is a report nobody writes.
         if (
             block is None
-            and len(cells) > 2
-            and _ROW_ID.fullmatch(_plain(cells[0]))
-            and any(i is not None and i < len(cells) and _routed(cells[i]) for i in at)
+            and cells
+            and _ROW_ID.fullmatch(cells[0])
+            and any(_ROUTED_STATUS.match(cell) for cell in cells[1:])
         ):
             rows.append([stripped])
             continue
@@ -842,8 +671,6 @@ def _cut(cell: str) -> str:
     for keep in (room, room - 1):  # the second leaves a place for the backtick
         head = cell[: keep + 1]
         head = (head.rsplit(' ', 1)[0] if ' ' in head else head[:keep]).rstrip()
-        if (len(head) - len(head.rstrip('\\'))) % 2:
-            head = head[:-1]  # half of an escaped pipe
         cut = head + _CUT_MARK + ('`' if head.count('`') % 2 else '')
         if len(cut) <= _CELL_LIMIT:
             break
