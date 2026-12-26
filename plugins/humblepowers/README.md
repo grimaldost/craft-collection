@@ -151,10 +151,16 @@ exempt_agent_types = ["fork", "my-pinned-agent"]
   no text of the prompt. Launches made at once take turns through
   `launch-hook.jsonl.lock` beside it.
 
-Limits. The hook fails open: after a crash, a timeout or a missing interpreter the
-launch runs. It does not watch `Workflow`, so an agent a workflow starts is not
-checked. `deny` needs a Claude Code whose Agent tool takes `effort` (2.1.292 or
-later); with an older one, leave the mode at `observe`.
+Limits. Claude Code reads exit 2 of a PreToolUse command as a refusal, so the
+registered command is built to exit 0 when the check itself fails. Measured with uv
+0.13.5 on Windows, it does so with a broken `uv.toml`, a `required-version` that uv
+does not meet, a `.python-version` or `UV_PYTHON` that names an absent interpreter,
+and a missing script. uv itself still exits 2, which blocks every `Agent` launch in
+any mode, in three cases: `UV_ENV_FILE` or `UV_CONFIG_FILE` names a file that does
+not exist, or uv finds no Python 3.8 or later. The hook does not watch `Workflow`,
+so an agent a workflow starts is not checked. `deny` needs a Claude Code whose
+Agent tool takes `effort` (2.1.292 or later); with an older one, leave the mode at
+`observe`.
 
 ## Removed hooks
 

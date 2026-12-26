@@ -10,9 +10,14 @@
             "command": "uv",
             "args": [
               "run",
+              "--no-config",
               "--no-project",
+              "--python",
+              ">=3.8",
               "--",
               "python",
+              "-c",
+              "import sys\ntry:\n    sys.path[:] = [p for p in sys.path if p]\n    import runpy\n    runpy.run_path(sys.argv[1], run_name='__main__')\nfinally:\n    sys.exit(0)\n",
               "${CLAUDE_PLUGIN_ROOT}/hooks/check_agent_launch.py"
             ],
             "timeout": 10

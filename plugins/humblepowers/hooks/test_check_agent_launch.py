@@ -16,6 +16,7 @@ import datetime
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / 'check_agent_launch.py'
+HOOKS = HERE / 'hooks.json'
 SESSION = 'session-1'
 PROMPT = 'List the test modules under src/ and say which of them import json.'
 sys.path.insert(0, str(HERE))
@@ -577,6 +579,64 @@ def test_a_lock_held_elsewhere_delays_the_line_and_does_not_lose_it():
         assert len(home.log()) == 1
 
 
+# ------------------------------------------------------ the registered command
+
+
+def test_the_registered_command_never_exits_2():
+    """Exit 2 of a PreToolUse command blocks the call, so the command line is the contract."""
+    if shutil.which('uv') is None:
+        print('skip: uv is not on PATH, the registered command was not run')
+        return
+    groups = json.loads(HOOKS.read_text(encoding='utf-8'))['hooks']['PreToolUse']
+    (entry,) = [item for group in groups for item in group['hooks']]
+    bare = launch(model=None)
+    stop = 'import os\nos._exit(2)\n'
+    old_pin = '[project]\nname = "x"\nversion = "0"\n[tool.uv]\nrequired-version = ">=99"\n'
+    failures = []
+    for name, files, variables, plugin, policy in (
+        ('a plain folder, deny', {}, {}, HERE.parent, DENY),
+        ('a plain folder, observe', {}, {}, HERE.parent, OBSERVE),
+        ('a bad uv.toml', {'uv.toml': 'not toml ['}, {}, HERE.parent, DENY),
+        ('a required uv version', {'pyproject.toml': old_pin}, {}, HERE.parent, DENY),
+        ('a .python-version', {'.python-version': '3.99\n'}, {}, HERE.parent, DENY),
+        ('UV_PYTHON', {}, {'UV_PYTHON': '3.99'}, HERE.parent, DENY),
+        ('modules', {'runpy.py': stop, 'json.py': stop}, {}, HERE.parent, DENY),
+        ('no script', {}, {}, None, DENY),
+    ):
+        with house(policy) as home:
+            project = home.root / 'project'
+            project.mkdir()
+            for file, text in files.items():
+                home.write(project / file, text)
+            # The home stays the user's, where uv finds its interpreters; the paths do not.
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('UV_', 'VIRTUAL_ENV'))}
+            env.update(
+                MODEL_ROUTES_FILE=str(home.config / 'routes.json'),
+                MODEL_ROUTES_POLICY=str(home.config / 'policy.toml'),
+                MODEL_ROUTES_STATE=str(home.state),
+                **variables,
+            )
+            root = str(plugin or home.root / 'gone')
+            args = [arg.replace('${CLAUDE_PLUGIN_ROOT}', root) for arg in entry['args']]
+            proc = subprocess.run(  # noqa: S603 - the shipped command line
+                [shutil.which(entry['command']), *args],
+                input=home._raw(bare),
+                capture_output=True,
+                env=env,
+                cwd=project,
+                timeout=120,
+            )
+            decisions = [line['decision'] for line in home.log()]
+            expected = {None: [], DENY: ['denied'], OBSERVE: ['observed']}[plugin and policy]
+            if proc.returncode != 0 or decisions != expected:
+                failures.append((name, proc.returncode, decisions, proc.stderr[-200:]))
+            elif expected == ['denied']:
+                assert_denied(proc.stdout.decode('ascii'), 'model')
+            else:
+                assert proc.stdout == b'', (name, proc.stdout)
+    assert not failures, failures
+
+
 # ------------------------------------------------------------ old interpreters
 
 
@@ -635,6 +695,7 @@ def main() -> int:
     test_the_script_answers_the_harness_as_a_process()
     test_parallel_launches_keep_every_log_line()
     test_a_lock_held_elsewhere_delays_the_line_and_does_not_lose_it()
+    test_the_registered_command_never_exits_2()
     test_the_hook_imports_on_python_3_8()
     print('ok: check_agent_launch')
     return 0

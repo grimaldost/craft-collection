@@ -37,7 +37,9 @@ Log. `launch-hook.jsonl` under `MODEL_ROUTES_STATE`, else `model-routes/` under
 `$XDG_STATE_HOME` or `~/.local/state`; it holds no text of the launch's prompt. Launches made
 at once take turns through a lock on a sibling `.lock` file.
 
-Limits. Every path exits 0: on a crash, a timeout or a missing interpreter the launch runs.
+Limits. This script exits 0 on every path, so a crash lets the launch run. The command in
+`hooks.json` starts it through a wrapper that does the same when the script itself is missing,
+because Claude Code reads exit 2 of a PreToolUse command as a refusal.
 """
 
 from __future__ import annotations
