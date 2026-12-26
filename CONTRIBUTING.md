@@ -78,7 +78,11 @@ to `main`, and its `gate` job is the one status that must be green to merge.
 - `plugins`, this repository's own gates: the register linter, the plugin
   validator, the `AGENTS.md` freshness check and the env-gate claims check;
 - `release-discipline`, the release-discipline gate (PRs only; skipped on a
-  push, which `gate` counts as passing).
+  push, which `gate` counts as passing);
+- `model-routes`, on Linux and on Windows, the tests of the `choosing-models`
+  skill and of the `humblepowers` hooks, with `jsonschema` installed and required.
+  `scripts/run_folder_tests.py` runs the hooks folder, because `run_tests.py`
+  finds no test when it is pointed at that folder.
 
 CI does **not** run the ASCII runtime ratchet, the subprocess-encoding ratchet
 or the two `experiment-rigor` record gates. Those exist at commit time only,

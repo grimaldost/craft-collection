@@ -49,6 +49,31 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: python scripts/check_release_discipline.py --base "origin/${BASE_REF}"
 
+  model-routes:
+    # The model-choice command answers with the same bytes on every system, so its tests, the
+    # golden responses among them, and the plugin's hook tests run on Linux and on Windows.
+    # The suite in the `railform` job has no jsonschema; here a missing one is a failure.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MODEL_ROUTES_REQUIRE_JSONSCHEMA: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install tooling
+        run: pip install jsonschema
+      - name: Tests of the choosing-models skill
+        run: python scripts/run_tests.py plugins/humblepowers/skills/choosing-models
+      - name: Tests of the humblepowers hooks
+        run: python scripts/run_folder_tests.py plugins/humblepowers/hooks
+
   # >>> railform: owned by `railform adopt`; `railform adopt --check` fails on any edit
   railform:
     uses: grimaldost/railform/.github/workflows/python-ci.yml@3e6f27f8970700c5166b908fae65572c431b2571
@@ -58,7 +83,7 @@ jobs:
       railform-sha: 3e6f27f8970700c5166b908fae65572c431b2571
   gate:
     if: always()
-    needs: [railform, plugins, release-discipline]
+    needs: [railform, plugins, release-discipline, model-routes]
     runs-on: ${{ github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.LINUX_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     permissions: {}
     steps:
