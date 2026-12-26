@@ -87,7 +87,8 @@ auto-triggering skill carries a trigger dataset and a sealed holdout under
 `evals/`, and four of them — `test-driven-development`, `systematic-debugging`,
 `verification-before-completion`, `planned-execution` — additionally carry
 correct-usage suites; register linter wired into pre-commit;
-one hook (a per-prompt dispatch-router hint, on by default). Derived from
+two hook entry points (a per-prompt dispatch-router hint, on by default, and a check
+that an agent launch names its model and effort, observe by default). Derived from
 [obra/superpowers](https://github.com/obra/superpowers) (MIT) — see the
 plugin's LICENSE for third-party notices.
 
@@ -113,7 +114,9 @@ the session. Observe mode is for a heuristic trigger (one that guesses, like the
 pending-asks gate's ask detector): by default it records what it would have done
 and prints nothing, `=on` turns it on, and `=0` turns it off. An exact trigger (a
 command at program position, a resolved path, a tool name) ships on once its
-end-to-end test passes.
+end-to-end test passes. The agent-launch check has an exact trigger, an absent
+field, and still ships in observe mode: on, it refuses launches, and the owner of
+each machine decides that in the model-routes policy file.
 
 Opt-outs (and `=on` for an observe-mode hook) go in the `env` block of `~/.claude/settings.json` (every project) or
 `<repo>/.claude/settings.json` (one), e.g.
@@ -136,6 +139,7 @@ Opt-outs (and `=on` for an observe-mode hook) go in the `env` block of `~/.claud
 | session-workflow | Owner-acts gate: records the latest owner-typed prompt per session (UserPromptSubmit) | on | `SESSION_WORKFLOW_OWNER_ACTS_GATE=0`; `=observe` logs without denying |
 | session-workflow | Owner-acts gate: denies a governed CLAUDE.md or settings write, a `claude plugin` change, a user or machine environment variable, or a `git config --global` write unless an owner sentence names it (PreToolUse) | on | `SESSION_WORKFLOW_OWNER_ACTS_GATE=0`, the same switch; `=observe` logs without denying |
 | humblepowers | Dispatch router hint injected on each substantive prompt (UserPromptSubmit) | on | `HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0`, or `HUMBLEPOWERS_DISPATCH_ROUTER=0` to disable the router itself |
+| humblepowers | Agent-launch check: logs a launch that names no `model` or no `effort`, and with `deny` refuses it (PreToolUse on Agent) | observe by default | `mode` in the `[hook]` table of `~/.config/model-routes/policy.toml`: `"deny"` refuses, `"off"` turns it off |
 
 Three hooks were retired rather than defaulted on: the toolkit-inventory session
 start inject (the harness already lists skills and descriptions in the system
