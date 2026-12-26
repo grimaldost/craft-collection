@@ -22,14 +22,24 @@ score. The cuts were ported defaults: no run ever moved one.
 | Retired rule | What holds it now |
 |---|---|
 | Score and cuts | the two class questions of `measure.md` and the grants of the routes table |
-| Cross-shape floor: a fix site, a caller or a second implementation the brief does not name lifts the task to mid | the second class question: such a brief is not itemised, so it is `bounded` |
+| Cross-shape floor: a fix site, a caller or a second implementation the brief does not name lifts the task to mid | the second class question of `measure.md`, which names the three cases: such a brief is not itemised, so it is `bounded` |
 | Role floors: a fix round, and prose read in public, at mid or above | the policy keys `class_floor.fix`, `class_floor.repair` and `class_floor.write_public` |
 | Oracle-coverage discount: one tier down under independent checks | the policy keys `gate_exception.*`, for a first attempt at reversible work |
 | Review and design judgment routed by stakes; verifiers always strong | the class of role `review` comes from the cost of error of the work reviewed; `class_floor.review` set to `open` restores the old rule |
 | A strong session skips the score for a single task; batches are scored at the weak tier | nothing: the script costs no model call |
-| Low confidence lifts a task one tier | nothing |
+| Low confidence lifts a task one tier | `measure.md`: in doubt between two classes, take the higher one |
 | The score written as a comment in the series file | the prediction id, in the ledger and in the block `emit_lineup.py` prints |
 | Typical cost per tier and budget guidance per role | the measured cost per accepted task of a route, where there is one; the policy keys `ceilings.*` |
+| A batch is shown as a table with the cost of each task and an all-strong comparison row | nothing: a subscription route has no cost to show |
+| An agent whose model a declared default pins is not scored | the skill body: a fork, or an agent whose definition names its model, is not resolved. A default declared elsewhere no longer exempts an agent |
+| A series on one model runs at the modal tier of its tasks | the pair of the task with the highest class (`emission-and-effort.md`), so that no task runs below its class; the cost is overpaying for the others |
+| The frontier tier only by choice, never by score | the routes marked `main_session_only`, which a subagent request never lists |
+| A project copy of `models.toml` overrides the shipped one | the `policy` and `routes` of the machine's routes file; a project copy routes nothing |
+
+The floors by role rest on the maintenance runs of 2026-10-06 and 2026-10-07:
+fix rounds on the weak tier (scored 8 to 23) left defects, and a release task on
+the weak tier wrote notes about its own process into a public changelog. They are
+observations, not a calibrated threshold.
 
 ## Whether the score predicted the right tier
 
@@ -69,7 +79,7 @@ strong decider on one task. Agreement with the same session's unaided choice, ov
 9 briefs, was 5/9, 8/9 and 9/9. A strong decider on one task paid the most and
 changed nothing: its break-even was a correction rate of 77.6%, 93.8% or 104.7% at
 a weak-tier pass rate of 1.0, 0.8 or 0.7. This is the reading behind a choice that
-premium.
+calls no model and pays no such premium.
 
 The error did not run one way. On one task (weak 0/5, mid 0/5, strong 5/5) the
 score escalated and still fell short. Whether the score routed better than
