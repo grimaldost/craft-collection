@@ -51,8 +51,9 @@ code.
 write to an open anchor it warns when the HEAD is over the budget or within 10% of it,
 creates the same `.gitignore`, and appends an `anchor-write` record to the central log.
 It shares the opt-out below and exits 0 on every path. Claude Code's tool names, and a
-payload whose `tool_input.file_path` names an open anchor, are read by that field. Any
-other call is read through the plugin's shared call reader (`hooks/tool_call.py`), which
+payload with no `tool_profile` whose `tool_input.file_path` names an open anchor, are read
+by that field. Any other call, a profile under another name even beside a `file_path`, is
+read through the plugin's shared call reader (`hooks/tool_call.py`), which
 gives the paths of a `file.modify` profile's operations, the shape an adapter on another
 harness sends; each open anchor among them that exists after the call counts as written
 (a deleted anchor and a move's source do not), and one JSON object carries the warnings.
@@ -265,7 +266,13 @@ def resolve_anchors(
     here = cwd / '.claude' / 'anchors'
     open_here = find_open_anchors(here)
     start = start_directory(transcript_path, start_folder) if source in CONTINUING_SOURCES else None
-    if start is None or start == cwd:
+    # A start folder is compared with its `..` and `.` resolved, so the cwd is too; a
+    # transcript's start is compared with the cwd as given, as before.
+    from_transcript = isinstance(transcript_path, str) and bool(transcript_path)
+    same = start == cwd or (
+        start is not None and not from_transcript and start == Path(os.path.normpath(cwd))
+    )
+    if start is None or same:
         return here, open_here, None
     there = start / '.claude' / 'anchors'
     open_there = find_open_anchors(there)
@@ -1367,17 +1374,20 @@ def _call_reader():
 def written_anchors(payload: dict) -> list[Path]:
     """The open anchors a PostToolUse payload's call wrote, in the call's order.
 
-    `tool_input.file_path` is read first, as it always was: when it names an open anchor,
-    that anchor alone. Claude Code's file tools stop there. Any other call is read through
-    the shared call reader: of the paths of a `file` call, the open anchors that exist
-    after the call, without repeats."""
-    tool_input = payload.get('tool_input')
-    named = _is_open_anchor_path(
-        tool_input.get('file_path') if isinstance(tool_input, dict) else None
-    )
-    if named is not None:
-        return [named]
-    if payload.get('tool_name') in CLAUDE_CODE_FILE_TOOLS:
+    A call under one of Claude Code's names, or with no `tool_profile`, reads
+    `tool_input.file_path` first, as it always did: when it names an open anchor, that anchor
+    alone. Claude Code's file tools stop there. Any other call, a call with a profile under
+    another name included, is read through the shared call reader alone: of the paths of a
+    `file` call, the open anchors that exist after the call, without repeats."""
+    name = payload.get('tool_name')
+    if name in CLAUDE_CODE_FILE_TOOLS or 'tool_profile' not in payload:
+        tool_input = payload.get('tool_input')
+        named = _is_open_anchor_path(
+            tool_input.get('file_path') if isinstance(tool_input, dict) else None
+        )
+        if named is not None:
+            return [named]
+    if name in CLAUDE_CODE_FILE_TOOLS:
         return []
     read_call = _call_reader()
     call = read_call(payload) if read_call is not None else None

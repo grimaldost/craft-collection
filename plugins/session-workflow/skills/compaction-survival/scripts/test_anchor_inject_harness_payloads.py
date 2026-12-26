@@ -259,6 +259,132 @@ def test_a_dotdot_file_path_is_no_anchor_write_for_claude_code_either():
         assert not (docs / '.owners.json').exists()
 
 
+def _run_with_data(args: list[str], payload: dict, data: Path) -> subprocess.CompletedProcess:
+    env = _env()
+    env['CLAUDE_PLUGIN_DATA'] = str(data)
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, str(SCRIPT), *args],
+        input=json.dumps(payload),
+        capture_output=True,
+        encoding='utf-8',
+        env=env,
+        timeout=HANG_GUARD_S,
+    )
+
+
+def _written_files(data: Path) -> list[str]:
+    """The `file` of each `anchor-write` record in the central log under `data`."""
+    log = data / 'anchor-hooks' / 'log.ndjson'
+    if not log.is_file():
+        return []
+    records = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines() if line]
+    return [r['file'] for r in records if r.get('event') == 'anchor-write']
+
+
+def test_a_deleted_anchor_leaves_no_anchor_write_record():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        data = base / 'data'
+        anchors = base / '.claude' / 'anchors'
+        live = _anchor(base, 'live.md', 'a live track')
+        gone = anchors / 'gone.md'
+        payload = _file_call(
+            'patch',
+            [{'kind': 'delete', 'path': str(gone)}, {'kind': 'edit', 'path': str(live)}],
+            {'patchText': '*** Begin Patch\n*** End Patch'},
+            base,
+        )
+        proc = _run_with_data(['--post-write'], payload, data)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert _written_files(data) == ['live.md']
+
+
+def test_a_moves_source_leaves_no_anchor_write_record():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        data = base / 'data'
+        anchors = base / '.claude' / 'anchors'
+        destination = _anchor(base, 'moved.md', 'ship the release')
+        source = anchors / 'draft.md'  # gone after the move
+        payload = _file_call(
+            'patch',
+            [
+                {'kind': 'edit', 'path': str(source)},
+                {'kind': 'move', 'from': str(source), 'to': str(destination)},
+            ],
+            {'patchText': '*** Begin Patch\n*** End Patch'},
+            base,
+        )
+        proc = _run_with_data(['--post-write'], payload, data)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert _written_files(data) == ['moved.md']
+
+
+def test_a_profile_is_read_whole_even_when_file_path_names_an_anchor():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        first = _anchor(base, 'one.md', 'first track')
+        second = _anchor(base, 'two.md', 'second track')
+        payload = _file_call(
+            'patch',
+            [{'kind': 'edit', 'path': str(first)}, {'kind': 'edit', 'path': str(second)}],
+            {'file_path': str(first)},
+            base,
+        )
+        proc = _run(['--post-write'], payload)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert _owners(first.parent) == {'one.md': SESSION, 'two.md': SESSION}
+
+
+def test_a_deleted_anchor_named_by_file_path_beside_a_profile_is_no_write():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        data = base / 'data'
+        anchors = base / '.claude' / 'anchors'
+        live = _anchor(base, 'live.md', 'a live track')
+        gone = anchors / 'gone.md'
+        payload = _file_call(
+            'patch',
+            [{'kind': 'delete', 'path': str(gone)}, {'kind': 'edit', 'path': str(live)}],
+            {'file_path': str(gone)},
+            base,
+        )
+        proc = _run_with_data(['--post-write'], payload, data)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert _written_files(data) == ['live.md']
+        assert _owners(anchors) == {'live.md': SESSION}
+
+
+def test_another_name_without_a_profile_still_reads_file_path():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        anchor = _anchor(base, 'run.md', 'ship the release')
+        payload = {
+            'hook_event_name': 'PostToolUse',
+            'session_id': SESSION,
+            'cwd': str(base),
+            'tool_name': 'apply',
+            'tool_input': {'file_path': str(anchor)},
+            'tool_response': {},
+        }
+        assert _run(['--post-write'], payload).returncode == 0
+        assert _owners(anchor.parent) == {'run.md': SESSION}
+
+
+def test_a_file_in_a_subfolder_of_the_anchors_is_no_anchor_write():
+    with tempfile.TemporaryDirectory() as d:
+        base = Path(d)
+        sub = base / '.claude' / 'anchors' / 'archive'
+        sub.mkdir(parents=True)
+        note = sub / 'note.md'
+        note.write_text('---\nformat: anchor/v1\n---\n# Cursor\nnext: x\n', encoding='utf-8')
+        payload = _file_call('Write', [], {'file_path': str(note), 'content': 'x'}, base)
+        proc = _run(['--post-write'], payload)
+        assert proc.returncode == 0 and proc.stdout == '', proc
+        assert not (sub / '.gitignore').exists()
+        assert not (sub / '.owners.json').exists()
+
+
 def test_a_dotdot_that_lands_in_an_anchors_folder_is_an_anchor_write():
     with tempfile.TemporaryDirectory() as d:
         base = Path(d)
@@ -347,6 +473,32 @@ def test_a_relative_or_dotdot_start_folder_reports_no_move():
             assert moved is None, (value, moved)
 
 
+def test_a_dotdot_cwd_equal_to_the_start_folder_reports_no_move():
+    import anchor_inject as ai
+
+    with tempfile.TemporaryDirectory() as d:
+        here = Path(d) / 'here'
+        (here / 'sub').mkdir(parents=True)
+        cwd = Path(str(here / 'sub') + '/..')
+        for value in (str(cwd), str(here)):
+            _, _, moved = ai.resolve_anchors(cwd, 'resume', None, '', start_folder=value)
+            assert moved is None, (value, moved)
+
+
+def test_a_dotdot_cwd_with_an_anchor_injects_no_move_line():
+    with tempfile.TemporaryDirectory() as d:
+        here = Path(d) / 'here'
+        (here / 'sub').mkdir(parents=True)
+        _anchor(here, 'run.md', 'armed here')
+        cwd = Path(str(here / 'sub') + '/..')
+        proc = _run([], _session_start(cwd, 'resume', cwd))
+        assert proc.returncode == 0, proc
+        context = json.loads(proc.stdout)['hookSpecificOutput']['additionalContext']
+        assert 'armed here' in context, context
+        assert 'This session started in' not in context, context
+        assert 'also in the current directory' not in context, context
+
+
 def test_an_absolute_start_folder_elsewhere_still_reports_the_move():
     import anchor_inject as ai
 
@@ -372,11 +524,19 @@ if __name__ == '__main__':
     test_claude_code_names_keep_reading_tool_input_file_path()
     test_a_dotdot_path_through_an_anchors_folder_is_no_anchor_write()
     test_a_dotdot_file_path_is_no_anchor_write_for_claude_code_either()
+    test_a_deleted_anchor_leaves_no_anchor_write_record()
+    test_a_moves_source_leaves_no_anchor_write_record()
+    test_a_profile_is_read_whole_even_when_file_path_names_an_anchor()
+    test_a_deleted_anchor_named_by_file_path_beside_a_profile_is_no_write()
+    test_another_name_without_a_profile_still_reads_file_path()
+    test_a_file_in_a_subfolder_of_the_anchors_is_no_anchor_write()
     test_a_dotdot_that_lands_in_an_anchors_folder_is_an_anchor_write()
     test_the_start_folder_finds_the_anchor_after_the_folder_moved()
     test_without_the_start_folder_the_moved_session_finds_nothing()
     test_a_transcript_path_wins_over_the_start_folder()
     test_an_odd_start_folder_value_is_ignored()
     test_a_relative_or_dotdot_start_folder_reports_no_move()
+    test_a_dotdot_cwd_equal_to_the_start_folder_reports_no_move()
+    test_a_dotdot_cwd_with_an_anchor_injects_no_move_line()
     test_an_absolute_start_folder_elsewhere_still_reports_the_move()
     print('ok: anchor_inject reads file profiles and the start folder of another harness')
