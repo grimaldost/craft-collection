@@ -356,6 +356,8 @@ def test_validation_agrees_with_the_schemas_on_every_variant():
 
 def test_shipped_factory_table_is_valid_and_complete():
     assert mr.file_problems(table(*FACTORY['routes'], policy=FACTORY['policy'])) == []
+    assert mr.unusable_values(table(*FACTORY['routes'])) == []
+    assert mr.parse_json((SKILL / 'factory-routes.json').read_bytes()) == FACTORY
     assert FACTORY['rules'] == 'v1'
     assert len(FACTORY['routes']) == 12
     for entry in FACTORY['routes']:
@@ -385,6 +387,37 @@ def test_unusable_dates_and_grants_of_a_valid_shape_are_refused():
     assert mr.unusable_values(replaced(full_file(), ('registry',), '2027-01-10T23:00:00Z')) == []
     nameless = replaced(full_file(), ('routes', 0, 'grants', 0, 'basis'), None)
     assert mr.unusable_values(nameless), 'an admitting grant with no basis passed'
+
+
+def test_a_repeated_key_is_refused_at_any_depth():
+    """`json.loads` keeps the last value, which would let one text say two things."""
+    for text in (
+        '{"a": 1, "a": 1}',
+        '{"a": {"b": "private", "b": "public"}}',
+        '{"a": [{"b": 1}, {"b": 1, "c": 2, "b": 3}]}',
+    ):
+        try:
+            value = mr.parse_json(text.encode('utf-8'))
+        except ValueError as exc:
+            assert 'repeated' in str(exc), exc
+        else:
+            raise AssertionError(f'{text} was read as {value}')
+    assert mr.parse_json(b'{"a": {"b": 1}, "c": {"b": 1}}') == {'a': {'b': 1}, 'c': {'b': 1}}
+
+
+def test_a_route_or_a_measured_cost_given_twice_is_refused():
+    twice = table(route('a'), route('b'), route('a', grant('open')))
+    found = mr.unusable_values(twice)
+    assert len(found) == 1 and 'claude-code/acme/a@high' in found[0], f'one id, two routes: {found}'
+    cost = measured(1.0)
+    cost['measured'] += [*measured(9.0, cls='open')['measured'], *measured(9.0)['measured']]
+    found = mr.unusable_values(table(route('a', cost=cost)))
+    assert len(found) == 1, f'one pair, two costs: {found}'
+    for needle in ('claude-code/acme/a@high', 'code_change', 'bounded'):
+        assert needle in found[0], f'{needle} is not named: {found}'
+    cost['measured'].pop()
+    cost['measured'] += measured(2.0, group='plan')['measured']
+    assert mr.unusable_values(table(route('a', cost=cost), route('b', cost=cost))) == []
 
 
 # --- check, and where files are found. ---
@@ -431,7 +464,14 @@ def test_check_says_ok_or_why():
             ),
             'an unusable date': (write_json(home / 'b3.json', table(registry='x')), b'registry'),
             'a missing file': (home / 'absent.json', b'absent.json'),
+            'an id twice': (
+                write_json(home / 'b5.json', table(route('a'), route('a'))),
+                b'claude-code/acme/a@high',
+            ),
         }
+        repeated = home / 'b6.json'
+        repeated.write_bytes(json.dumps(table()).encode().replace(b'{', b'{"registry": "x", ', 1))
+        bad['a repeated key'] = (repeated, b'repeated')
         broken = home / 'b4.json'
         broken.write_bytes(b'{')
         bad['no JSON'] = (broken, b'JSON')
@@ -1131,6 +1171,30 @@ def test_a_request_refused_at_step_0():
             {'file': 'routes'},
         ),
         (
+            'an id twice in the file',
+            request(),
+            table(route('a'), route('a')),
+            None,
+            'invalid_file',
+            {'file': 'routes'},
+        ),
+        (
+            'a measured cost twice in the file',
+            request(max_usd=1),
+            table(
+                paid(
+                    'p',
+                    cost={
+                        'list_usd_per_mtok': None,
+                        'measured': measured(1.0)['measured'] + measured(9.0)['measured'],
+                    },
+                )
+            ),
+            None,
+            'invalid_file',
+            {'file': 'routes'},
+        ),
+        (
             'an unknown policy key in the file',
             request(),
             table(route('a'), policy={'speed': {}}),
@@ -1390,6 +1454,12 @@ def test_exit_codes_of_resolve():
             ('a list', [], b'[]'),
             ('a string', [], b'"x"'),
             ('NaN', [], b'{"a": NaN}'),
+            ('data said twice', [], good.replace(b'"data"', b'"data": "private", "data"')),
+            (
+                'a ceiling said twice',
+                [],
+                good.replace(b'"data"', b'"max_usd": 1, "max_usd": 9, "data"'),
+            ),
             ('a number out of range', [], b'{"a": 1e999}'),
             ('a byte-order mark', [], b'\xef\xbb\xbf{}'),
             ('Latin-1', [], b'{"a": "\xe3"}'),
@@ -1406,6 +1476,25 @@ def test_exit_codes_of_resolve():
         with mock.patch.object(mr, 'answer', side_effect=KeyError('boom')):
             code, out, err = inside('resolve', stdin=good, env=env)
         assert (code, out) == (1, b'') and b'boom' in err, f'{code} {out} {err}'
+
+
+def test_a_named_file_that_is_absent_is_said_on_standard_error():
+    """The answer is that of no file at all; the caller who named one is told."""
+    good = json.dumps(request()).encode('utf-8')
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
+        here = {'XDG_CONFIG_HOME': tmp}
+        quiet = inside('resolve', '--now', NOW_TEXT, stdin=good, env=here)
+        assert quiet[0] == 0 and quiet[2] == b'', f'nothing was named: {quiet[2]}'
+        for variable, needle in (
+            ('MODEL_ROUTES_POLICY', b'no machine-local policy applies'),
+            ('MODEL_ROUTES_FILE', b'the factory table answers'),
+        ):
+            env = {**here, variable: str(Path(tmp) / 'gone.file')}
+            code, out, err = inside('resolve', '--now', NOW_TEXT, stdin=good, env=env)
+            assert (code, out) == quiet[:2], f'{variable} changed the answer'
+            assert err.count(b'\n') == 1 and needle in err and b'gone.file' in err, (
+                f'{variable}: {err}'
+            )
 
 
 def test_a_file_that_exists_and_cannot_be_read_is_not_an_absent_one():
