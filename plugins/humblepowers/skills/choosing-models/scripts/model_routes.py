@@ -1047,8 +1047,9 @@ def excluded_families(context: dict, policy: dict) -> list[str]:
 
 def unmatched_exclusions(request: dict, setup: Setup) -> list[str]:
     """The excluded names that no route of the routes file has as its family, each once: most
-    likely misspelt, and then excluding nothing. The factory table holds one family only, so
-    it says nothing about a name."""
+    likely misspelt, and then excluding nothing. None with the factory table: it holds one
+    family, so almost any other name would get a line on every call. A misspelt name of that
+    one family is therefore not said."""
     if setup.table.is_factory:
         return []
     known = {family_key(route['family']) for route in setup.table.routes}
