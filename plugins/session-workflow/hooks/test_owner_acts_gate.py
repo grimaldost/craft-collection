@@ -31,6 +31,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from re import _parser as re_parser
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_acts_gate as gate
@@ -1885,49 +1886,30 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
         assert remote == [], remote
 
 
-_RATIO_ROUNDS = 3  # rounds of the two hooks in each CPU ratio comparison
-
-
-def _least_round_ratio(env: dict, command: str) -> tuple[float, dict[str, list[float]]]:
-    """The 0.31.0 hook and this hook on `command`, run as subprocesses in turn, 0.31.0 then
-    new, `_RATIO_ROUNDS` times; each run must deny, and the 0.31.0 hook's least CPU time must be
-    `_measured`. The least ratio of new to 0.31.0 CPU time within one round (`_hook_run`), and
-    every reading.
-
-    Load adds CPU time to a run unevenly (a hyperthread sibling's work, cache contention):
-    with one reading of each, the setenv test once read new 8.56 s against 0.31.0 5.31 s, a
-    ratio of 1.61, on code that then passed 3 runs of 3 alone. The two runs of one round
-    share a spell of load, which runs of different rounds do not: under a burner on every
-    logical CPU, the least reading of each side, taken from different rounds, read 2.20 s
-    against 1.125 s (1.96) on a 24 KB word, while the least ratio within a round read 1.14
-    (2026-12-23). A hook that does twice the work reads above 1.5 in every round idle."""
-    seconds: dict[str, list[float]] = {'0.31.0': [], 'new': []}
-    for _ in range(_RATIO_ROUNDS):
-        for version, script in (('0.31.0', FROZEN_FILE), ('new', SCRIPT)):
-            decision, took = _hook_run(script, env, command)
-            assert decision == 'deny', (version, decision)
-            seconds[version].append(took)
-    _measured(min(seconds['0.31.0']))
-    ratio = min(new / base for base, new in zip(seconds['0.31.0'], seconds['new'], strict=True))
-    return ratio, seconds
-
-
-def test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook():
+def test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone():
     """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
     68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
     (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
-    now decides first, so the new reader does not run here; compared by ratio, the least ratio
-    of interleaved runs (`_least_round_ratio`)."""
+    now decides first, so the new reader does not run here.
+
+    Held by state, not by time: the deny holds each act that the 0.31.0 reader found, and the
+    new reader was never called. Which reader runs does not depend on how many acts there are,
+    so the flood is a tenth of that one. No budget or ceiling is set, so a slow 0.31.0 reader
+    cannot be what kept the new reader from running."""
+    acts = 1800
     command = (
-        ''.join(f'setx A{k} 1;' for k in range(18000))
+        ''.join(f'setx A{k} 1;' for k in range(acts))
         + '\n'
-        + '! ' * 370000
+        + '! ' * 37000
         + 'git config --global user.name foo'
     )
-    tmp, box = _sandbox()
-    with tmp:
-        ratio, seconds = _least_round_ratio(box.env(), command)
-    assert ratio <= 1.1, seconds
+    counting = _CountingReader([])
+    tmp, box = _sandbox(inproc=True)
+    with tmp, _reader_timing(budget=math.inf, ceiling=math.inf), _new_reader(counting):
+        _denied(_hook(box, command))
+        log = box.log()
+    assert counting.calls == [], len(counting.calls)
+    assert _decisions(log).count((3, 'deny')) == acts, len(log)
 
 
 # Loop iterations of Python code that one deadline check of the new reader may cover. A pass
@@ -1964,8 +1946,10 @@ class _Work:
     `_ONE_UNIT_PASSES`. Each check also notes this thread's CPU time, for the one assertion on
     time that is left (`_GAP_LIMIT`)."""
 
-    def __init__(self) -> None:
+    def __init__(self, most: float) -> None:
+        self.most = most  # the loop iterations between two checks that stop the reader
         self.checks = 0
+        self.total = 0  # loop iterations in the whole block
         self.since = 0  # loop iterations since the last check
         self.largest = 0  # the most loop iterations between two checks (start and end count)
         self.cpu = [time.thread_time()]
@@ -1975,8 +1959,9 @@ class _Work:
             return None  # a forward jump: no loop goes round
         if code.co_qualname in _ONE_UNIT_PASSES:
             return sys.monitoring.DISABLE
+        self.total += 1
         self.since += 1
-        if self.since > _WORK_PER_CHECK:
+        if self.since > self.most:
             self.largest = max(self.largest, self.since)
             raise _TooMuchWork
         return None
@@ -1994,10 +1979,11 @@ class _Work:
 
 
 @contextlib.contextmanager
-def _counting_work(deadline: float | None = None):
+def _counting_work(deadline: float | None = None, most: float = _WORK_PER_CHECK):
     """A `_Work` spy for the block. `deadline`, when given, is set as the gate's deadline (a
-    number of checks), for a pass called outside `_read_in_time`, where none is set."""
-    work = _Work()
+    number of checks), for a pass called outside `_read_in_time`, where none is set. The reader
+    is stopped once it does more than `most` loop iterations between two checks."""
+    work = _Work(most)
     monitoring = sys.monitoring
     tool = next(k for k in range(6) if monitoring.get_tool(k) is None)
     monitoring.use_tool_id(tool, 'owner-acts-gate work between checks')
@@ -2055,8 +2041,9 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
 
 
 class _Searches:
-    """A stand-in for one of the gate's compiled patterns that notes, for each `search`, the
-    span it reads and the number of deadline checks made before it (`_Work.checks`)."""
+    """A stand-in for one of the gate's compiled patterns that notes, for each `search` and each
+    `finditer` (a scan of the span to its end), the span it reads and the number of deadline
+    checks made before it (`_Work.checks`). Every other method is the pattern's own, not noted."""
 
     def __init__(self, pattern: re.Pattern, work: _Work) -> None:
         self.pattern = pattern
@@ -2067,6 +2054,14 @@ class _Searches:
         endpos = min(endpos, len(value))
         self.calls.append((endpos - pos, self.work.checks))
         return self.pattern.search(value, pos, endpos)
+
+    def finditer(self, value: str, pos: int = 0, endpos: int = sys.maxsize):
+        endpos = min(endpos, len(value))
+        self.calls.append((endpos - pos, self.work.checks))
+        return self.pattern.finditer(value, pos, endpos)
+
+    def __getattr__(self, name: str):
+        return getattr(self.pattern, name)
 
 
 def test_the_windowed_searches_check_the_deadline_once_per_window():
@@ -2132,111 +2127,124 @@ def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
         ], box.log()
 
 
-def _child_cpu_seconds(proc: subprocess.Popen) -> float:
-    """The CPU time, user and kernel, of `proc`, a child that has ended and whose process
-    handle is still open (Windows); elsewhere `_hook_run` reads it from the children's
-    resource usage."""
-    import ctypes
-    from ctypes import wintypes
+class _WordCopies:
+    """A profile function (`sys.setprofile`) that counts the characters `scan` writes while it
+    builds words. After each step (`grow`) the word's list is either the one before, longer by
+    what was added, or a new list, into which the whole word so far was copied. The copy is one
+    call into C, so `_Work` does not see it."""
 
-    times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
-    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
-    kernel32.GetProcessTimes.restype = wintypes.BOOL
-    handle = wintypes.HANDLE(int(proc._handle))  # type: ignore[attr-defined]
-    if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    ticks = sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in times[2:])
-    return ticks / 10_000_000  # FILETIME counts 100 ns
+    def __init__(self) -> None:
+        self.copied = 0
+        self.word: list[str] | None = None
+        self.length = 0
 
-
-def _measured(base_seconds: float) -> None:
-    """The 0.31.0 hook's CPU time is large enough for a ratio to mean something: a reading of
-    a few clock steps (15.6 ms on Windows) is a launcher's, not the hook's, and against it any
-    ratio passes or fails by chance."""
-    assert base_seconds >= 0.1, f'the 0.31.0 hook measured {base_seconds} s of CPU'
+    def __call__(self, frame, event: str, arg) -> None:
+        if event != 'return' or frame.f_code.co_qualname != 'scan.<locals>.grow':
+            return
+        word = frame.f_locals['value']
+        self.copied += len(word) - (self.length if word is self.word else 0)
+        self.word, self.length = word, len(word)
 
 
-def _hook_run(script: Path, env: dict, command: str) -> tuple[str, float]:
-    """One PreToolUse run of a hook script as a subprocess: its decision and its CPU time in
-    seconds, user and kernel. The ratio tests compare CPU time, not wall time: a loaded
-    machine stretches one run's wall time and not the other's, while the work each hook
-    does, which is what they bound, does not change with load. The child is the base
-    interpreter (`sys._base_executable`): a virtual environment's `python.exe` on Windows is
-    a launcher that starts the interpreter as its own child, and its CPU time would be the
-    launcher's, near zero."""
-    raw = json.dumps(
-        {
-            'session_id': SESSION,
-            'hook_event_name': 'PreToolUse',
-            'tool_name': 'Bash',
-            'tool_input': {'command': command},
-            'cwd': str(HERE),
-        }
-    ).encode('utf-8')
-    if os.name != 'nt':
-        import resource
+def _characters_read(searches: _Searches, command: str) -> int:
+    """The most characters the noted searches of one part of `command` (a word) can read.
 
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    interpreter = getattr(sys, '_base_executable', None) or sys.executable
-    with subprocess.Popen(  # noqa: S603 - fixed argv
-        [interpreter, str(script), '--pre-tool-use'],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-    ) as child:
-        try:
-            stdout, stderr = child.communicate(raw, timeout=120)  # a hang guard only
-        except subprocess.TimeoutExpired:
-            child.kill()
-            raise
-        if os.name == 'nt':
-            seconds = _child_cpu_seconds(child)
-        else:
-            after = resource.getrusage(resource.RUSAGE_CHILDREN)
-            seconds = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
-    assert child.returncode == 0, (child.returncode, stdout, stderr)
-    out = json.loads(stdout.decode('utf-8')) if stdout.strip() else {}
-    decision = out.get('hookSpecificOutput', {}).get('permissionDecision', 'allow')
-    return decision, seconds
+    A search tries a match at each character of its span, and an attempt reads no further than
+    the pattern's longest match: a pattern of bounded width reads at most span times width, and
+    one with an open repeat (`[^x]*?name`) up to the span again from each character. The width
+    is the one `re`'s own parser computes; it leaves out what a lookaround reads, one character
+    in the patterns the reader searches a word with. A search of the whole command is left out:
+    `_SETENV`'s width has no bound (`\\s*`), but an attempt ends at once where no `[` stands."""
+    width = re_parser.parse(searches.pattern.pattern, searches.pattern.flags).getwidth()[1]
+    spans = [span for span, _ in searches.calls if span < len(command)]
+    return sum(span * min(width, span) for span in spans)
 
 
-def test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone():
-    """A long word costs the gate about what it costs the 0.31.0 hook alone.
+def _denied_with_work(command: str) -> dict[str, int]:
+    """The hook denies `command` on what the new reader finds; the work that one reading took.
+
+    The 0.31.0 reader is replaced by one that finds nothing, so the hook's own entry (`main`)
+    must call the new reader, and the deny is that reader's. The work is counted inside that
+    call: loop iterations (`_Work`), characters searched in a word (`_characters_read`) and
+    characters written into words (`_WordCopies`). Budget and ceiling are infinite, so no clock
+    can cut the reading short and lower a count."""
+    counts: list[dict[str, int]] = []
+    patterns = {name: v for name, v in vars(gate).items() if isinstance(v, re.Pattern)}
+
+    def counted(text, shell, cwd, depth=0):
+        copies, profile = _WordCopies(), sys.getprofile()
+        with _counting_work(most=math.inf) as work:
+            searches = {name: _Searches(pattern, work) for name, pattern in patterns.items()}
+            vars(gate).update(searches)
+            sys.setprofile(copies)
+            try:
+                acts = _REAL_NEW_READER(text, shell, cwd, depth)
+            finally:
+                sys.setprofile(profile)
+                vars(gate).update(patterns)
+        counts.append(
+            {
+                'loop iterations': work.total,
+                'characters searched': sum(_characters_read(s, text) for s in searches.values()),
+                'characters written': copies.copied,
+            }
+        )
+        return acts
+
+    tmp, box = _sandbox(inproc=True)
+    with (
+        tmp,
+        _reader_timing(budget=math.inf, ceiling=math.inf),
+        _frozen_reader(_FakeReader()),
+        _new_reader(counted),
+    ):
+        _denied(_hook(box, command))
+    assert len(counts) == 1, counts
+    return counts[0]
+
+
+def _work_is_linear(build, size: int) -> None:
+    """The hook denies `build(size // 2)` and `build(size)`, and each count of work at most
+    doubles between the two.
+
+    The bound of two is not tuned: a pass that does a fixed work per item, `a * n`, and a fixed
+    work `b` for the rest of the command does `2 * a * n + b` on twice the items, which is not
+    above `2 * (a * n + b)`. A pass over the whole input for each item does four times the work.
+    Each count is also at least `size`, so a spy that no longer sees the pass fails the test."""
+    half, whole = (_denied_with_work(build(n)) for n in (size // 2, size))
+    assert min(whole.values()) >= size, whole
+    grown = {name: (half[name], n) for name, n in whole.items() if n > 2 * half[name]}
+    assert grown == {}, (size, grown)
+
+
+def test_long_words_are_denied_in_work_linear_in_their_length():
+    """A long word is read in work that grows with its length, not with its square.
 
     2026-11-21, one laptop, through the hook: 24,000 digits before `>` took 10.8 s and the
     0.31.0 hook 0.3 s; a plain word of 16,000 characters, 10.3 s and 5.1 s. The new reader
-    now reads a long word in linear time and runs after the 0.31.0 reader, within its budget.
-    The two hooks run in the same test, in turn, and are compared by ratio, the least ratio of
-    a round (`_least_round_ratio`).
+    copied the word it had so far for each character (`scan`'s `grow`), and searched it for a
+    path with a pattern whose lazy prefix read to the end of the word from every character
+    (`_path_candidates`). Both ran inside calls into C, so the characters are counted, beside
+    the loops (`_denied_with_work`, `_work_is_linear`).
     """
-    program = 'git config --global user.name foo'
-    commands = (program + ' ' + '1' * 24000 + '>f', program + ' ' + 'a' * 16000)
-    tmp, box = _sandbox()
-    with tmp:
-        env = box.env()
-        for command in commands:
-            ratio, seconds = _least_round_ratio(env, command)
-            assert ratio <= 1.5, (len(command), seconds)
+    program = 'git config --global user.name foo '
+    _work_is_linear(lambda n: program + '1' * n + '>f', 24000)
+    _work_is_linear(lambda n: program + 'a' * n, 16000)
 
 
 _SETENV_CALL = '[Environment]::SetEnvironmentVariable('
 
 
-def test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook():
-    """1,400 calls that no `)` closes cost the gate about what they cost the 0.31.0 hook alone.
+def test_unclosed_setenvironmentvariable_calls_are_denied_in_work_linear_in_their_number():
+    """1,400 calls that no `)` closes take work that grows with their number, not its square.
 
     2026-11-21 review, through the hook, interleaved: the 0.31.0 hook denied the 61.6 KB command
     in about 5 s and the gate took 9.7 to 10.2 s, once past its deadline. Each call's arguments
-    were read to the end of the text, a pass with no deadline check (`_setenv_acts`). Compared
-    by ratio, the least ratio of interleaved runs (`_least_round_ratio`).
+    were read to the end of the text, a pass with no deadline check (`_setenv_acts`). That pass
+    is a Python loop, so the loop iterations count it (`_work_is_linear`); one that checked its
+    deadline on the way would still fail here.
     """
-    command = (_SETENV_CALL + 'a,b,c ') * 1400
-    tmp, box = _sandbox()
-    with tmp:
-        ratio, seconds = _least_round_ratio(box.env(), command)
-    assert ratio <= 1.5, seconds
+    _work_is_linear(lambda n: (_SETENV_CALL + 'a,b,c ') * n, 1400)
 
 
 def _rep(segment: str, size: int, head: str = '', tail: str = '') -> str:
@@ -2612,12 +2620,12 @@ if __name__ == '__main__':
     test_a_late_or_failing_new_reader_keeps_the_0_31_0_allow_and_logs_why()
     test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
     test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
-    test_a_flood_of_denied_acts_is_decided_in_about_the_time_of_the_0_31_0_hook()
+    test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone()
     test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
-    test_long_words_are_denied_in_about_the_time_of_the_0_31_0_reader_alone()
-    test_unclosed_setenvironmentvariable_calls_are_denied_in_about_the_time_of_the_0_31_0_hook()
+    test_long_words_are_denied_in_work_linear_in_their_length()
+    test_unclosed_setenvironmentvariable_calls_are_denied_in_work_linear_in_their_number()
     test_every_pass_of_the_new_reader_checks_its_deadline_often()
     test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time()
     test_a_shell_word_is_resolved_on_disk_only_up_to_max_shell_path_once_normalized()
