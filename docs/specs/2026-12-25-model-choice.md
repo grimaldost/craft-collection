@@ -1,7 +1,7 @@
 # Spec — model choice for several harnesses and model families
 
 - **Date:** 2026-12-25
-- **Status:** ready: conditionally certified by the round 6 pre-mortem and accepted by the owner as operator on 2026-12-25
+- **Status:** ready: conditionally certified by the round 6 pre-mortem and accepted by the owner as operator on 2026-12-25; amended on 2026-12-25 and 2026-12-26, after both ("Pre-mortem certification"); five choices it rests on are open on 2026-12-26 (the end of "Context")
 - **Kit:** 0.27.1
 - **Audience:** the sessions that build phases 2 to 5 of this series, their reviewers, and the owner at the two stops
 - **Output artifact(s):** a command (`model_routes.py`) and its contracts in craft-collection; a route registry and its renderer in the registry repository; a generated routes file per machine; a reduced `choosing-models` skill; a launch hook; qualification records; consumer changes in convoy, keel, session-workflow, fathom and toolframe
@@ -27,15 +27,14 @@ the policy table and the review items below say so.
 
 What the design rests on, with the evidence read for this spec:
 
-- The table is behind the lineup. It names `plugins/humblepowers/skills/choosing-models/models.toml:47`
-  `api_string = 'claude-sonnet-5-5'`, `plugins/humblepowers/skills/choosing-models/models.toml:55`
-  `api_string = 'claude-opus-5-5'` and `plugins/humblepowers/skills/choosing-models/models.toml:63`
-  `api_string = 'claude-fable-5-1'`. The platform model reference, read on 2026-12-25, lists
+- The table is behind the lineup. `plugins/humblepowers/skills/choosing-models/models.toml`, read at `1be3d81`, names
+  `api_string = 'claude-sonnet-5-5'` in line 47, `api_string = 'claude-opus-5-5'` in line 55 and
+  `api_string = 'claude-fable-5-1'` in line 63. The platform model reference, read on 2026-12-25, lists
   `claude-sonnet-5-6`, `claude-opus-5-6` and `claude-fable-5-2` as current; those three identifiers are
   missing from the table. `claude-haiku-5-5` is current and present
-  (`plugins/humblepowers/skills/choosing-models/models.toml:39` `api_string = 'claude-haiku-5-5'`).
+  (line 39, `api_string = 'claude-haiku-5-5'`).
 - The table carries two names per model, because the launch surface of Claude Code takes a family alias and
-  not the identifier (`plugins/humblepowers/skills/choosing-models/models.toml:40`
+  not the identifier (line 40 of the same file at that commit,
   `harness_alias = 'haiku'`). The Agent tool of the session that wrote this spec accepts only the four
   aliases as its model value (observed in its schema on 2026-12-25).
 - Copies of the table live in other tools: fathom keys tiers by family name
@@ -72,6 +71,17 @@ Decisions this spec builds on:
 - fathom ADR-0010 (the opencode adapter is loopback-only). Phase 4 opens it under the owner's answer to
   decision 8.
 
+**Five choices wait for the owner, open on 2026-12-26.** The text below is written with the answer proposed
+for each, and another answer changes the sections named. (1) Who writes the routes file of a machine, a
+script of the registry repository or a verb of its engine: §11, and the freshness check of that file in the
+Definition of Done. (2) Whether private names are replaced in the harvested results: "Recording outcomes",
+§10, and what §28 takes from the harvest. (3) Whether the policy values, the spending ceilings and
+preferences among them, live in the registry: "Policy configuration", §9 and §11. (4) Whether the registry
+keeps a measured cost and a gate pass rate, which depend on what callers record: "Recording outcomes", §10,
+§11, and the cost that step 7 of the rules reads when production gave it. (5) Whether the two skills
+`choosing-models` and `refresh-models` stay in craft-collection: §2, §4 to §8, §12, §13 and §34. The first
+four hold back PR10 and PR11 ("Order and repositories").
+
 ## Goal
 
 Replace the score and the in-skill table by four separate parts (a measure of the task, a route registry in
@@ -94,7 +104,7 @@ Each task runs the gate of the repository it changes, as that repository's metho
   and each `test_*.py` of `plugins/humblepowers/hooks` directly under plain `python` (the runner searches
   only the `plugins`, `evals` and `scripts` folders under the root it is given, and the hooks folder has
   none), the step failing on a non-zero exit or on output with no `ok:` or `skip:` line; both with
-  `jsonschema` installed and `MODEL_ROUTES_REQUIRE_JSONSCHEMA=1` set, on `ubuntu-latest` and
+  `jsonschema` and `uv` installed and `MODEL_ROUTES_REQUIRE_JSONSCHEMA=1` set, on `ubuntu-latest` and
   `windows-latest`.
 - The registry repository: `uv lock --check`; `uv sync`; `uv run ruff format --check .`; `uv run ruff check .`;
   `uv run python -m pytest -q`; the registry repository's own gate; its changelog gate; zizmor on workflow changes. The registry repository's
@@ -978,19 +988,26 @@ is part of the canonical request.
 Outcomes are joined to a task by `task_ref` within an environment, and by the prediction id when no
 reference was given.
 
-**Exit codes.** 0 when a response was written (a list, or an empty list with its reason); 2 when the input
-is not JSON or the command line is wrong; 1 on an internal error. `check` exits 0 on a valid routes file and
-1 otherwise. `verify` exits 0 when every recorded candidate is still admitted and 1 otherwise, or when §7
-names another problem.
+**Exit codes.** For every subcommand, 2 when the command line is wrong and 1 on an internal error. `resolve`
+exits 0 when a response was written (a list, or an empty list with its reason) and 2 when the input is not a
+JSON object. `check` exits 0 on a valid routes file and 1 otherwise. `record` exits 0 when the line was
+written, 2 on an input that makes no valid line, and 1 when the line could not be written. `spend` exits 0
+with the sum, a missing ledger counting as an empty one, and 1 with no sum when the ledger is there and
+cannot be read. `verify` exits 0 when every recorded candidate is still admitted, 1 when one is not or when
+§7 names another problem, and 2 when it cannot read its input.
 
 ## Policy configuration
 
-Every policy rule is a value with a default. Later layers win: the defaults shipped with the command; the
+Every policy rule that the command or the hook reads is a value with a default. Later layers win, key by
+key: the defaults shipped with the command; the
 `policy` block of the routes file, rendered from the registry's `routes/policy.toml`; a machine-local
 policy file; and the request, which may only tighten (lower `max_usd`, add excluded or avoided families,
 report no headroom). Every key that the command or the hook reads can be set in either policy file, so an
 install with no registry changes policy in the machine-local file alone; the keys that only the registry's
-own scripts read (the last six rows) live in the registry's policy file. The machine-local file, and the `[policy]` table of the registry's
+own scripts read (the last six rows) live in the registry's policy file, which has to state them, since the
+command ships no default for them. A list in one layer replaces the list of the layer below it, and only the
+request adds to one: whoever overrides `hook.exempt_agent_types` keeps `fork` in the new list, or a fork is
+no longer exempt. The machine-local file, and the `[policy]` table of the registry's
 `routes/policy.toml`, validate against the `policy` definition of
 `model-routes.file/1`; an unknown key or a wrong type is refused (`invalid_file`), never ignored. The
 default admissions and the `reviewed` date sit beside that table in the registry's file and are checked by
@@ -1020,7 +1037,7 @@ response's `policy_digest` identifies the merged policy.
 | `hook.mode` | `observe` | the plugin is public: a copy that updates must not start refusing launches by itself; `deny` is set by the owner of the machine | either policy file; the owner's `deny` goes in the machine-local one | the hook (§14) |
 | `hook.exempt_agent_types` | `fork` | a fork inherits the session's model and ignores an override | either policy file | the hook (§14) |
 | `evidence.validity_days` | 90 | the design document's proposal; no measurement behind it | registry policy file | the renderer (§11), which writes each tested grant's `expires` |
-| `defaults.review_days` | 90 | today's table is reviewed on that interval (`plugins/humblepowers/skills/choosing-models/models.toml:19` `review_by = "2027-01-08"`) | registry policy file | the renderer (§11), which writes `defaults_review_by` |
+| `defaults.review_days` | 90 | today's table is reviewed on that interval (`plugins/humblepowers/skills/choosing-models/models.toml`, line 19 at `1be3d81`: `review_by = "2027-01-08"`) | registry policy file | the renderer (§11), which writes `defaults_review_by` |
 | `qualification.tasks_per_class` | 20 | decision 6, option a | registry policy file; a change is a new frozen plan | the frozen plan (§20) |
 | `qualification.pass_min` | 18 | decision 6: the one-sided 95 percent Clopper-Pearson lower bound at 18 of 20 is 0.717 | registry policy file; a change is a new frozen plan | the frozen plan (§20) |
 | `qualification.floor` | 0.70 | decision 6 | registry policy file | the frozen plan (§20) |
@@ -1039,6 +1056,13 @@ Files and where they are found, the same on every system:
 | state (outcome ledger, owner-wait records, the hook's log) | `MODEL_ROUTES_STATE`; `$XDG_STATE_HOME/model-routes/`; `~/.local/state/model-routes/` |
 
 `~` is the home directory as `pathlib.Path.home()` gives it. No path uses a Windows-only location.
+
+The first location that is set wins, and a file that is absent there is an absent file: nothing falls through
+to the next location. When a variable names an absent file, the command goes on as with no file (the factory
+table, or no machine-local policy) and says so on standard error, while the hook counts the file as
+unreadable: a launch that needs a key from it is only observed, with a note in the log (§14). For the
+command, a state folder whose path is not absolute counts as no state folder, as when no home folder is
+known: `resolve` answers and warns, `record` exits 1, and `spend` warns every time and gives a sum of zero.
 
 ## How it is checked on Linux and on Windows
 
@@ -1071,8 +1095,8 @@ run's result, how it returns to the registry repository, or what waits for the o
 - **Where.** `resolve` appends a `resolution` line and `record` appends an `outcome` line to
   `outcomes/YYYY-MM.jsonl` under the state directory. Both follow `model-routes.outcome/1`. The ledger is
   append-only, local, and holds no brief text: a refused request is written without what the contract does
-  not know. A failed write is a warning on standard error and never
-  changes the answer; `--no-record` turns the write off.
+  not know. A failed write is a warning on standard error: it never
+  changes the answer of `resolve`, which `--no-record` keeps from writing at all, and it makes `record` exit 1.
 - **What the caller records.** With the prediction id and the task reference: the route that ran, the model
   and effort the service confirmed, the attempt kind, the gate verdict and failure class, repair rounds,
   cost, tokens and duration. A stop at a turn, token or time limit that the model caused is `model_limit`
@@ -1147,7 +1171,7 @@ The fourteen items of the design document's second review, each adopted or refus
 | 3. Escalation reapplies reach, data, effort, exclusions and the ceiling left; the class above may be the model that failed | adopted | "The rules of `resolve`", Escalation; §5 |
 | 4. The data rule classifies what the run sees | adopted | step 3; §5; §12 |
 | 5. List price is per million tokens and the ceiling is per task; without a measured cost the answer says unknown | adopted | step 7; §5 |
-| 6. The avoid preference applies after the order | adopted | step 7; §5 |
+| 6. The avoid preference applies after the order | adopted; a second reader still comes last, after an avoided family | step 7; §5 |
 | 7. A route qualified at one effort when the request asks another | adopted; `effort.fallback`, default `report` | step 5; §5 |
 | 8. No subscription headroom on plan, review or open requests | adopted; `waiting` and `subscription_exhausted` | step 7; §5 |
 | 9. A stale file must not advantage Claude | adopted as configuration: a tested grant lapses by its own date for every family, a default never lapses, and `stale_file.mode` decides the rest; its default is `warn`, by the owner's answer of 2026-12-25 | step 2; policy table; §5 |
@@ -1166,8 +1190,10 @@ To the convoy session:
 
 1. The series file's lineup, in the amended ADR-0010, carries per task the ordered candidates as the
    command returns them (route, harness, model, launch model, effort, family, status, class, currency,
-   per-candidate escalation), plus the resolution time, the registry date, the rules version, the measure,
-   the task reference and the prediction id.
+   `first_attempt_only`, `second_reader`, per-candidate escalation), plus the response's `schema`, the
+   resolution time, the provenance (the registry date and the rules version among it), the whole request (the
+   measure and the context, which holds the task reference) and the prediction id. `verify` cannot resolve a
+   list again from less, and §7 gives the form it reads.
 2. At launch the runner refuses a list older than a number of days the series states, and drops a candidate
    that the attempt kind does not allow: a `first_attempt_only` candidate never runs a repair round.
 3. A route retired or failed after authoring is not visible to the runner, which reads no registry (INV-4).
@@ -1306,13 +1332,20 @@ Extend the command: `resolve` appends a resolution line; `record` appends an out
 `--owner-wait`, an owner-wait record; `spend` sums the recorded cost of the current UTC day for
 `spent_today_usd`, and gives in `outcomes_without_cost` how many outcome lines of that day state no cost,
 with a line on standard error when one of them ran on a route the routes file gives in dollars; `verify`
-reads a recorded response, or the block of a series file that holds one, and
+reads a recorded response, or a series file in TOML that holds one or more, and
 reports each candidate that the current routes file no longer admits for the recorded request, or admits
 only for a first attempt or as a second reader when the list said otherwise, and a list
-whose `resolved_at` is older than `verify.max_list_age_days` or in the future. With no routes file `verify`
+whose `resolved_at` is older than `verify.max_list_age_days` or more than one day in the future. In a series
+file each response is one top-level `[[model_routes]]` table, whose key `response` holds the JSON response as
+text. With no routes file `verify`
 says on standard error that it compared with the factory table, and when the recorded response came from a
 routes file that is a problem of its own; so is a routes file or a policy that cannot be used. It does not
 check the recorded escalations: a caller resolves again before it escalates.
+`record` fills in `schema`, `kind` and `recorded_at` of an outcome, and `schema`, `raised_at` and `status` of an
+owner-wait record, and refuses an input that gives one of them. The names in a line (a route, a family, an
+environment, a tool) are free text in the contracts, so whoever records keeps them to names. The command only
+opens a matter for the owner and refuses a record that brings an answer: nothing here writes the owner's
+answer, and where it is written is decided before the first stop (§15).
 `test_model_routes_ledger.py` covers the
 formats, the append-only behaviour, a read-only state directory, the join of a task's attempts by
 `task_ref`, the line written for a request refused at step 0, and `verify` against a route retired after
@@ -1326,7 +1359,8 @@ old list and on a list from a routes file that is gone.
 Add to `ci.yml` a job that runs the tests of the skill's folder and of the plugin's hooks on
 `ubuntu-latest` and `windows-latest`, by the two commands of "Gate commands" (the runner for the skill's
 folder; each test file of the hooks folder directly, with the sentinel line required), with `jsonschema`
-installed, `MODEL_ROUTES_REQUIRE_JSONSCHEMA=1` set, and the golden responses compared as bytes. The job must block a merge: it joins the `needs` of the `gate`
+and `uv` installed (a hook test runs the registered command, which starts with `uv`, and in CI it fails
+without it), `MODEL_ROUTES_REQUIRE_JSONSCHEMA=1` set, and the golden responses compared as bytes. The job must block a merge: it joins the `needs` of the `gate`
 job, which sits in a block owned by `railform adopt`, so the task adds the job to the file and re-runs
 `railform adopt`, which rebuilds `needs` from the jobs it finds, and never edits the block by hand. If
 that does not put the job in `needs`, the task stops and reports it as a request to railform's owner; it
@@ -1341,8 +1375,8 @@ session only, list price with its date and source, retirement date), `reach/` wi
 `reachable` or `unreachable`, the date it was checked and the date that check expires, or none),
 `evidence/`, described by `routes/evidence/README.md`, with one record per test, and `policy.toml` (the `[policy]` table, the default
 admissions, which say which route is admitted to which role group and class as an operating default, and
-`reviewed`, the date the owner last reviewed the registry; until the first review it carries `proposed`, a
-date, in its place). The lint checks the `[policy]` table against
+`reviewed`, the date the owner last reviewed the registry; it carries `proposed`, a date, in its place until
+the owner has both answered whether the policy values live there and reviewed the registry). The lint checks the `[policy]` table against
 the `policy` definition of the vendored schema once §11 has vendored it, and the admissions and the date
 by its own rules. Reach, evidence and admission are separate facts in separate
 files (review item 10). A route may carry its own price, price date, price source and accepted efforts,
@@ -1363,7 +1397,8 @@ outcomes": one row per route, role group and class with at least one accepted ta
 holding the cost per accepted task rounded to the cent and the accepted tasks, with no date; the file is
 written only when a row differs. A task reference can name a repository and its branch, so `harvest` replaces
 private names by the rule the registry repository applies to its other collections, and compares a line with
-those already held in its replaced form. The line of a request refused with no environment has nothing to
+those already held in its replaced form. A name has one marker, the same at every harvest and different from
+any other name's, so that two tasks never become one in the cost. The line of a request refused with no environment has nothing to
 name the file it would go to, so `harvest` leaves it on the machine and says so. `coverage` computes routed launches over
 launches made from a transcripts directory, as "Recording outcomes" defines it, and the gate pass rate per
 route, role group and class from the harvested lines. **Acceptance criterion:**
@@ -1371,7 +1406,10 @@ harvesting the same directory twice adds nothing the second time and leaves the 
 byte-identical; a harvest of lines for subscription routes alone leaves it untouched; on a fixture of
 three attempts of two tasks, one of them repaired on a second route, plus one task whose last verdict is
 `none`, the cost per accepted task of each route matches a figure worked by hand and the unjudged task is
-in no row; `coverage` reports one of three on a
+in no row; of two accepted tasks on branches of one name in two repositories with private names, no private
+name is in any file of the registry, the measured cost counts two accepted tasks, and a second harvest adds no
+line; the line of a request refused with no environment stays on the machine, and the harvest says so;
+`coverage` reports one of three on a
 fixture with one `resolve` call followed by three launches on the same model and effort, and one of one
 when the launch names the alias and the response the identifier.
 
@@ -1385,7 +1423,9 @@ last commit that touched an input, a tested grant's `expires` is its test date p
 `evidence.validity_days`, a default's `expires` is null, and `defaults_review_by` is the `reviewed` date
 plus `defaults.review_days`. The script refuses to render while an input has uncommitted changes, and while the registry says `proposed`
 in place of `reviewed`. The optional
-`record` of a grant is not written: it is a path that the reader of the file cannot follow.
+`record` of a grant is not written: it is a path that the reader of the file cannot follow. `rules` is `v1`,
+the version of the rules of `resolve` that the file is written for; the command reads it as text only, and the
+version in a response and in its prediction id is its own.
 A route of the catalog with no entry in the environment's reach file is not rendered.
 Each grant comes from one fact of the registry, by this rule and no other. (1) A default admission of
 `policy.toml` gives a grant `inherited`, basis `operating_default`, `expires` null. (2) A smoke record of
@@ -1438,8 +1478,9 @@ renders of one commit made on either side of a route's retirement date are ident
 retirement date is on or before `reviewed` renders every grant `retired`, and one retired the day after
 `reviewed` does not; `--check` on a file older than
 `stale_file.after_days` writes one `routes_file_regeneration` record; a render 40 days after `reviewed`
-with a harvest committed the same day still carries the old `registry` date; the output validates; and a
-test that plants a needle in a registry value sees exit 2 and no file written.
+with a harvest committed the same day still carries the old `registry` date; the output validates; with
+`proposed` in `policy.toml` the script refuses and writes no file; the path of a test's record is nowhere in
+the rendered file; and a test that plants a needle in a registry value sees exit 2 and no file written.
 
 ### §12 The reduced skill
 Rewrite `SKILL.md` of `choosing-models` to the one-line shape of the registry repository's rule on mechanisms: fill the measure, run the
@@ -1490,11 +1531,10 @@ counts as unreadable. The hook reads its two keys without `tomllib`, which the r
 avoid so that they import on older interpreters: the `policy` block of the routes file by `json`, and the
 `[hook]` table of the machine-local policy file by a small line reader of its own that accepts the two
 keys in their plain form; a value it cannot read counts as `observe` and is logged. The task updates
-`test_hooks_registration.py`, which today pins that no `Agent` hook is registered
-(`plugins/humblepowers/hooks/test_hooks_registration.py:23`
+`test_hooks_registration.py`, which before the task pins that no `Agent` hook is registered
+(`plugins/humblepowers/hooks/test_hooks_registration.py`, line 23 at `1be3d81`:
 `test_no_subagent_stop_and_no_agent_pre_tool_use`) and that the only hook event is the prompt one
-(`plugins/humblepowers/hooks/test_hooks_registration.py:31`
-`test_only_the_dispatch_router_remains`), the hook count in the root README, which
+(line 31: `test_only_the_dispatch_router_remains`), the hook count in the root README, which
 `scripts/test_release_docs_agree.py` holds equal to `hooks.json`, and the README's Hooks table, where
 `scripts/check_gate_claims.py` requires one row per hook entry. Its changelog entry says how this hook differs from
 the hint removed in 0.18.0: the trigger is an absent field, not a reading of the launch's text, and it
@@ -1504,8 +1544,9 @@ a test house, on a stub model, launches one agent with no effort under `observe`
 with a marker file for each result. Setting `deny` on the owner's machine is the owner's act
 (`hook_activation`). **Acceptance criterion:** the recorded payload tests pass on both systems; a launch
 with both fields passes in every mode; the end-to-end record shows the launch logged under `observe` and
-refused under `deny`; a machine-local file that sets `deny` is honoured under the oldest interpreter the
-repository's hooks support; and a fresh install where `uv` can start Python changes no launch until
+refused under `deny`; a machine-local file that sets `deny` is honoured; the hook's source parses as Python 3.8, the oldest that its
+command line accepts, and imports only modules 3.8 has (a static check, which runs nothing on 3.8); and a
+fresh install where `uv` can start Python changes no launch until
 `hook.mode` is set.
 
 ### §15 Release and the opencode bridge list
@@ -1526,7 +1567,8 @@ replayed (request 7 of "Requests to other sessions"). **Acceptance criterion:** 
 is green; a command shows that the version in the plugin's `plugin.json` is greater than main's and equal
 to the top heading of `CHANGELOG.md`; the changelog names every behaviour change of sections 4 to 14; and
 toolframe's bridge list on its main carries the new plugin version in every
-humblepowers row. The task then raises `phase_stop` for the first stop.
+humblepowers row. The task then raises `phase_stop` for the first stop, once it is decided where the
+owner's answer to such a record is written (§7).
 
 ### §16 Selection of qualification tasks
 Add `qualification_tasks.py` to the registry repository's `ops/`: a mechanical rule picks the most recent merged pull
@@ -1737,7 +1779,8 @@ and the two reference pages of its eval skill, which name a model to start with 
 
 ### §35 Emission of the ordered candidates
 Add to `emit_lineup.py` the format that writes, per task of a series file, the ordered candidates as the
-command returned them, in the shape convoy's amended ADR-0010 fixed (§29). It is built after §29 and before
+command returned them, in the shape convoy's amended ADR-0010 fixed (§29). That shape and the one `verify`
+reads (§7) must be the same one. It is built after §29 and before
 §34 removes the old formats. **Acceptance criterion:** the block emitted for a fixture response of two
 tasks loads in convoy at the commit that carries §29, and `model_routes.py verify` reads the same block.
 
@@ -1788,19 +1831,20 @@ prepared releases of the opencode port are there, a constraint relayed by the su
 pull request that touches a plugin must bump its version or declare that no installed copy can notice it
 (`check_release_discipline.py`). So the craft-collection tasks of phase 2 land on one integration branch,
 `series/model-choice`, cut from main, and reach main once, as the release of §15. The registry repository has neither
-constraint, and its tasks can start at once.
+constraint: PR01 and PR09 can start at once, and PR10 and PR11 wait for the owner's answers to the open
+choices too (the end of "Context").
 
 | Task | Repository | Phase | Depends on |
 |---|---|---|---|
 | PR01 | registry repository | 2 | none |
 | PR09 | registry repository | 2 | PR01 |
-| PR10 | registry repository | 2 | PR09, PR04 (the ledger and response contracts it reads) |
+| PR10 | registry repository | 2 | PR09, PR04 (the ledger and response contracts it reads); the owner's answers to open choices 2 and 4 |
 | PR02 | craft-collection, integration branch | 2 | the agreement of the session that writes in craft-collection |
 | PR03 | craft-collection, integration branch | 2 | PR02 |
 | PR04 | craft-collection, integration branch | 2 | PR02 |
 | PR05 | craft-collection, integration branch | 2 | PR04 |
 | PR06, PR07, PR08 | craft-collection, integration branch | 2 | PR05 |
-| PR11 | registry repository | 2 | PR09, PR10 (the harvest its criterion runs), PR04 (the schema it vendors) |
+| PR11 | registry repository | 2 | PR09, PR10 (the harvest its criterion runs), PR04 (the schema it vendors); the owner's answers to open choices 1 and 3 |
 | PR13 | craft-collection, integration branch | 2 | PR05 |
 | PR12 | craft-collection, integration branch | 2 | PR06, PR07, PR13 |
 | PR14 | craft-collection, integration branch | 2 | PR07 |
@@ -1915,24 +1959,41 @@ The owner accepted the conditional certification after the three conditions belo
 message answered the other six questions of the hand-back, and those answers changed this spec once
 more: `stale_file.mode` now defaults to `warn` (policy table, review item 9), and five rows record that a
 default or a choice put to the owner was confirmed. No reviewer has read the fold of round 6 or those
-edits; the first task of phase 2 reads the spec whole when it lands it (§3).
+edits; the task that lands the spec reads it whole (§3).
+
+The passes of rounds 2 and 3 carry one Spec-hash and did not read one text: by the audit table of each, round
+2 read the text after the fold of round 1, and round 3 the text after the fold of round 2. Neither
+the passes nor the fold ledger tell which of the two texts that hash is of.
 
 **Amended on 2026-12-25, after the certification.** An independent read of the first pull requests found gaps
 that this spec had caused. The amendments: every date and time of the five schemas carries a pattern; the
 recorded cost, duration and repair rounds cannot be negative; §5 names what the command checks beyond the
 schemas; §9 lets the registry say `proposed` until the owner reviews it, allows a price and efforts per route, a price left out, and requires the policy keys that only the
 registry's scripts read; §10 replaces private names at the harvest; §11 refuses a registry that says `proposed` and leaves `record` out of the rendered
-file. No reviewer has read these edits as a pass. On 2026-12-26, references to private records in this spec and in its six passes were replaced by the rule they state, and nothing else changed.
+file. No reviewer has read these edits as a pass. On 2026-12-26, references to private records in this spec and in its six passes were replaced by the rule they state, an edit that changed no rule.
 
 **Amended on 2026-12-26, before this copy landed.** Independent reads of the pull requests of §5, §7 and §14
 found two rules that contradicted each other and one statement that was wrong. The amendments: in the order
 key a second reader comes after every other candidate, a candidate of an avoided family included, as step 4
-already said; family names are compared without letter case; the ledger line of a refused request leaves out
-what the contract does not know, so that "no brief text" holds; `spend` counts the outcomes with no cost;
+already said; family names are compared without letter case or outer spaces, which also changes which routes
+come out, since a family excluded in another spelling now leaves, and an excluded name that no family has is
+said on standard error; the ledger line of a refused request leaves out what the contract does not know and
+the values it does not accept, so that "no brief text" holds; `spend` counts the outcomes with no cost;
 `verify` names more problems; a line with no environment stays on the machine; the text of a refusal's
-message is not compared as bytes; and §14 no longer says that a
-launch runs when no interpreter is found, since `uv` then blocks it. No reviewer has read these edits as a
-pass.
+message is not compared as bytes; §14 no longer says that a launch runs when no interpreter is found, since
+`uv` then blocks it, and has the README state the oldest `uv` it works with; and a file that a variable names
+and that does not exist counts as unreadable for the hook.
+
+A second set of the same day followed an independent read of this whole document. It says which five choices
+are open and makes PR10 and PR11 wait for four of them; `proposed` now stays until the answer on the policy
+values and the review, both; a private name has a marker of its own (§10); §10 and §11 have a criterion for
+each rule added on these two days; the form of the series file that `verify` reads is stated, with what
+convoy has to carry for it; a state folder with a relative path counts as none; and §15 waits for the place
+where the owner's answers are written. The rest states what the command and the hook already did: the exit
+codes, the lookup of files, lists across policy layers, what `record` fills in and refuses, the one day that
+`verify` allows, `rules`, `uv` in the job of §8, and what the check of the oldest interpreter proves. The
+anchors into files that the series has changed are now prose with the commit read. No reviewer has read the
+edits of this day as a pass.
 
 ### Fold ledger
 
