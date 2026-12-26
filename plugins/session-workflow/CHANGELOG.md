@@ -32,9 +32,65 @@ tagged.
   temporary folder outside the artifact, the one place where the reviewer brief, which
   still says "Modify nothing", lets a lens write. The table of packs in the skill's body
   names the lens. Nothing was taken out of the pack.
+- **`anchor_inject.py --set-cursor <anchor> [id ...]` rewrites the Cursor in one edit**
+  (T433a): the text on stdin replaces the section, and the same write moves to the end of
+  the TAIL, word for word under a dated heading, each old entry named by id and all old
+  text that belongs to no entry and is not in the new text. That text moves in units: a
+  bullet with its indented and wrapped lines, a fenced block, a table, or one line of
+  prose with the indented lines under it; a unit stays out of the tail only when all of it
+  stands in the new text. A bullet
+  with the same id keeps an entry and replaces its old text, and the output counts and
+  names those entries; an id may be kept and folded at once. It exits 2 with the file
+  unchanged on an empty stdin; a heading, the tail marker, a bullet with no id, an id twice
+  or an indented entry in the text; an unknown id to fold; an old entry neither kept nor
+  folded (two old entries with one id included); anything to move and no tail marker; more
+  than one heading that names a cursor; a sub-heading in the section; a heading indented by
+  one to three spaces; and a code fence left open or not written as plain three backticks.
+  Line endings, a byte-order mark and every other byte stay.
+  The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
+  exception.
 
 ### Changed
 
+- **A copy of a closed anchor in a linked worktree is no longer open** (T418b). A tool that
+  makes a worktree can copy `.claude/anchors/` into it; when the anchor is then closed in
+  the main checkout, the copy went on being counted, warned about and pointed to. The
+  hook and both sweeps now leave it out when the same folder of the main checkout holds
+  `<name>.closed.md` and no `<name>.md`, nobody has written the copy since the worktree
+  was made (its time is at most 10 seconds later), and the closed file is later or has
+  the same bytes. A copy that anyone went on working in is live, before the close or
+  after it: `--step` records no owner and a restart after a crash has a new session id. A
+  copy that the running session owns is always shown to it. The main checkout is found
+  from the worktree's `.git` file, with no process; when that cannot be read, in a
+  submodule, or on any other doubt, the copy is shown as before. Nothing is renamed or
+  written for it. An empty sweep says how many copies it left out. Taken out of the
+  reference to make room: a second statement of what a session's own old anchor gets.
+- **The size output of an anchor says what to shorten** (T432a). `--head-fit` and the
+  warning after a write print one line per HEAD section with its size in characters, a
+  long heading cut to 18, and the Cursor's line names its longest entry by id with its
+  size. Past 16 sections the Cursor and the largest of the others keep their lines and
+  the rest are counted. The warning repeats the text of an entry only when the head is
+  over the budget. Inside the last 10% it names the entries to fold by id, says where to
+  move text when there is none to rank, and no longer prints that the tail is on disk,
+  that no section is reserved or that nothing would drop. On the fixtures of its test 401
+  characters became 320, 817 became 337 and 346 became 322; with several tracks, where no
+  text was repeated, 319 became 353. Over the budget it is longer than before. No size of a section or an entry
+  is judged, since nothing measured a limit. The README and `/anchor` say so. Taken out
+  of `/anchor`: the anecdote of the head counted by hand; of the reference: the second
+  mention of why a restart after a crash gets a pointer.
+- **One line shape for a Cursor entry, in any language** (T301a): a top-level bullet that
+  opens with its id in brackets, `- [12] text` for a numbered entry and
+  `- [parser] state | next action | who acts` for a live track. `--step` writes it, and
+  the pointer, the count and the fold ranking read it; a track is never offered for
+  folding. An older anchor's `Step N` is read as the number N and the count goes on from
+  it. A bullet inside a closed code fence is no entry. `--step` now puts its entry above
+  the first top-level bullet, so a nested list in the prose above is not split, and both
+  arms flush the new file to the disk before it replaces the old one. `anchor-spec.md` and `/anchor` teach the one shape. Taken out:
+  the `- Step N:` shape and the unnumbered track line from both texts, and from the
+  reference six asides: on an anchor that cannot be found, on counting the head by hand,
+  on when the file is read, on the plan being a separate document, on what a session with no
+  anchor pays, and on the size at which sections drop. The size warning says "no `- [N]`
+  entries to rank" where it said "no `Step N` bullets".
 - **The anchor reference states facts with their source, one line per track and one line
   per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
   clock in ISO form, and a fact about external state carries the time and source it was

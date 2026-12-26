@@ -74,10 +74,11 @@ motivated this).
      rule that must never be broken belongs in a hook that enforces it, not in
      the anchor.
    - **Cursor** — done / in progress / the single next action. This is the
-     load-bearing section; make it current, not aspirational. Number the
-     entries `- Step N: ...`, newest first, with one track. With several tracks,
-     one unnumbered line each, next to act first. Times are ISO, from the clock;
-     external facts carry time and source. Shapes:
+     load-bearing section; make it current, not aspirational. With one
+     track, number the entries `- [N] <text>`, newest first. With several, one
+     line each, `- [<track>] <state> | <next action> | <who acts>`, next to act
+     first. Times are ISO, from the clock; external facts carry time and source.
+     Shapes:
      `<this-plugin>/skills/compaction-survival/references/anchor-spec.md`.
    - **Resume steps** — how a cold reader re-orients: read this file, verify
      the real state, continue from the cursor. Keep them idempotent, in
@@ -102,8 +103,8 @@ motivated this).
    artifact that carries the detail. Then measure it rather than eyeballing it —
    `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <the anchor>`
    prints the head's size in characters against the injection budget, the
-   cursor it would reserve, and the sections a cut would take. A hand-counted head went out 118 bytes
-   over.
+   cursor it would reserve, and the sections a cut would take. It also prints each section's
+   size and names the Cursor's longest entry, which is where to shorten first.
 5. **Append telemetry** to `.claude/anchors/log.ndjson`:
    `{"event":"anchor-write","source":"command","date":"<YYYY-MM-DD HH:MM>","file":"<basename>"}`
 6. **Confirm in one line:** the path and — when the user is about to
@@ -119,7 +120,12 @@ before stepping away, before an irreversible move.
 
 Between snapshots, when only a step boundary moved, one edit does both halves of it:
 `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --step <the anchor> "<what moved>"`
-numbers the entry one past the Cursor's newest `Step N` and puts `- Step N: <what moved>` first in
-the Cursor section, atomically, then prints the head's size. It does not fold older entries; do that
-at the phase boundary. `--step` applies to a run with one track. The frontmatter holds no step
-counter.
+puts `- [N] <what moved>`, one past the Cursor's newest number, first in the Cursor section,
+atomically, then prints the head's size. It does not fold older entries. `--step` applies to a run
+with one track. The frontmatter holds no step counter.
+
+At a phase boundary, or with several tracks, `--set-cursor <the anchor> [id ...]` replaces the whole
+Cursor with the text on stdin. In the same write it moves below the marker the old entries named by
+id and all old text with no id that the new text does not repeat. A bullet with the same id keeps an
+entry and replaces its old text: name the id too to save that below the marker. An old entry neither
+kept nor named is refused, with the file unchanged.

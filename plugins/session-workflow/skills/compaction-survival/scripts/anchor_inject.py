@@ -33,6 +33,11 @@ Lifecycle gates (T22a hardening):
   harness sends, takes the start directory from `toolframe.start_folder` when it
   carries one.
 
+In a linked git worktree, a copy of an anchor that is closed in the main checkout is not
+open while nobody has written it since the worktree was made (`is_closed_copy`): every
+arm that lists or selects anchors leaves it out, unless the payload's session owns it.
+Nothing is renamed or written for it.
+
 When the anchors directory exists it also creates `<anchors>/.gitignore` containing `*`
 if that file is missing (never touching one that exists), so anchors and this hook's
 own log stay out of the repository's status.
@@ -60,8 +65,8 @@ harness sends; each open anchor among them that exists after the call counts as 
 
 Ownership: the same arm records the payload's `session_id` as the last writer of the
 anchor in `<anchors>/.owners.json` (filename to session id, replaced atomically);
-`--step` takes no payload and leaves the record alone, and an entry whose file is gone
-(renamed to `*.closed.md`) is dropped at the next anchor write or session start. At
+`--step` and `--set-cursor` take no payload and leave the record alone, and an entry whose
+file is gone (renamed to `*.closed.md`) is dropped at the next anchor write or session start. At
 SessionStart an anchor the payload's session owns ranks first among anchors that pass
 the shape, content-terminal and parked keys, ahead of staleness. When the session owns
 none of the open anchors (a non-empty `session_id`) and the selected one carries another
@@ -107,8 +112,16 @@ STALE_AFTER_S = (
 )  # older than this -> pointer tier (the session's own anchor: full body + age)
 STARTUP_RECENT_S = 6 * 3600  # source=startup injects only within this window
 DORMANT_AFTER_S = 72 * 3600  # --list-dormant threshold: still active, long untouched
+# A worktree's copy of an anchor is untouched when its time is at most this long after the
+# worktree was made. On the seven real ones measured the copying ended within 6 s, and a
+# session next wrote an open anchor hours later.
+COPY_SLACK_S = 10
 MAX_NAMED_OPEN = 5  # cap the multi-track warning's name list; count the rest
 MAX_NAMED_DROPPED = 6  # cap the dropped-section name list the same way
+MAX_SECTION_NAME_CHARS = 18  # clip a long heading in the size lines, the dots included
+# Size lines printed. Of 172 real files, the 168 with a HEAD under 30,000 characters had
+# at most 16 sections; the other four had 36 to 280, in 98,000 characters and more.
+MAX_SECTION_LINES = 16
 # A HEAD section boundary. Order is priority: the budget is spent top-down and
 # the first section that does not fit ends the injection, so what an author
 # writes first is what survives a cut — the cursor excepted, which `fit_head`
@@ -160,10 +173,20 @@ _PARKED_LINE = re.compile(r'^\s*parked\s*:\s*(.*?)\s*$', re.I)
 # Values that say "not parked": writing one is the obvious way to resume a track, so
 # it must not be read as the name of a wait.
 _NOT_PARKED = frozenset({'false', 'no', 'none', '0'})
-# A cursor entry that opens with `Step N` (optionally bolded), the newest-first
-# convention `--step` writes.
+# A cursor entry is a top-level bullet that opens with its id in brackets: `- [12] text`
+# is the numbered entry 12, `- [parser] text` the line of a live track. A link's text
+# (`[12](...)`) is no id; `entry_id` leaves out the checkbox.
+_BRACKET_ID = re.compile(r'^[-*]\s+\[(\w[^\s\[\]]*)\](?!\()')
+# The label of an older anchor, `Step N` (optionally bolded), read as the number N.
 _CURSOR_STEP = re.compile(r'^\s*[-*]\s+\**step\s+(\d+)', re.I)
 _BULLET = re.compile(r'^\s*[-*]\s')
+_LIST_ITEM = re.compile(r'^(?:[-*+]|\d+[.)])(?:\s|$)')
+# A fence that Markdown and this script's readers, which know only a line that opens with
+# three backticks, would pair differently: tildes, four backticks, an inline span.
+_ODD_FENCE = re.compile(r'^\s*(?:~~~|```.*`)')
+# The indent under which Markdown still reads a heading; the readers want it at column 0.
+_FEW_SPACES = re.compile(r'^ {1,3}(?! )')
+_TOP_BULLET = re.compile(r'^[-*]\s')
 _BOM = '﻿'  # ascii-ok: a byte-order mark in file content, never printed
 
 
@@ -179,14 +202,97 @@ def is_content_terminal(text: str) -> bool:
     return False
 
 
-def find_open_anchors(anchors_dir: Path) -> list[Path]:
-    """All open (not renamed *.closed.md) anchors, newest first. The rename is
-    the only close signal honored here — a prose "status: CLOSED" line does not
-    stop injection."""
+def _first_line(f: Path) -> str:
+    return f.read_text(encoding='utf-8').partition('\n')[0].strip()
+
+
+class LinkedFolder(NamedTuple):
+    """What the anchors folder of a linked worktree is compared with: the same relative
+    folder of the main checkout, and the time at which git made the worktree."""
+
+    main_dir: Path
+    made: float
+
+
+def linked_folder(anchors_dir: Path) -> LinkedFolder | None:
+    """The `LinkedFolder` of `anchors_dir` when it lies in a linked git worktree, else None.
+    Read from the files git keeps, with no process: the worktree's `.git` file names its
+    own git folder, whose `commondir` leads to the repository's `.git`, and the main
+    checkout is the folder that holds it. git writes both files as it makes the worktree;
+    the earlier time counts, since a repair can write `.git` again. A submodule has a
+    `.git` file and no `commondir`; a worktree of a submodule or of a bare repository has
+    a common folder that is not named `.git`. Those, and anything missing or unreadable,
+    are None."""
+    try:
+        here = Path(os.path.abspath(anchors_dir))
+        root = next((p for p in here.parents if os.path.lexists(p / '.git')), None)
+        if root is None or not (root / '.git').is_file():
+            return None
+        key, _, gitdir = _first_line(root / '.git').partition(':')
+        if key != 'gitdir' or not gitdir.strip():
+            return None
+        admin = root / gitdir.strip()
+        back = _first_line(admin / 'commondir')
+        common = Path(os.path.normpath(admin / back))
+        if not back or common.name != '.git' or not common.is_dir():
+            return None
+        made = min((root / '.git').stat().st_mtime, (admin / 'commondir').stat().st_mtime)
+        return LinkedFolder(common.parent / here.relative_to(root), made)
+    except (OSError, ValueError):
+        return None
+
+
+def is_closed_copy(anchor: Path, linked: LinkedFolder) -> bool:
+    """True when `anchor`, in a linked worktree, is an untouched copy of an anchor that is
+    closed in the main checkout: `<name>.closed.md` is there and `<name>.md` is not,
+    nobody has written the copy since the worktree was made, and the closed file is later
+    or has the same bytes (a rename keeps the time of the last write, which can be before
+    the copy).
+
+    Untouched is told by time alone, up to COPY_SLACK_S after the worktree. The owner
+    record cannot tell it: `--step` leaves none, it travels with a copied folder, and a
+    restart after a crash has a new session id. Any doubt is False: hiding a live anchor
+    costs more than showing a dead one."""
+    try:
+        if os.path.lexists(linked.main_dir / anchor.name):
+            return False
+        written = anchor.stat().st_mtime
+        if written > linked.made + COPY_SLACK_S:
+            return False
+        twin = linked.main_dir / f'{anchor.stem}.closed.md'
+        same = twin.read_bytes() == anchor.read_bytes()
+        return same or written < twin.stat().st_mtime
+    except (OSError, ValueError):
+        return False
+
+
+def split_closed_copies(anchors_dir: Path, session_id: str = '') -> tuple[list[Path], list[Path]]:
+    """(open anchors, untouched copies of closed ones) of a directory, newest first. An
+    anchor `session_id` last wrote is always open: hiding the running session's own anchor
+    after a compaction would lose its state, and one old copy shown costs little. The
+    sweeps know no session, so there `is_closed_copy` decides alone."""
     if not anchors_dir.is_dir():
-        return []
+        return [], []
     candidates = [f for f in anchors_dir.glob('*.md') if not f.name.endswith('.closed.md')]
-    return sorted(candidates, key=_mtime, reverse=True)
+    candidates.sort(key=_mtime, reverse=True)
+    linked = linked_folder(anchors_dir) if candidates else None
+    if linked is None:
+        return candidates, []
+    # By normcase: a write can have named the same file in another letter case.
+    owners = read_owners(anchors_dir) if session_id else {}
+    own = {os.path.normcase(name) for name, sid in owners.items() if sid == session_id}
+    copies = [
+        f for f in candidates if os.path.normcase(f.name) not in own and is_closed_copy(f, linked)
+    ]
+    return [f for f in candidates if f not in copies], copies
+
+
+def find_open_anchors(anchors_dir: Path, session_id: str = '') -> list[Path]:
+    """All open (not renamed *.closed.md) anchors, newest first, without the copies of
+    anchors closed in the main checkout (`split_closed_copies`). The rename, here or there,
+    is the only close signal honored — a prose "status: CLOSED" line does not stop
+    injection."""
+    return split_closed_copies(anchors_dir, session_id)[0]
 
 
 def start_cwd(transcript_path: object) -> Path | None:
@@ -264,7 +370,7 @@ def resolve_anchors(
     case is the payload-cwd lookup alone. The start directory comes from
     `start_directory`: the transcript, else `start_folder`."""
     here = cwd / '.claude' / 'anchors'
-    open_here = find_open_anchors(here)
+    open_here = find_open_anchors(here, session_id)
     start = start_directory(transcript_path, start_folder) if source in CONTINUING_SOURCES else None
     # A start folder is compared with its `..` and `.` resolved, so the cwd is too; a
     # transcript's start is compared with the cwd as given, as before.
@@ -275,7 +381,7 @@ def resolve_anchors(
     if start is None or same:
         return here, open_here, None
     there = start / '.claude' / 'anchors'
-    open_there = find_open_anchors(there)
+    open_there = find_open_anchors(there, session_id)
     if not open_there:
         return here, open_here, CwdMove(start, cwd, [])
 
@@ -500,24 +606,78 @@ def _spend_budget(head: str, sections: list[tuple[str, str]], cursor_idx: int | 
     return HeadFit(text, dropped, False, '' if cursor_idx is None else sections[cursor_idx][0])
 
 
+def entry_id(line: str) -> str:
+    """The id a cursor bullet opens with, '' when it has none: a number in its plain
+    decimal form (`[07]` and an older anchor's `Step 7` are both '7'), or a track's name.
+    A checkbox (`[x]`, `[ ]`) and a link are not ids."""
+    m = _BRACKET_ID.match(line)
+    if m and m.group(1) not in ('x', 'X'):
+        return _plain_id(m.group(1))
+    m = _CURSOR_STEP.match(line)
+    return str(int(m.group(1))) if m else ''
+
+
+def _is_number(raw: str) -> bool:
+    return raw.isascii() and raw.isdigit()
+
+
+def _plain_id(raw: str) -> str:
+    return str(int(raw)) if _is_number(raw) else raw
+
+
+def _is_fence(line: str) -> bool:
+    return line.lstrip().startswith('```')
+
+
+def _fenced(lines: list[str]) -> list[bool]:
+    """For each line, whether it is part of a code fence that these lines also close. An
+    open fence covers nothing, so it hides no entry from a reader."""
+    mask = [False] * len(lines)
+    opened = None
+    for i, line in enumerate(lines):
+        if _is_fence(line):
+            if opened is None:
+                opened = i
+            else:
+                mask[opened : i + 1] = [True] * (i + 1 - opened)
+                opened = None
+    return mask
+
+
+def numbered_entries(lines: list[str]) -> list[tuple[int, str]]:
+    """(N, line) for each numbered entry among a cursor section's lines, in document
+    order. An older anchor's indented `Step N` bullet counts, except below a bracketed
+    entry, where it is that entry's own text. A bullet inside a code fence is no entry."""
+    out = []
+    bracketed = False
+    fenced = _fenced(lines)
+    for i, line in enumerate(lines):
+        if fenced[i]:
+            continue
+        found = entry_id(line)
+        if line[:1] not in (' ', '\t') and line.strip():
+            bracketed = bool(found and _BRACKET_ID.match(line))
+        elif bracketed:
+            continue
+        if _is_number(found):
+            out.append((int(found), line))
+    return out
+
+
 def anchor_cursor(text: str) -> str:
     """The cursor entry a reader needs to judge whether a dormant anchor's claim is
-    still true: the bullet with the highest `Step N` when the cursor carries
-    numbered bullets (a chronological cursor ends with the newest, so its first line
-    is the oldest step), else the first content line. A pointer that shows only
-    path, title and age cannot be acted on; one that shows "Phase 1 IN PROGRESS"
-    against a four-day-old file can. '' when the HEAD names no cursor."""
+    still true: the numbered entry with the highest N (a chronological cursor ends with
+    the newest, so its first line is the oldest), else the first content line, which in
+    a cursor of tracks is the one that acts next. A pointer that shows only path, title
+    and age cannot be acted on; one that shows "Phase 1 IN PROGRESS" against a
+    four-day-old file can. '' when the HEAD names no cursor."""
     head, _ = split_head(text)
     for name, block in split_sections(head):
         if not _is_cursor_section(name):
             continue
         lines = block.splitlines()[1:]
-        best_n, best_line = None, ''
-        for line in lines:
-            m = _CURSOR_STEP.match(line)
-            if m and (best_n is None or int(m.group(1)) > best_n):
-                best_n, best_line = int(m.group(1)), line
-        for line in [best_line] if best_n is not None else lines:
+        numbered = numbered_entries(lines)
+        for line in [max(numbered, key=lambda e: e[0])[1]] if numbered else lines:
             stripped = line.strip().lstrip('-*').strip()
             if stripped:
                 return stripped[:160]
@@ -525,77 +685,447 @@ def anchor_cursor(text: str) -> str:
 
 
 def newest_step(head: str) -> int | None:
-    """The highest `Step N` among the cursor section's bullets, None when the
-    cursor carries none. Bullets only: `Step 3` in prose, or in another section,
-    is not a cursor entry. Pure, so the report and the writer share one reading."""
-    best = None
-    for name, block in split_sections(head):
-        if not _is_cursor_section(name):
-            continue
-        for line in block.splitlines()[1:]:
-            m = _CURSOR_STEP.match(line)
-            if m:
-                n = int(m.group(1))
-                best = n if best is None else max(best, n)
-    return best
+    """The highest number among the cursor section's numbered entries, None when it has
+    none. Bullets only: a `[3]` in prose, or in another section, is not a cursor entry.
+    Pure, so the report and the writer share one reading."""
+    numbers = [
+        n
+        for name, block in split_sections(head)
+        if _is_cursor_section(name)
+        for n, _ in numbered_entries(block.splitlines()[1:])
+    ]
+    return max(numbers, default=None)
 
 
-def bump_step(text: str, entry: str) -> tuple[str, int]:
-    """Return (new text, new step): `- Step <new>: entry` inserted as the first
-    bullet of the HEAD's cursor section, numbered one past the cursor's newest
-    `Step N`. The frontmatter is never touched (a `step:` line there is ignored).
-    Line endings and every other byte are kept: the text is edited as a list of
-    lines that still carry their terminators. Raises ValueError, naming what is
-    missing (the frontmatter fences, the cursor), before anything is changed."""
+def _file_lines(text: str) -> tuple[str, list[str], str]:
+    """(byte-order mark or '', the lines with their terminators, the line ending for a
+    new line): what an edit needs to keep every byte it does not mean to change."""
     bom = _BOM if text.startswith(_BOM) else ''
     body = text[len(bom) :]
-    lines = body.splitlines(keepends=True)
-    eol = '\r\n' if '\r\n' in body else '\n'
-    end = len(lines)
+    return bom, body.splitlines(keepends=True), '\r\n' if '\r\n' in body else '\n'
+
+
+def _head_end(lines: list[str]) -> int:
+    """The index of the tail marker's line, or the line count when there is none. A
+    marker over an empty HEAD is malformed: whole file, as `split_head` reads it."""
     for i, line in enumerate(lines):
         if line.strip() == TAIL_MARKER:
-            if ''.join(lines[:i]).strip():
-                end = i
-            break  # a marker over an empty HEAD is malformed: whole file, as split_head does
+            return i if ''.join(lines[:i]).strip() else len(lines)
+    return len(lines)
+
+
+def _frontmatter_close(lines: list[str], end: int) -> int:
+    """The index of the `---` line that closes the frontmatter; ValueError names the
+    fence that is missing."""
     if not lines or lines[0].strip() != '---':
         raise ValueError('no `---` frontmatter block at line 1')
     close = next((j for j in range(1, end) if lines[j].strip() == '---'), None)
     if close is None:
         raise ValueError('no closing `---` line for the frontmatter block')
+    return close
 
+
+def _cursor_span(lines: list[str], start: int, end: int) -> tuple[int, int]:
+    """(index of the cursor's heading, index after its last line) within start..end,
+    read as `split_sections` does. ValueError when the HEAD has no cursor."""
     heading = None
     in_fence = False
-    stop = end
-    for j in range(close + 1, end):
+    for j in range(start, end):
         raw = lines[j].rstrip('\r\n')
-        if raw.lstrip().startswith('```'):
+        if _is_fence(raw):
             in_fence = not in_fence
         match = None if in_fence else HEADING_RE.match(raw)
         if match and heading is None and _is_cursor_section(match.group(1)):
             heading = j
         elif match and heading is not None:
-            stop = j
-            break
+            return heading, j
     if heading is None:
         raise ValueError('no Cursor section in the HEAD')
+    return heading, end
 
+
+def bump_step(text: str, entry: str) -> tuple[str, int]:
+    """Return (new text, new number): `- [<new>] entry` inserted above the first entry
+    of the HEAD's cursor section, numbered one past the cursor's newest. The frontmatter
+    is never touched (a `step:` line there is ignored). Line endings and every other
+    byte are kept: the text is edited as a list of lines that still carry their
+    terminators. Raises ValueError, naming what is missing (the frontmatter fences, the
+    cursor), before anything is changed."""
+    bom, lines, eol = _file_lines(text)
+    end = _head_end(lines)
+    heading, stop = _cursor_span(lines, _frontmatter_close(lines, end) + 1, end)
     new = (newest_step(''.join(lines[:end])) or 0) + 1
 
-    at = next((j for j in range(heading + 1, stop) if _BULLET.match(lines[j])), None)
+    fenced = _fenced(lines[heading + 1 : stop])
+    section = [j for j in range(heading + 1, stop) if not fenced[j - heading - 1]]
+    at = next((j for j in section if _TOP_BULLET.match(lines[j])), None)
+    if at is None:
+        at = next((j for j in section if _BULLET.match(lines[j])), None)
     if at is None:
         at = heading + 1
         while at < stop and not lines[at].strip():
             at += 1
     if not lines[heading].endswith('\n'):
         lines[heading] += eol
-    lines.insert(at, f'- Step {new}: {entry}{eol}')
+    lines.insert(at, f'- [{new}] {entry}{eol}')
     return bom + ''.join(lines), new
+
+
+class CursorUnit(NamedTuple):
+    """A piece of a cursor section that is kept, replaced or moved as one, with the blank
+    lines inside and below it. `kind` is 'item' (a list item), 'fence', 'table' or
+    'line'; `id` is '' for all but an entry."""
+
+    id: str
+    kind: str
+    lines: list[str]
+
+
+def _heading_level(line: str) -> int:
+    """The number of `#` of a heading line, 0 for any other line."""
+    return len(line) - len(line.lstrip('#')) if HEADING_RE.match(line.rstrip('\r\n')) else 0
+
+
+def _is_indented(line: str) -> bool:
+    return line[0] in ' \t'
+
+
+def _shown(line: str) -> str:
+    return line.strip()[:MAX_CANDIDATE_CHARS]
+
+
+def cursor_units(lines: list[str], level: int, where: str) -> list[CursorUnit]:
+    """The lines of a cursor's body cut into units, lossless and in document order. An
+    indented line belongs to the unit above it. A list item with no id also holds the
+    lines wrapped below it, and rows of a table stay together; an entry holds only its
+    indented lines, and any other line stands alone. Raises ValueError, naming `where`,
+    for a shape the readers of the anchor could take for another: a heading outside a
+    fence, or one indented or in a fence when it could be a section's (`level` is the
+    Cursor's own), a fence they pair differently than Markdown, one left open, and a fence of an entry with a
+    line that is not indented."""
+    units: list[CursorUnit] = []
+    in_fence = False
+    gap = True  # nothing, or a blank line, stands right above
+    for line in lines:
+        blank = not line.strip()
+        if in_fence:
+            depth = _heading_level(line)
+            if depth > 1 or depth == level:
+                raise ValueError(
+                    f'{where} has what may be a section heading inside a code fence: {_shown(line)}'
+                )
+            if units[-1].id and not blank and not _is_indented(line):
+                raise ValueError(
+                    f'{where} has a code fence in the entry {units[-1].id} with a line that is '
+                    f'not indented: {_shown(line)}'
+                )
+            if _is_fence(line):
+                if line.strip() != '```':
+                    raise ValueError(
+                        f'{where} has a code fence that does not close plainly: {_shown(line)}'
+                    )
+                in_fence = False
+            units[-1].lines.append(line)
+            gap = False
+            continue
+        if blank:
+            if units:
+                units[-1].lines.append(line)
+            gap = True
+            continue
+        if _ODD_FENCE.match(line):
+            raise ValueError(
+                f'{where} has a code fence that is not a plain ``` line, and the readers of the '
+                f'anchor do not see its end: {_shown(line)}'
+            )
+        if _heading_level(line):
+            raise ValueError(f'{where} holds a heading, which ends the section: {_shown(line)}')
+        depth = _heading_level(line.lstrip(' ')) if _FEW_SPACES.match(line) else 0
+        if depth > 1 or depth == level:
+            raise ValueError(
+                f'{where} has an indented line that Markdown reads as a heading: {_shown(line)}'
+            )
+        in_fence = _is_fence(line)
+        if _is_indented(line) and units:
+            units[-1].lines.append(line)
+        else:
+            if in_fence:
+                kind = 'fence'
+            elif _LIST_ITEM.match(line):
+                kind = 'item'
+            else:
+                kind = 'table' if '|' in line else 'line'
+            above = units[-1] if units and not gap else None
+            wrapped = kind in ('table', 'line') and above is not None and not above.id
+            if wrapped and (above.kind == 'item' or above.kind == kind == 'table'):
+                above.lines.append(line)
+            else:
+                units.append(CursorUnit(entry_id(line) if kind == 'item' else '', kind, [line]))
+        gap = False
+    if in_fence:
+        raise ValueError(f'{where} leaves a ``` code fence open')
+    return units
+
+
+def _trim_blank(lines: list[str]) -> list[str]:
+    """`lines` without its leading and trailing blank lines."""
+    filled = [i for i, line in enumerate(lines) if line.strip()]
+    return lines[filled[0] : filled[-1] + 1] if filled else []
+
+
+def _wording(lines: list[str]) -> list[str]:
+    """What two units are compared by: the lines, less trailing space and outer blanks."""
+    return [line.rstrip() for line in _trim_blank(lines)]
+
+
+def check_cursor_text(lines: list[str], level: int) -> list[CursorUnit]:
+    """The units of a new Cursor text. ValueError when it cannot be the body of a Cursor:
+    nothing in it, the tail marker, a shape `cursor_units` refuses, a top-level bullet
+    with no id, an id twice, or an entry that is indented, which no reader would see."""
+    if not lines:
+        raise ValueError('needs the new Cursor text on stdin, and it is empty')
+    if any(line.strip() == TAIL_MARKER for line in lines):
+        raise ValueError(f'the new text holds the tail marker {TAIL_MARKER}')
+    if lines[0][0].isspace():
+        raise ValueError(
+            'the new text starts with an indented line, and an entry starts at the first '
+            f'column: {_shown(lines[0])}'
+        )
+    units = cursor_units(lines, level, 'the new text')
+    seen = set()
+    for unit in units:
+        if unit.id:
+            if unit.id in seen:
+                raise ValueError(f'the new text uses the id {unit.id} twice')
+            seen.add(unit.id)
+            continue
+        if unit.kind == 'item' and unit.lines[0][0] in '-*+':
+            raise ValueError(
+                'a bullet of the new text opens with no id (`- [N] ` or `- [track] `): '
+                + _shown(unit.lines[0])
+            )
+        fenced = _fenced(unit.lines)
+        for i, line in enumerate(unit.lines):
+            nested = line.strip()
+            if fenced[i] or not _is_indented(line):
+                continue
+            if _BRACKET_ID.match(nested) and entry_id(nested):
+                raise ValueError(
+                    'the new text has an indented entry under a line that is not one; an entry '
+                    f'starts at the first column: {_shown(line)}'
+                )
+    return units
+
+
+def _take(wanted: list[str], text: list[str], taken: set[int]) -> bool:
+    """Whether `wanted` stands in `text` as consecutive lines that no earlier call took;
+    if so they are taken. A line of the new text stands for one old line, not for two."""
+    for at in range(len(text) - len(wanted) + 1):
+        span = range(at, at + len(wanted))
+        if text[at : at + len(wanted)] == wanted and taken.isdisjoint(span):
+            taken.update(span)
+            return True
+    return False
+
+
+def _only_cursor(lines: list[str], start: int, end: int) -> tuple[int, int]:
+    """`_cursor_span`, for an edit that replaces the section: ValueError also when more
+    than one heading of the HEAD names a cursor, when a deeper heading cuts the section
+    short, and when a fence is left open below it, since the end is then a guess."""
+    heading, stop = _cursor_span(lines, start, end)
+    fenced = _fenced(lines[:end])
+    named = [
+        _shown(line)
+        for i, line in enumerate(lines[:end])
+        if not fenced[i] and _heading_level(line) and _is_cursor_section(line.lstrip('#'))
+    ]
+    if len(named) > 1:
+        raise ValueError(
+            f'{len(named)} headings of the HEAD name a cursor, and the readers would take any of '
+            f'them: {"; ".join(named)}; rename all but one'
+        )
+    if stop < end and _heading_level(lines[stop]) > _heading_level(lines[heading]):
+        raise ValueError(
+            f'the present Cursor has a sub-heading, {_shown(lines[stop])}, and the text below it '
+            'would stay; fold that text by hand, or make the heading a line'
+        )
+    if sum(map(_is_fence, lines[heading + 1 : end])) % 2:
+        raise ValueError(
+            'the HEAD leaves a ``` code fence open in or below the Cursor, so the end of the '
+            'section cannot be told; close it'
+        )
+    return heading, stop
+
+
+class CursorEdit(NamedTuple):
+    """What `set_cursor` made: the anchor's new text, how many lines it moved to the
+    TAIL, and the ids of the entries kept with another wording, whose old text is gone."""
+
+    text: str
+    moved: int
+    replaced: list[str]
+
+
+def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
+    """Put `body` in place of the cursor section's text and move to the end of the TAIL,
+    under a heading dated `stamp`, word for word, each old entry whose id is in `fold`
+    and each old unit with no id that does not stand whole in `body`. An entry of `body`
+    with an old entry's id replaces its text. The blank lines around the section's text
+    and every byte outside it are kept; the new lines take the file's line ending. Raises
+    ValueError, before anything is changed, when the section cannot be told apart
+    (`_only_cursor`, `cursor_units`), when the text cannot be a Cursor
+    (`check_cursor_text`) or when an old line would be lost: an entry neither in `body`
+    nor in `fold`, two old entries of which `body` keeps one, or something to move and no
+    tail marker."""
+    bom, lines, eol = _file_lines(text)
+    end = _head_end(lines)
+    try:
+        start = _frontmatter_close(lines, end) + 1
+    except ValueError:
+        start = 0  # nothing here reads the frontmatter
+    heading, stop = _only_cursor(lines, start, end)
+    level = _heading_level(lines[heading])
+
+    new = _trim_blank(body.replace('\r\n', '\n').replace('\r', '\n').splitlines(keepends=True))
+    new_units = check_cursor_text(new, level)
+    entries = {unit.id: unit for unit in new_units if unit.id}
+
+    first, last = heading + 1, stop
+    while first < last and not lines[first].strip():
+        first += 1
+    while last > first and not lines[last - 1].strip():
+        last -= 1
+    try:
+        old = cursor_units(lines[first:last], level, 'the present Cursor')
+    except ValueError as e:
+        raise ValueError(f'{e}; edit that line in the anchor by hand first') from None
+    old_ids = [unit.id for unit in old if unit.id]
+    folded = {_plain_id(i) for i in fold}
+    unknown = [i for i in fold if _plain_id(i) not in old_ids]
+    if unknown:
+        raise ValueError(
+            f'no entry of the present Cursor has the id {", ".join(unknown)} '
+            f'(its ids: {", ".join(old_ids) or "none"})'
+        )
+    lost = [i for i in old_ids if i not in folded and i not in entries]
+    if lost:
+        raise ValueError(
+            f'old entries neither kept nor folded: {", ".join(lost)}; keep each in the new '
+            'text, or name its id after the anchor to move it below the tail marker'
+        )
+    twice = sorted({i for i in old_ids if i not in folded and old_ids.count(i) > 1})
+    if twice:
+        raise ValueError(
+            f'more than one old entry has the id {", ".join(twice)}; name it after the anchor '
+            'to move them below the tail marker'
+        )
+
+    wording = _wording(new)
+    taken: set[int] = set()
+    at = 0
+    for unit in new_units:  # the lines of an entry the old text has stand for that entry
+        if unit.id in old_ids:
+            taken.update(range(at, at + len(unit.lines)))
+        at += len(unit.lines)
+    moved = []
+    replaced = []
+    for unit in old:
+        if unit.id in folded:
+            moved += unit.lines
+        elif unit.id:
+            if _wording(unit.lines) != _wording(entries[unit.id].lines):
+                replaced.append(unit.id)
+        elif not _take(_wording(unit.lines), wording, taken):
+            moved += unit.lines
+    moved = _trim_blank(moved)
+    tail = lines[end:]
+    if moved:
+        if not tail:
+            raise ValueError(
+                f'the anchor has no {TAIL_MARKER} line, so there is nowhere to move old lines; '
+                'add that line after the HEAD'
+            )
+        if not tail[-1].endswith('\n'):
+            tail[-1] += eol
+        if tail[-1].strip():
+            tail.append(eol)
+        tail += [f'## Folded from the Cursor, {stamp}{eol}', eol, *moved]
+
+    replacement = ''.join(new)
+    if not replacement.endswith('\n'):
+        replacement += '\n'
+    before = lines[:first]
+    if not before[-1].endswith('\n'):
+        before[-1] += eol
+    text = ''.join(before) + replacement.replace('\n', eol) + ''.join(lines[last:end] + tail)
+    return CursorEdit(bom + text, sum(1 for line in moved if line.strip()), replaced)
+
+
+def longest_entry(cursor_lines: list[str]) -> tuple[str, int] | None:
+    """(id, characters) of the longest entry with an id among a cursor section's lines,
+    counted without the blank lines around it; the first of equals, None when no entry
+    has an id. An entry is its bullet and the indented lines under it, as in
+    `cursor_units`, which is not called here because it refuses text that this report
+    must still measure."""
+    runs: list[tuple[str, list[str]]] = []
+    fenced = _fenced(cursor_lines)
+    for i, line in enumerate(cursor_lines):
+        if line.strip() and not _is_indented(line):
+            runs.append(('' if fenced[i] else entry_id(line), [line]))
+        elif runs:
+            runs[-1][1].append(line)
+    entries = [(found, len('\n'.join(_trim_blank(run)))) for found, run in runs if found]
+    return max(entries, key=lambda e: e[1], default=None)
+
+
+def _is_blank_or_frontmatter(block: str) -> bool:
+    """True for a blank block, and for a closed frontmatter block with nothing but blank
+    lines after it."""
+    if not block.strip():
+        return True
+    lines = block.splitlines()
+    close = len(_frontmatter_lines(block)) + 1
+    closed = lines[0].strip() == '---' and len(lines) > close
+    return closed and not ''.join(lines[close + 1 :]).strip()
+
+
+def section_lines(head: str) -> list[str]:
+    """One line per HEAD section, in document order: its heading and its size in
+    characters, the heading included. The first cursor section's line also names its
+    longest entry by id. The text above the first heading gets a line only when it holds
+    more than the frontmatter. Past MAX_SECTION_LINES the cursor and the largest of the
+    others keep their lines and the rest are counted: a document parked in the folder can
+    have hundreds of headings. No size is judged here: nothing measured a limit for a
+    section or an entry."""
+    out = []
+    weights = []  # what a line is kept by: the size, the cursor above all
+    cursor_seen = False
+    for name, block in split_sections(head):
+        if not name and _is_blank_or_frontmatter(block):
+            continue
+        weights.append(len(block))
+        shown = name or '(preamble)'
+        if len(shown) > MAX_SECTION_NAME_CHARS:
+            shown = shown[: MAX_SECTION_NAME_CHARS - 3] + '...'
+        line = f'{shown}: {len(block)}'
+        if _is_cursor_section(name) and not cursor_seen:
+            cursor_seen = True
+            weights[-1] = len(head) + 1
+            longest = longest_entry(block.splitlines()[1:])
+            if longest:
+                line += f' (longest [{longest[0]}]: {longest[1]})'
+        out.append(line)
+    if len(out) <= MAX_SECTION_LINES:
+        return out
+    by_weight = sorted(range(len(out)), key=lambda i: weights[i], reverse=True)
+    kept = sorted(by_weight[:MAX_SECTION_LINES])
+    return [out[i] for i in kept] + [f'and {len(out) - len(kept)} more']
 
 
 def head_fit_lines(text: str) -> list[str]:
     """What the injection would do to this anchor at its current size: head
-    characters, the budget, the cursor section reserved, and the sections that
-    would drop.
+    characters, the budget, the size of each section (`section_lines`), the cursor
+    section reserved, and the sections that would drop.
 
     The hook computes exactly this on every injection and the author had no way to
     ask for it — so the byte counter was hand-written three times in one session
@@ -615,6 +1145,7 @@ def head_fit_lines(text: str) -> list[str]:
     over = len(head) - MAX_CONTEXT_CHARS
     verdict = f'OVER by {over}' if over > 0 else f'headroom {-over}'
     lines = [f'head: {len(head)} chars / budget {MAX_CONTEXT_CHARS} chars  {verdict}']
+    lines.extend(section_lines(head))
     if has_tail:
         lines.append('tail: below the marker, on disk, not injected')
     cursor = next((name for name, _ in split_sections(head) if _is_cursor_section(name)), '')
@@ -1216,7 +1747,6 @@ def owner_line(owner: str) -> str:
 POST_WRITE_WARN_FRACTION = 0.9  # warn from 90% of the budget up (the last 10% is the margin)
 MAX_FOLD_CANDIDATES = 5
 MAX_CANDIDATE_CHARS = 100
-_TOP_BULLET = re.compile(r'^[-*]\s')
 
 
 def _is_open_anchor_path(raw: object) -> Path | None:
@@ -1238,21 +1768,17 @@ def _is_open_anchor_path(raw: object) -> Path | None:
 
 
 def fold_candidates(head: str) -> list[str]:
-    """The cursor's `Step N` bullets that could move below the tail marker, oldest
-    first by N. Only bullets that open with `Step N` are offered: the position of a
-    bullet says nothing about its age (a Done / In progress / Next cursor ends with
-    the next action), so a cursor without numbered entries offers nothing. The
-    highest N is never offered, it is the line a resuming session needs. Each is
-    clipped to MAX_CANDIDATE_CHARS, and at most MAX_FOLD_CANDIDATES are returned."""
+    """The cursor's numbered entries that could move below the tail marker, oldest
+    first by N. Only top-level bullets that open with a number are offered: the position
+    of a bullet says nothing about its age (a Done / In progress / Next cursor ends with
+    the next action), and a track's line is live. The highest N is never offered, it is
+    the line a resuming session needs. Each is clipped to MAX_CANDIDATE_CHARS, and at
+    most MAX_FOLD_CANDIDATES are returned."""
     for name, block in split_sections(head):
         if _is_cursor_section(name):
-            numbered = []
-            for ln in block.splitlines()[1:]:
-                m = _CURSOR_STEP.match(ln) if _TOP_BULLET.match(ln) else None
-                if m:
-                    numbered.append((int(m.group(1)), ln.rstrip()))
-            numbered.sort(key=lambda pair: pair[0])
-            older = [b for _, b in numbered[:-1][:MAX_FOLD_CANDIDATES]]
+            entries = numbered_entries(block.splitlines()[1:])
+            numbered = sorted((e for e in entries if _TOP_BULLET.match(e[1])), key=lambda e: e[0])
+            older = [line.rstrip() for _, line in numbered[:-1][:MAX_FOLD_CANDIDATES]]
             return [
                 b if len(b) <= MAX_CANDIDATE_CHARS else b[:MAX_CANDIDATE_CHARS] + '...'
                 for b in older
@@ -1260,34 +1786,45 @@ def fold_candidates(head: str) -> list[str]:
     return []
 
 
-def _cursor_has_unnumbered_bullets(head: str) -> bool:
-    """True when the cursor section holds bullets and none opens with `Step N`: the
-    one case where "nothing to fold" would be a claim about entries the ranking
-    could not read."""
-    bullets = steps = 0
-    for name, block in split_sections(head):
-        if _is_cursor_section(name):
-            for ln in block.splitlines()[1:]:
-                if _BULLET.match(ln):
-                    bullets += 1
-                    steps += bool(_CURSOR_STEP.match(ln))
-    return bullets > 0 and steps == 0
+def _cursor_has_only_bullets_without_id(head: str) -> bool:
+    """True when the cursor section holds bullets and none opens with an id: the one
+    case where "nothing to fold" would be a claim about entries the ranking could not
+    read."""
+    bullets = [
+        line
+        for name, block in split_sections(head)
+        if _is_cursor_section(name)
+        for line in block.splitlines()[1:]
+        if _BULLET.match(line)
+    ]
+    return bool(bullets) and not any(entry_id(line) for line in bullets)
 
 
 def build_post_write_warning(anchor: Path, text: str) -> str:
     """The additionalContext for an anchor write whose HEAD is over budget or inside
-    the last 10% of it: the head-fit lines, then the entries to fold below the tail
-    marker."""
+    the last 10% of it. Over it: every head-fit line, then the text of the entries to
+    fold below the tail marker. Inside it nothing would drop yet, so the warning stays
+    short: the head's size, each section's, and the entries to fold by id alone."""
     head, _ = split_head(text)
+    over = len(head) > MAX_CONTEXT_CHARS
+    report = head_fit_lines(text)
     lines = [f'<anchor-size-warning file="{anchor.name}">']
-    lines.extend(head_fit_lines(text))
+    lines.extend(report if over else [report[0], *section_lines(head)])
     candidates = fold_candidates(head)
-    if candidates:
+    if candidates and over:
         lines.append(f'Fold candidates, oldest first (move below {TAIL_MARKER}):')
         lines.extend(candidates)
-    elif _cursor_has_unnumbered_bullets(head):
+    elif candidates:
+        ids = ', '.join(f'[{entry_id(line)}]' for line in candidates)
+        lines.append(f'Fold candidates, oldest first (move below {TAIL_MARKER}): {ids}')
+    elif not over:
+        older = '' if newest_step(head) is None else 'older '
         lines.append(
-            'Fold candidates: the Cursor has no `Step N` bullets to rank; '
+            f'No {older}`- [N]` entries to rank; move finished text below `{TAIL_MARKER}`.'
+        )
+    elif _cursor_has_only_bullets_without_id(head):
+        lines.append(
+            'Fold candidates: the Cursor has no `- [N]` entries to rank; '
             f'move its finished entries below {TAIL_MARKER}.'
         )
     else:
@@ -1436,10 +1973,42 @@ def _force_utf8_stdout() -> None:
         sys.stdout.reconfigure(encoding='utf-8')
 
 
+def _read_exact(path: Path) -> str:
+    """The file's text with its line endings and byte-order mark; raises when it cannot
+    be read as UTF-8, since an edit would then not give every byte back."""
+    with open(path, encoding='utf-8', newline='') as fh:
+        return fh.read()
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """Write `text` over `path` in one replace: a complete temporary file in the same
+    folder, flushed to the disk, then os.replace. A stop at any point leaves the old file
+    or the new one, never a part, and a failure removes the temporary file and raises."""
+    # Imported here, not at module top: the SessionStart hook never writes an anchor.
+    import shutil
+    import tempfile
+
+    data = text.encode('utf-8')
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def step_main(argv: list[str]) -> int:
     """`--step <anchor> "<text>"`: prepend the next numbered entry to the cursor in
     one atomic edit. Exit 2 for a usage error, with the file untouched and the path in
-    the message; the same contract as `--head-fit`. It does not fold older steps."""
+    the message; the same contract as `--head-fit`. It does not fold older entries."""
 
     def usage(why: str) -> int:
         print(f'error: --step {why}', file=sys.stderr)
@@ -1455,28 +2024,51 @@ def step_main(argv: list[str]) -> int:
     if '\n' in entry or '\r' in entry:
         return usage(f'takes a one-line entry: it becomes one bullet (anchor: {path})')
     try:
-        with open(path, encoding='utf-8', newline='') as fh:
-            text = fh.read()
-        new_text, new = bump_step(text, entry)
-    except (OSError, UnicodeDecodeError, ValueError) as e:
+        new_text, new = bump_step(_read_exact(path), entry)
+    except (OSError, ValueError) as e:
         return usage(f'cannot edit {path}: {e}')
-    # Imported here, not at module top: the SessionStart hook never writes.
-    import shutil
-    import tempfile
-
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}.', suffix='.tmp')
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(new_text)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except OSError as e:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        _replace_file(path, new_text)
+    except (OSError, ValueError) as e:
         return usage(f'cannot write {path}: {type(e).__name__}')
     print(f'Step {new} added to {path}')
+    print(head_fit_report(path)[0])
+    return 0
+
+
+def set_cursor_main(argv: list[str]) -> int:
+    """`--set-cursor <anchor> [id ...]`: replace the Cursor's text with stdin and move
+    what it no longer holds below the tail marker, in one atomic edit (`set_cursor`).
+    Exit 2 for a usage error or a refusal, with the file untouched and its path in the
+    message."""
+
+    def usage(why: str) -> int:
+        print(f'error: --set-cursor {why}', file=sys.stderr)
+        return 2
+
+    if not argv:
+        return usage('needs the path to one anchor file, and the new Cursor text on stdin')
+    path, fold = Path(argv[0]), argv[1:]
+    if not path.is_file():
+        return usage(f'needs the path to one anchor file (got: {path})')
+    try:
+        # The bytes, not sys.stdin's text: the console's encoding is not the anchor's.
+        body = sys.stdin.buffer.read().decode('utf-8-sig')
+    except UnicodeDecodeError as e:
+        return usage(f'needs stdin in UTF-8 (anchor: {path}): {e}')
+    try:
+        edit = set_cursor(_read_exact(path), body, fold, _utc_now())
+    except (OSError, ValueError) as e:
+        return usage(f'left {path} unchanged: {e}')
+    try:
+        _replace_file(path, edit.text)
+    except (OSError, ValueError) as e:
+        return usage(f'cannot write {path}: {type(e).__name__}')
+    named = f' ({", ".join(edit.replaced)})' if edit.replaced else ''
+    print(
+        f'Cursor replaced in {path}; lines moved below the tail marker: {edit.moved}; '
+        f'entries replaced: {len(edit.replaced)}{named}'
+    )
     print(head_fit_report(path)[0])
     return 0
 
@@ -1620,11 +2212,21 @@ def _say_empty_sweep(kind: str, base: Path) -> None:
     """One stderr line for a sweep that listed nothing, with what it looked at, so an
     empty directory and a clean one read differently. Stdout stays the list."""
     closed = sum(1 for f in base.glob('*.closed.md'))
-    opened = len(find_open_anchors(base))
-    print(f'no {kind} anchors in {base} ({closed} closed, {opened} open)', file=sys.stderr)
+    opened, copies = split_closed_copies(base)
+    counts = f'{closed} closed, {len(opened)} open'
+    if copies:
+        counts += f', {len(copies)} left out: closed in the main checkout'
+    print(f'no {kind} anchors in {base} ({counts})', file=sys.stderr)
 
 
-CLI_ARMS = ('--list-stale', '--list-dormant', '--head-fit', '--step', '--post-write')
+CLI_ARMS = (
+    '--list-stale',
+    '--list-dormant',
+    '--head-fit',
+    '--step',
+    '--set-cursor',
+    '--post-write',
+)
 USAGE = """usage: anchor_inject.py [ARM]
 
 With no argument: the SessionStart hook; reads the hook payload on stdin.
@@ -1633,7 +2235,13 @@ Arms:
   --list-stale [ANCHORS_DIR]   print the rename commands for anchors marked done
   --list-dormant [ANCHORS_DIR] print the open anchors untouched for 72 hours
   --head-fit ANCHOR            print what the injection would do to this anchor
-  --step ANCHOR "TEXT"         add the next numbered entry to the anchor's cursor
+  --step ANCHOR "TEXT"         add the next numbered entry, `- [N] TEXT`, to the cursor
+  --set-cursor ANCHOR [ID ...] replace the cursor with the text on stdin; move the old
+                               entries named by ID, and old text with no id that the
+                               new does not repeat, below the tail marker; each
+                               top-level bullet of the text needs an id; a bullet with
+                               the same id keeps an entry and replaces its old text, so
+                               name the id too to save that below the marker
   -h, --help                   print this usage
 An unknown argument starting with -- prints this usage to stderr and exits 2."""
 
@@ -1695,10 +2303,14 @@ if __name__ == '__main__':
             print(line)
         sys.exit(0)
     # Authoring entry: `python anchor_inject.py --step <anchor> "<text>"` is the one
-    # edit a step boundary needs: a new first cursor bullet, numbered from the cursor's
-    # own newest `Step N`, with the frontmatter left alone.
+    # edit a step boundary needs: a new first cursor entry, numbered from the cursor's
+    # own newest, with the frontmatter left alone.
     if len(sys.argv) > 1 and sys.argv[1] == '--step':
         sys.exit(step_main(sys.argv[2:]))
+    # Authoring entry: `python anchor_inject.py --set-cursor <anchor> [id ...]` rewrites
+    # the whole Cursor from stdin and folds what the new text leaves out.
+    if len(sys.argv) > 1 and sys.argv[1] == '--set-cursor':
+        sys.exit(set_cursor_main(sys.argv[2:]))
     # PostToolUse entry: `python anchor_inject.py --post-write` reads the hook payload on
     # stdin and warns when the anchor just written has a HEAD over budget or within 10% of it.
     if len(sys.argv) > 1 and sys.argv[1] == '--post-write':

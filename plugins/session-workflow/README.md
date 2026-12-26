@@ -117,7 +117,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   control anchor's HEAD (`.claude/anchors/*.md`; content above the
   `<!-- anchor:tail -->` marker, whole file when marker-less) so a run survives
   compaction and process restarts; warns and names the others when several
-  anchors are open in one directory. On `compact`, `resume` and `clear` it looks
+  anchors are open in one directory. In a linked git worktree it leaves out an untouched
+  copy of an anchor that was then closed in the main checkout, unless the session owns
+  it; the sweeps do too. On `compact`, `resume` and `clear` it looks
   in both the directory the session started in (the first `cwd` in its
   transcript) and the current one, uses the better-ranked anchor (a live track
   beats a stale, parked, finished or non-anchor file; the start directory wins a
@@ -172,14 +174,15 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
 - **PostToolUse (Write/Edit/MultiEdit)** — anchor size warning: after a write to an
   open anchor (`.claude/anchors/*.md`, not `*.closed.md`) whose HEAD is over the
   8000-character injection budget or within 10% of it (7,200 characters and up), adds
-  the head-fit lines (characters, budget, `OVER by X` or `headroom Y`, the sections
-  that would drop) and the Cursor's oldest entries as candidates to fold below
-  `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the next
-  injection. It is silent for every other path and for a HEAD with room, and it
+  the head's size (characters, budget, `OVER by X` or `headroom Y`), each section's size
+  with the Cursor's longest entry, and the Cursor's oldest entries as candidates to fold
+  below `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the
+  next injection. Only over the budget does it also name the sections that would drop and
+  repeat the candidates' text; near it they are named by id. It is silent for every other path and for a HEAD with room, and it
   creates `.claude/anchors/.gitignore` (content `*`) when that file is missing, the
   write-time half of the SessionStart behaviour above. Every write to an open anchor
   also records the writing session as its owner in `.claude/anchors/.owners.json`,
-  replaced atomically; `--step` leaves the record alone, and an entry whose anchor was
+  replaced atomically; `--step` and `--set-cursor` leave the record alone, and an entry whose anchor was
   renamed to `*.closed.md` is dropped, and each write appends an `anchor-write` record
   (session, file, HEAD size, whether it warned) to the same central log. It costs one
   Python start per

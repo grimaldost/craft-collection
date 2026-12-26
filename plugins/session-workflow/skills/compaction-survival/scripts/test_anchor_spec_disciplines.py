@@ -77,13 +77,11 @@ def test_cursor_states_a_fact_with_its_time_and_source():
 def test_cursor_holds_one_line_per_track_in_a_run_with_several_tracks():
     _assert_has(
         _section('Cursor'),
-        'In a run with several tracks the Cursor holds one line per track (track, state, '
-        'next action, who acts)',
+        'With several, the Cursor holds one line per track, '
+        '`- [<track>] <state> | <next action> | <who acts>`',
         'the story of each goes to the TAIL',
-        'A track line carries no `Step N`',
-        'history that can be folded',
-        'shows the first track line only',
-        'the track that acts next is written first',
+        'A number is history that can be folded, a one-word track name is not.',
+        'the next to act first, since the pointer printed for another session shows that line only',
     )
 
 
@@ -91,8 +89,8 @@ def test_cursor_scopes_the_numbered_entries_and_step_to_one_track():
     _assert_has(
         _section('Cursor'),
         'newest two steps** in a run with one track. Older ones fold into the TAIL',
-        'Entries are bullets, newest first, each opening with `Step N`',
-        'this paragraph and `--step` apply to a run with one track. At a step boundary,',
+        'With one track, entries are numbered, newest first: `- [N] <text>`.',
+        '`anchor_inject.py --step <anchor> "<text>"`, for a run with one track, puts',
     )
 
 
@@ -138,8 +136,8 @@ def test_in_flight_work_trusts_only_what_was_read():
 def test_command_cursor_bullet_follows_the_reference():
     _assert_has(
         _bullet('Cursor'),
-        'Number the entries `- Step N: ...`, newest first, with one track. With several '
-        'tracks, one unnumbered line each, next to act first.',
+        'With one track, number the entries `- [N] <text>`, newest first. With several, one '
+        'line each, `- [<track>] <state> | <next action> | <who acts>`, next to act first.',
         'Times are ISO, from the clock; external facts carry time and source.',
         'references/anchor-spec.md',
     )

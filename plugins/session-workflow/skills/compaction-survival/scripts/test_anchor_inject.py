@@ -1448,7 +1448,7 @@ def test_step_puts_the_new_entry_first_in_the_cursor_and_leaves_the_frontmatter_
         proc = _step_cli(str(f), 'pushed the branch')
         out = proc.stdout.decode('utf-8')
         assert proc.returncode == 0, proc.stderr
-        want = STEP_ANCHOR.replace('## Cursor\n\n', '## Cursor\n\n- Step 5: pushed the branch\n')
+        want = STEP_ANCHOR.replace('## Cursor\n\n', '## Cursor\n\n- [5] pushed the branch\n')
         assert f.read_bytes() == want.encode('utf-8')
         assert out.splitlines()[0] == f'Step 5 added to {f}', out
         assert 'head:' in out and 'budget' in out
@@ -1456,7 +1456,7 @@ def test_step_puts_the_new_entry_first_in_the_cursor_and_leaves_the_frontmatter_
 
 
 def test_step_numbers_from_the_cursor_and_ignores_a_frontmatter_step_field():
-    # The field says 9, the cursor's newest entry is Step 4: the entry is Step 5 and
+    # The field says 9, the cursor's newest entry is Step 4: the entry is 5 and
     # the frontmatter bytes are unchanged. On the base it wrote `step: 10`.
     with tempfile.TemporaryDirectory() as d:
         text = STEP_ANCHOR.replace('step: 4\n---', 'step: 9\n---')
@@ -1464,7 +1464,7 @@ def test_step_numbers_from_the_cursor_and_ignores_a_frontmatter_step_field():
         proc = _step_cli(str(f), 'ignore the field')
         assert proc.returncode == 0, proc.stderr
         got = f.read_bytes()
-        assert b'- Step 5: ignore the field\n' in got
+        assert b'- [5] ignore the field\n' in got
         assert got.split(b'---\n')[1] == text.encode('utf-8').split(b'---\n')[1]
         assert b'step: 9\n' in got and b'step: 10' not in got
 
@@ -1478,7 +1478,7 @@ def test_step_text_with_a_windows_path_and_an_arrow_round_trips_byte_exactly():
         proc = _step_cli(str(f), text)
         assert proc.returncode == 0, proc.stderr
         raw = f.read_bytes()
-        assert ('- Step 5: ' + text + '\n').encode('utf-8') in raw
+        assert ('- [5] ' + text + '\n').encode('utf-8') in raw
         assert raw.decode('utf-8').count('\u2192') == 1
 
 
@@ -1502,7 +1502,7 @@ def test_step_on_an_anchor_without_a_field_adds_none_and_numbers_from_one():
         assert proc.returncode == 0, proc.stderr
         got = f.read_text(encoding='utf-8')
         assert got.startswith('---\nformat: anchor/v1\ntask: demo\n---\n')
-        assert '## Cursor\n\n- Step 1: first entry\nnothing yet\n' in got
+        assert '## Cursor\n\n- [1] first entry\nnothing yet\n' in got
 
 
 def test_step_keeps_the_line_endings_of_the_file():
@@ -1512,7 +1512,7 @@ def test_step_keeps_the_line_endings_of_the_file():
         proc = _step_cli(str(f), 'on a windows editor')
         assert proc.returncode == 0, proc.stderr
         raw = f.read_bytes()
-        assert b'\r\n- Step 5: on a windows editor\r\n' in raw
+        assert b'\r\n- [5] on a windows editor\r\n' in raw
         assert raw.count(b'\n') == raw.count(b'\r\n'), 'a bare LF crept into a CRLF file'
 
 
@@ -1528,8 +1528,8 @@ def test_step_edits_only_the_head_cursor():
         assert 'keep step: 4 out of this prose' in got
         assert got.count('step: 9\n') == 1
         assert got.count('step: 4\n') == 1
-        assert got.count('- Step 5: only the head') == 1
-        assert got.index('- Step 5: only the head') < got.index('<!-- anchor:tail -->')
+        assert got.count('- [5] only the head') == 1
+        assert got.index('- [5] only the head') < got.index('<!-- anchor:tail -->')
 
 
 def test_step_after_a_lagging_field_numbers_past_the_cursor():
@@ -1543,7 +1543,7 @@ def test_step_after_a_lagging_field_numbers_past_the_cursor():
         assert _step_cli(str(f), 'catch up').returncode == 0
         got = f.read_text(encoding='utf-8')
         assert '\nstep: 3\n' in got
-        assert '- Step 6: catch up\n- Step 5: older entry' in got
+        assert '- [6] catch up\n- Step 5: older entry' in got
 
 
 def test_step_on_an_anchor_without_a_cursor_exits_2_and_leaves_the_file_untouched():
@@ -1606,12 +1606,12 @@ def test_step_into_a_cursor_with_no_bullets_still_lands_under_the_heading():
         f = _write_anchor(base, spaced)
         assert _step_cli(str(f), 'first bullet').returncode == 0
         assert f.read_text(encoding='utf-8').endswith(
-            '## Cursor\n\n- Step 1: first bullet\nprose, no bullets\n'
+            '## Cursor\n\n- [1] first bullet\nprose, no bullets\n'
         )
         bare = '---\nformat: anchor/v1\nstep: 2\n---\n## Cursor'
         g = _write_anchor(base, bare, name='eof.md')
         assert _step_cli(str(g), 'at eof').returncode == 0
-        assert g.read_text(encoding='utf-8').endswith('## Cursor\n- Step 1: at eof\n')
+        assert g.read_text(encoding='utf-8').endswith('## Cursor\n- [1] at eof\n')
 
 
 def test_step_keeps_a_byte_order_mark():
@@ -1620,7 +1620,7 @@ def test_step_keeps_a_byte_order_mark():
         assert _step_cli(str(f), 'edited under a bom').returncode == 0
         raw = f.read_bytes()
         assert raw.startswith(b'\xef\xbb\xbf---\n')
-        assert b'- Step 5: edited under a bom\n' in raw
+        assert b'- [5] edited under a bom\n' in raw
 
 
 def test_newest_step_reads_the_cursor_bullets_only():
@@ -2111,10 +2111,11 @@ def test_post_write_lists_fold_candidates_oldest_cursor_bullet_first():
 
 
 def _anchor_with_cursor(base: Path, cursor: str, name: str = 'run.md') -> Path:
+    """An anchor over the budget: the only size at which the warning repeats entry text."""
     anchor = base / '.claude' / 'anchors' / name
     anchor.parent.mkdir(parents=True, exist_ok=True)
     with open(anchor, 'w', encoding='utf-8', newline='') as fh:
-        fh.write('# Mission\n' + 'x' * 7_500 + '\n# Cursor\n' + cursor)
+        fh.write('# Mission\n' + 'x' * 8_100 + '\n# Cursor\n' + cursor)
     return anchor
 
 
@@ -2129,9 +2130,9 @@ def test_post_write_never_offers_the_next_action_of_a_done_in_progress_next_curs
         ctx = _post_write_context(_post_write(_write_payload(anchor)))
         assert 'Next: run the gate' not in ctx, 'the next action must never be offered for folding'
         assert 'Done: ported' not in ctx, (
-            'only Step N bullets are offered; position is not evidence'
+            'only numbered entries are offered; position is not evidence'
         )
-        assert 'the Cursor has no `Step N` bullets to rank' in ctx
+        assert 'the Cursor has no `- [N]` entries to rank' in ctx
 
 
 def test_post_write_orders_step_bullets_by_number_not_by_position():
@@ -2384,7 +2385,7 @@ def test_post_write_does_not_claim_there_is_nothing_to_rank_in_a_cursor_of_unnum
         )
         ctx = _post_write_context(_post_write(_write_payload(anchor)))
         assert (
-            'Fold candidates: the Cursor has no `Step N` bullets to rank; '
+            'Fold candidates: the Cursor has no `- [N]` entries to rank; '
             'move its finished entries below <!-- anchor:tail -->.'
         ) in ctx
         assert 'none in the Cursor' not in ctx
@@ -2397,7 +2398,7 @@ def test_post_write_keeps_the_old_line_for_a_cursor_with_no_bullets_at_all():
         assert (
             'Fold candidates: none in the Cursor; move resolved history below <!-- anchor:tail -->.'
         ) in ctx
-        assert 'no `Step N` bullets' not in ctx
+        assert 'no `- [N]` entries' not in ctx
 
 
 def test_post_write_a_numbered_cursor_still_gets_its_candidates():
@@ -2408,7 +2409,7 @@ def test_post_write_a_numbered_cursor_still_gets_its_candidates():
         ctx = _post_write_context(_post_write(_write_payload(anchor)))
         assert 'Fold candidates, oldest first' in ctx
         assert 'Step 1: first entry' in ctx
-        assert 'no `Step N` bullets' not in ctx
+        assert 'no `- [N]` entries' not in ctx
 
 
 if __name__ == '__main__':

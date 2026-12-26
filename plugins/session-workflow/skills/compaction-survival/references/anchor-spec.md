@@ -2,7 +2,7 @@
 
 The skill body carries the section list, because **the order is the survival
 order**. This file carries what each section holds and why, read while
-authoring rather than on every turn.
+authoring.
 
 The HEAD is bounded and rewritten in place. The TAIL, below the literal
 `<!-- anchor:tail -->` marker line, is append-only and stays on disk: the
@@ -63,17 +63,22 @@ history the cut drops.
 It holds the **newest two steps** in a run with one track. Older ones fold into
 the TAIL at each phase boundary.
 
-Entries are bullets, newest first, each opening with `Step N`; this paragraph and
-`--step` apply to a run with one track. At a step boundary,
-`anchor_inject.py --step <anchor> "<text>"` numbers the entry one past the section's newest
-`Step N` and puts `- Step N+1: <text>` at the top of this section in one atomic edit (it
-does not fold the older entries, and it leaves the frontmatter as it is).
+An entry is a top-level bullet that opens with its id in brackets, plus its indented
+lines. With one track, entries are numbered, newest first: `- [N] <text>`. With
+several, the Cursor holds one line per track,
+`- [<track>] <state> | <next action> | <who acts>`, the next to act first, since the
+pointer printed for another session shows that line only; the story of each goes to
+the TAIL. A number is history that can be folded, a one-word track name is not. An
+older `Step N` is read as N.
 
-In a run with several tracks the Cursor holds one line per track (track, state,
-next action, who acts), and the story of each goes to the TAIL. A track line
-carries no `Step N`: the script reads a numbered entry as history that can be
-folded, which a live track is not. The pointer it prints for another session
-shows the first track line only, so the track that acts next is written first.
+`anchor_inject.py --step <anchor> "<text>"`, for a run with one track, puts
+`- [N+1] <text>` on top in one atomic edit, and folds nothing.
+
+`anchor_inject.py --set-cursor <anchor> [id ...]` replaces the section with stdin and, in
+the same write, moves to the TAIL each old entry named by id and old text with no id that
+the new text does not repeat. A bullet with the same id keeps an entry and replaces its
+old text: name the id too to save that below the marker. An old entry neither kept nor
+named is refused.
 
 A time comes from the clock and is written in ISO form. A fact about external
 state, another session's included, carries the time and the source it was read
@@ -90,7 +95,7 @@ before the first action: a compaction dropped their bodies.
 They run somewhere they were not authored, so write them in **absolute paths**:
 a relative command does not fail after a restart, it succeeds in the wrong
 place. Record the anchor's own absolute path where the environment surfaces it
-next turn — an anchor that cannot be found is no anchor.
+next turn.
 
 ### Invariants
 
@@ -130,8 +135,7 @@ pushed, the files written, the checkpoint reached.
 
 ### Plan pointer
 
-Where the full plan lives (a separate doc), so the anchor stays a cursor rather
-than a second copy of the plan.
+Where the full plan lives, so the anchor is no second copy of it.
 
 ## TAIL
 
@@ -145,28 +149,27 @@ than a second copy of the plan.
 The hook runs at SessionStart and emits the HEAD of the newest **active** anchor.
 An anchor marked done in-content, or one that does not read as an anchor at all,
 is de-ranked below live tracks, and the injection names any other open anchors;
-the rename to `*.closed.md` is the only signal that stops injection entirely. An
+the rename to `*.closed.md` is the only signal that stops injection entirely. In a
+linked worktree, a copy of an anchor later closed in the main checkout counts as closed,
+unless edited since or owned by the starting session. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
 command, and the cursor it still asserts. The exception is the session that last
 wrote that anchor: it comes back to its own track, so it gets the HEAD with a line giving
-the anchor's age, and the log record still reads `stale: true`. Anchor-less sessions pay
-nothing.
+the anchor's age, and the log record still reads `stale: true`.
 
 Each write of an open anchor through Write, Edit or MultiEdit records the writing
-session in `.claude/anchors/.owners.json` (filename to session id; `--step` leaves
-the record as it is, and a rename to `*.closed.md` drops the entry). Among anchors
+session in `.claude/anchors/.owners.json` (filename to session id; `--step` and
+`--set-cursor` leave it as it is, and a rename to `*.closed.md` drops the entry). Among anchors
 that are anchor-shaped, not done and not parked, one the starting session wrote
 last ranks first, ahead of a newer one, so two tracks sharing a directory each get
 their own back. A session with a session id that wrote none of the open anchors, a
 new session or a restart after a crash, gets a pointer in place of the HEAD: path,
 title, the session that last wrote it, the cursor's newest line, an instruction to
 read the file if this session is resuming that track, and the close command. It carries
-no age and no STALE word: the anchor is current, only not this session's. A crash
-restart has a new session id, so it reads the file the pointer names. A session
+no age and no STALE word: the anchor is current, only not this session's. A session
 whose own anchor is open, a payload with no session id and an anchor with no owner record
-get the injection they got before, except that a session's own anchor past 24h now injects
-its HEAD with its age; for anyone else a stale or parked anchor keeps its tier plus one
-line naming the owner. `--list-dormant` ends each line of an anchor with an owner record
+get the injection they got before; for another session a stale or parked anchor keeps its
+tier plus one line naming the owner. `--list-dormant` ends each line of an anchor with an owner record
 with `owner: <session id>`.
 
 Over budget, the hook reserves the cursor section and then spends what is left
@@ -179,10 +182,9 @@ Measure a draft before it ships:
 python <plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <anchor>
 ```
 
-It prints the head's size in characters (the unit the hook spends) against the
-budget, the cursor section it would reserve, and the sections that would drop
-at the current size. That number is not
-countable by hand reliably.
+It prints, in characters (the unit the hook spends), the head's size against the
+budget, each section's size, the Cursor's longest entry by id, and what would be
+reserved or dropped.
 
 A file in `anchors/` is treated as an anchor when it carries a
 `format: anchor/...` frontmatter line or a cursor section. One with neither is
