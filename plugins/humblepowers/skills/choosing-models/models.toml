@@ -44,27 +44,27 @@ notes = 'released 2026-10-07; supersedes claude-haiku-4-5 (legacy per the platfo
 
 [[models]]
 tier = 'mid'
-api_string = 'claude-sonnet-5-5'
+api_string = 'claude-sonnet-5-6'
 harness_alias = 'sonnet'
-display = 'Sonnet 5.5'
+display = 'Sonnet 5.6'
 available = true
-notes = 'released 2026-09-28; supersedes claude-sonnet-5 (legacy per the platform model page, 2026-10-07); the harness alias resolves to claude-sonnet-5-5 (measured 2026-10-08); measured 2026-10-25 at effort high on the model-tier banks (meta.calibration); effort behaviour, context window and tokenizer are unmeasured here - prices and limits: the platform model reference'
+notes = 'current per the platform model overview, read 2026-12-25; supersedes claude-sonnet-5-5, still listed there; which id the harness alias resolves to is not measured for this model; the calibration runs and cost observations in this file are of Sonnet 5.5; effort behaviour, context window and tokenizer are unmeasured here - prices and limits: the platform model reference'
 
 [[models]]
 tier = 'strong'
-api_string = 'claude-opus-5-5'
+api_string = 'claude-opus-5-6'
 harness_alias = 'opus'
-display = 'Opus 5.5'
+display = 'Opus 5.6'
 available = true
-notes = '20% cheaper per token than Opus 5 (prices: the platform reference); marked launching in that reference on 2026-09-26, whose own default is still claude-opus-5 - the harness alias already serves it; platform default effort is `medium`, one level below Opus 5, so a direct-API or series-file request that omits effort runs lower; thinking cannot be disabled at any effort (400); forced tool_choice any/tool returns 400; supersedes claude-opus-5 (still served, same line)'
+notes = 'current per the platform model overview, read 2026-12-25; supersedes claude-opus-5-5, still listed there; which id the harness alias resolves to is not measured for this model; platform default effort is `medium`, so a direct-API or series-file request that omits effort runs below the default effort of references/emission-and-effort.md; the calibration runs and cost observations in this file are of Opus 5.5, and so were the request limits recorded for it (no disabling of thinking, no forced tool_choice), which were not read again for this model - prices and limits: the platform model reference'
 
 [[models]]
 tier = 'frontier'
-api_string = 'claude-fable-5-1'
+api_string = 'claude-fable-5-2'
 harness_alias = 'fable'
-display = 'Fable 5.1'
+display = 'Fable 5.2'
 available = true
-notes = '2.5x Opus 5.5 pricing; opt-in only — never score-assigned; supersedes claude-fable-5 (legacy, still served, same tier and price)'
+notes = 'current per the platform model overview, read 2026-12-25; twice the Opus 5.6 list price; opt-in only, never score-assigned; platform default effort is `high`; supersedes claude-fable-5-1, still listed there; which id the harness alias resolves to is not measured for this model - prices and limits: the platform model reference'
 
 # Per-task cost observations from calibration/production runs — provenance
 # above. Weak, mid and strong are mean cost per trial on the model-tier banks, frontier a

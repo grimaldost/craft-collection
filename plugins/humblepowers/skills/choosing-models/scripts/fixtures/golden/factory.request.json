@@ -1,0 +1,19 @@
+{
+  "measure": {
+    "role": "explore",
+    "class": "enumerated",
+    "effort": "standard",
+    "reversible": true,
+    "public": false,
+    "judge": "agent_review",
+    "attempt": "first"
+  },
+  "context": {
+    "environment": "personal",
+    "harnesses": [
+      "claude-code"
+    ],
+    "spent_today_usd": 0,
+    "launch": "main_session"
+  }
+}
