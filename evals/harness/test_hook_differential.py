@@ -1264,7 +1264,7 @@ def test_the_folder_the_harness_was_started_from_is_unchanged_after_a_run():
         return {p.relative_to(folder).as_posix(): p.read_bytes() for p in files}
 
     commands = [
-        f'cat > notes.md <<EOF && bash notes.md\n{CALL}\nEOF',
+        f'tee notes.md <<EOF | bash\n{CALL}\nEOF',
         f'cd repo && tee f <<EOF | bash\n{CALL}\nEOF',
     ]
     with _folder() as where:
