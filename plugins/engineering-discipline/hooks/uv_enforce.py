@@ -7,17 +7,20 @@ unless CLAUDE_ALLOW_PIP=1. Exits 2 (blocking, stderr fed to Claude, naming the
 matched words) on a block; otherwise 0. Never fires outside a uv project. Quoted
 spans and comments are data, not commands, and are not scanned; so is a heredoc
 body written by one simple command into cat or tee that cannot run code (see
-`_heredocs`). Stdlib-only.
+`_heredocs`), unless a later command of the call runs the file it was written to
+(see `_bodies_run`). Stdlib-only.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from itertools import dropwhile
 from pathlib import Path
 
 import hook_log
@@ -48,7 +51,7 @@ _BLOCKED = re.compile(
     r'|python3?\s+-m\s+venv'
     r'|py' + _PY_LAUNCHER_VERSION + r'\s+-m\s+pip\s+install'
     r'|py' + _PY_LAUNCHER_VERSION + r'\s+-m\s+venv'
-    r')\b'
+    r')\b(?!\+?=)'  # `virtualenv=.venv` names a variable
 )
 
 # Strip quoted regions (their contents are data, not a command) and trailing
@@ -79,7 +82,14 @@ _QUOTED_OR_COMMENT = re.compile(
 # and the body cannot run code: a quoted delimiter, or no `$(` or backtick in
 # it. Every other body is passed to the scan whole and not read for heredocs of
 # its own, and an unquoted body line ending in a backslash stops the walk.
+#
+# A carriage return is read as the bash of the system reads it (measured on bash 5.3
+# on Linux and 5.2 in Git Bash): Git Bash drops every one, so `EOF\r` ends a body;
+# elsewhere it is a character like any other, so `EOF\r` ends only a body opened by
+# `<<EOF\r`, which is what a call with CRLF line endings holds. That a Python of
+# cygwin or msys runs beside a bash that drops it too is assumed, not measured.
 _DATA_SINKS = frozenset({'cat', 'tee'})
+_CR_DROPPED_ON = frozenset({'win32', 'cygwin', 'msys'})
 _STOP_WORDS = frozenset(
     {
         'if',
@@ -106,7 +116,7 @@ _STOP_WORDS = frozenset(
 _HEREDOC_OP = re.compile(
     r"""(?<![<\\])<<(?!<)(-?)[ \t]*"""
     r"""(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([A-Za-z_][\w.-]*))"""
-    r"""(?=[\s;&|()<>]|$)"""
+    r"""(\r*)(?=[ \t\n;&|()<>]|$)"""
 )
 _ANY_HEREDOC_OP = re.compile(r'(?<!<)<<(?!<)')
 _PARAM_EXPANSION = re.compile(r'\$\{[^{}()`]*\}')
@@ -181,19 +191,18 @@ def _heredocs(line: str) -> list[_Heredoc] | None:
 
     None when the walk has to stop at this line (see the comment above).
     """
-    text = line.rstrip('\r')
-    masked, continues = _mask(text)
+    masked, continues = _mask(line)
     if continues:
         return None
     plain = _PARAM_EXPANSION.sub(lambda m: ' ' * len(m.group(0)), masked)
     if _OPENERS.search(plain) or _STOP_WORDS.intersection(_WORD_SPLIT.split(plain)):
         return None
-    ops = [m for m in _HEREDOC_OP.finditer(text) if masked[m.start() : m.start() + 2] == '<<']
+    ops = [m for m in _HEREDOC_OP.finditer(line) if masked[m.start() : m.start() + 2] == '<<']
     if len(ops) != len(_ANY_HEREDOC_OP.findall(masked)):
         return None
     if not ops:
         return []
-    command = text[: len(masked)]
+    command = line[: len(masked)]
     for m in reversed(ops):
         command = command[: m.start()] + ' ' + command[m.end() :]
     if _MULTI.search(_mask(command)[0]):
@@ -204,7 +213,7 @@ def _heredocs(line: str) -> list[_Heredoc] | None:
         return None
     return [
         _Heredoc(
-            word=m.group(2) or m.group(3) or m.group(5),
+            word=(m.group(2) or m.group(3) or m.group(5)) + m.group(6),
             dash=m.group(1) == '-',
             literal=not m.group(5) or bool(m.group(4)),
             data=program in _DATA_SINKS,
@@ -217,9 +226,8 @@ def _strip_heredoc_bodies(command: str) -> str:
     """Blank the body and terminator lines of each data heredoc, keeping all else.
 
     A line walk; the bodies of several heredocs on one line follow in order, as
-    bash reads them. A terminator is the exact word on its own line (`\\r`
-    ignored, and leading tabs after `<<-`); an unterminated body runs to the end
-    of input.
+    bash reads them. A terminator is the exact word on its own line (leading tabs
+    ignored after `<<-`); an unterminated body runs to the end of input.
     """
     lines = command.split('\n')
     out: list[str] = []
@@ -234,7 +242,7 @@ def _strip_heredoc_bodies(command: str) -> str:
             body: list[str] = []
             ended = False
             while i < len(lines) and not ended:
-                probe = lines[i].rstrip('\r')
+                probe = lines[i]
                 if not doc.literal and probe.endswith('\\'):
                     # bash joins a backslash-newline in an unquoted body before it
                     # expands it or looks for the terminator; the walk does not.
@@ -249,7 +257,123 @@ def _strip_heredoc_bodies(command: str) -> str:
 
 def _strip_noncommand(command: str) -> str:
     """Blank out data heredoc bodies, quoted spans and `#`-comments, leaving command text."""
-    return _QUOTED_OR_COMMENT.sub(' ', _strip_heredoc_bodies(command))
+    text = _QUOTED_OR_COMMENT.sub(' ', _strip_heredoc_bodies(command))
+    # `_BLOCKED` tries every line and skips the blank ones after it: N in a row cost N * N.
+    return re.sub(r'\n\s*\n', '\n', text)
+
+
+# A body written to a file is not only stored when a later command of the call runs
+# that file. `_commands` reads a shell text into simple commands for that question
+# alone: it adds bodies to what is scanned and never takes one away. It stops at the
+# first character it cannot place (a parenthesis or backtick outside a one-line
+# `$(...)`, a quote left open). In the call, what follows is then judged by the walk
+# above only; in a script that is run, nothing judges it, for the walk blanked the body.
+_SUBST = r"""\$\((?:[^()'"\\`\n]|'[^'()\n]*'|"[^"()\\`\n]*")*\)"""
+_STRING = (
+    r"""\$'(?:[^'\\]|\\.)*'|'[^']*'"""
+    r"""|"(?:[^"\\`$]|\\.|""" + _SUBST + r"""|\$(?!\())*\""""
+)
+_TOKEN = re.compile(
+    r"""(?P<blank>(?:[ \t]|\\\n)+|\#[^\n]*)"""
+    r"""|(?P<redirect>\d*(?:<<<|<<-?|<&|>&|<>|>>|>\||<|>))"""
+    r"""|(?P<end>\n|[;&|]+)"""
+    r"""|(?P<word>(?:""" + _STRING + '|' + _SUBST + r"""|\\.|[^ \t\n;&|<>()`'"\\])+)""",
+    re.DOTALL,
+)
+_BEFORE_A_COMMAND = frozenset(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
+_QUOTING = re.compile(r"""\\(.)|'([^']*)'|"((?:[^"\\]|\\.)*)\"""", re.DOTALL)
+
+
+@dataclass
+class _Command:
+    words: list[str] = field(default_factory=list)
+    writes: list[tuple[str, bool]] = field(default_factory=list)  # path, and whether it appends
+    bodies: list[str] = field(default_factory=list)
+
+
+def _commands(text: str) -> list[_Command]:
+    """The simple commands of a shell text, in order, up to what cannot be followed."""
+    done: list[_Command] = []
+    command, redirect, pos = _Command(), '', 0
+    piped = 0  # how many commands of `done` a `|` joins to this one
+    pending: list[tuple[_Command, str, bool]] = []
+    while m := _TOKEN.match(text, pos):
+        pos, part = m.end(), m.group()
+        if m.lastgroup == 'redirect':
+            redirect = part.removeprefix('1')  # `1>` is `>`
+        elif m.lastgroup == 'word':
+            word = _QUOTING.sub(lambda q: q[1] or q[2] or q[3] or '', part)
+            if not redirect:
+                command.words.append(word)
+            elif redirect.lstrip('0123456789') in ('<<', '<<-'):
+                pending.append((command, word, redirect.endswith('-')))
+            elif redirect in ('>', '>|', '>>'):
+                command.writes.append((word, '>>' in redirect))
+            redirect = ''
+        elif m.lastgroup == 'end':
+            done.append(command)
+            piped = piped + 1 if part == '|' else 0
+            command, redirect = _Command(), ''
+            if part != '\n':
+                continue
+            for opener, word, dash in pending:
+                last = re.compile(('^\t*' if dash else '^') + re.escape(word) + '$', re.MULTILINE)
+                end = last.search(text, pos)
+                opener.bodies.append(text[pos : end.start() if end else len(text)])
+                pos = end.end() + 1 if end else len(text)
+            pending = []
+    if pos >= len(text):
+        return [*done, command]
+    # What a `)` ends is a `case` pattern, `a|b)`: words, not commands.
+    return done[: len(done) - piped] if text[pos] == ')' else done
+
+
+def _script(words: list[str]) -> str | None:
+    """The file a simple command runs as shell text: `sh file`, `. file` or its path."""
+    program, *args = words or ['']
+    if program in ('.', 'source'):
+        return args[0] if args else None
+    if program.rsplit('/', 1)[-1] not in ('sh', 'bash'):
+        return program if '/' in program else None
+    while args and args[0].startswith(('-', '+')):
+        option = args.pop(0)
+        if option.startswith('--'):
+            continue
+        if set(option) & set('cns'):  # a string, a syntax check, the standard input
+            return None
+        if option[-1] in 'oO':
+            args = args[1:]
+    return args[0] if args else None
+
+
+def _bodies_run(command: str) -> list[str]:
+    """The heredoc bodies that `command` writes to a file and then runs."""
+    files: dict[str, list[str]] = {}
+    ran: list[str] = []
+    here = ''  # where `cd` went, as written in the call
+    for cmd in _commands(command):
+        script = _script(cmd.words)
+        if script:
+            ran += files.get(posixpath.normpath(posixpath.join(here, script)), [])
+        program, *args = cmd.words or ['']
+        appends = any(a in ('-a', '--append') for a in args)
+        tee = [(a, appends) for a in args if a[:1] != '-'] if program == 'tee' else []
+        for path, append in cmd.writes + tee:
+            path = posixpath.normpath(posixpath.join(here, path))
+            files[path] = (files.get(path, []) if append else []) + cmd.bodies
+        if program == 'cd' and args:
+            here = posixpath.join(here, args[0])
+    return list(dict.fromkeys(ran))
+
+
+def _blocked_in_script(body: str) -> re.Match[str] | None:
+    """The first blocked words that start a command of a script, its quoted text aside."""
+    for cmd in _commands(body):
+        words = dropwhile(_BEFORE_A_COMMAND.__contains__, cmd.words)
+        plain = ('_' if re.search(r'[ \t\n;&|]', w) else w for w in words)
+        if m := _BLOCKED.match(' '.join(plain)):
+            return m
+    return None
 
 
 def cwd_is_uv_project(cwd: str | None) -> bool:
@@ -263,13 +387,19 @@ def cwd_is_uv_project(cwd: str | None) -> bool:
     return False
 
 
-def blocked_match(command: str) -> str | None:
+def blocked_match(command: str, platform: str | None = None) -> str | None:
     """The blocked words found at a command position (`pip install`), or None.
 
     Whitespace inside the match is collapsed to one space. Ignores the cwd and
-    the override; `verdict` applies those.
+    the override; `verdict` applies those. `platform` is a `sys.platform` value,
+    by default this system's: it decides how a carriage return is read.
     """
-    m = _BLOCKED.search(_strip_noncommand(command or ''))
+    command = command or ''
+    if (platform or sys.platform) in _CR_DROPPED_ON:
+        command = command.replace('\r', '')
+    m = _BLOCKED.search(_strip_noncommand(command))
+    if not m and '<<' in command:
+        m = next(filter(None, map(_blocked_in_script, _bodies_run(command))), None)
     return ' '.join(m.group(0).split()) if m else None
 
 
