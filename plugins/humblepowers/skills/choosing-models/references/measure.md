@@ -31,9 +31,13 @@ Three cases that are easy to misplace:
   with the owner. It is `open` only when the agent's own choice is what ships.
 - A brief that names the symptom and not the place of the fix is not a list of
   what to change, however short the fix may be. The same holds when it names a
-  shared function and not every caller that has to stay correct.
+  shared function and not every caller that has to stay correct, or one of two
+  implementations that must agree and not the other.
 - The size of the change does not matter. Six files named one by one are
   `enumerated`; one file with an unknown cause is `bounded`.
+
+In doubt between two classes after both questions, take the higher one: a failed
+run usually costs more than the dearer model.
 
 The two answers can go in the request, as `"answers": {"open_decision": false,
 "itemised": false}` inside `measure`. The script then refuses a `class` that does
@@ -49,7 +53,7 @@ not follow from them.
 | `review` | reviewing, verifying or trying to refute someone's work, and judging a design | `review` | the cost of error of the work reviewed: `open` when it is public or cannot be undone, `bounded` otherwise |
 | `explore` | reading and reporting: a search, an audit, an extraction | `explore` | the two questions, with a floor |
 | `plan` | a design, a spec, a decomposition that others will build from | `plan` | the two questions |
-| `write_public` | text that people outside the work read: a README, a changelog, documentation, a pull request's body | `write_public` | the two questions, with a floor |
+| `write_public` | text that people outside the work read: a README, a changelog, documentation, a pull request's body. Also a task that writes such text beside other work, as a release does; or make the text a task of its own | `write_public` | the two questions, with a floor |
 
 A route is admitted per group and class, so a route good enough to write code is
 not thereby good enough to review it.
@@ -59,10 +63,10 @@ are policy, not rules of this page: the keys `class_floor.fix`,
 `class_floor.write_public`, `class_floor.explore` and `class_floor.repair` (for
 any repair or escalation) hold the values, and `class_floor.review`,
 `class_floor.implement`, `class_floor.mechanical` and `class_floor.plan` can be
-set too. The script applies them: `effective_class` in the answer is the class it
-used, `class_basis` says where that came from, and the warning `class_raised`
-says that a floor acted. Give the class the two questions give, and let the floor
-do its work.
+set too, and have no shipped value. The script applies them: `effective_class` in
+the answer is the class it used, `class_basis` says where that came from, and the
+warning `class_raised` says that a floor acted. Give the class the two questions
+give, and let the floor do its work.
 
 The review class does not depend on which model did the work: a cheaper
 implementer does not by itself call for a stronger reviewer. For a second
@@ -129,7 +133,7 @@ carries `first_attempt_only`: it never runs the repair.
 | `subscription_headroom` | false once the harness has reported its usage limit, true when you have seen there is room; absent, `headroom.assume_when_absent` applies. When false, subscription routes move to `waiting` and only paid routes stay candidates |
 | `max_usd`, `spent_usd` | a ceiling for this task, and what the task has spent. A request can lower the policy's ceilings, never raise them |
 | `spent_today_usd` | the field of that name in what the `spend` subcommand prints, for a list that may hold paid routes. Its `outcomes_without_cost` counts the outcomes of the day recorded without `cost_usd`; when a line on standard error says some were on paid routes, the sum is too low |
-| `task_ref` | your reference for the task, unique in the environment: a series name with the task number, or a repository with a branch. A bare task number is not enough. Letters, digits and `._:/#-`, at most 80 |
+| `task_ref` | your reference for the task, unique in the environment: a series name with the task number, or a repository with a branch. A bare task number is not enough. Each piece of work launched has its own, since requests that are alike get the same `prediction_id`: `billing-export/PR03` for the implementer, `billing-export/PR03/review-2` for its second reader. Letters, digits and `._:/#-`, at most 80 |
 
 ## Repairs and escalations
 
@@ -139,18 +143,22 @@ the `prediction_id` of that request. The class of an attempt is
 read later from the answer its id names, so an outcome filed under the first
 request's id would be counted at the wrong class.
 
-- **Repair:** `attempt` `repair`. The role is `fix` when the work is a review's
-  findings or a reported defect. The first attempt's route may be gone from the
-  list: `first_attempt_only` routes leave, and the repair floor applies.
+- **Repair:** `attempt` `repair`, with `spent_usd` if the task spent money: when
+  it is absent the ceiling of the task starts from zero, and no warning says so.
+  The role is `fix` when the work is a review's findings or a reported defect.
+  The first attempt's route may be gone from the list: `first_attempt_only`
+  routes leave, and the repair floor applies.
 - **Escalation:** `attempt` `escalation`, with `failed_route` and `failed_class`
-  from the candidate that failed. It asks for one class above, on another model.
-  The `escalation` field of each candidate shows in advance which route that is.
-  Before escalating to a route paid in money, resolve again with `spent_usd`
-  updated: the announced escalation was resolved with the spend of the first
-  request. A task escalates once, and only after a failure of content.
-- **Nothing above:** a candidate admitted at `open` has no escalation, and an
-  escalation has no second one. Give the task back to the user. To leave a
-  record of it, run `record --owner-wait` with
+  in `measure`, from the candidate that failed. It asks for one class above, on
+  another model. The `escalation` field of each candidate shows in advance which
+  route that is; when its `route` is null, do not escalate. Before escalating to
+  a route paid in money, resolve again with `spent_usd` updated: the announced
+  escalation was resolved with the spend of the first request. A task escalates
+  once, and only after a failure of content.
+- **Nothing above:** a candidate admitted at `open` has no escalation: repair
+  once, then give the task back to the user. An escalation has no second one, and
+  a repair after it would start again from the weaker routes: give the task back
+  at once. To leave a record of it, run `record --owner-wait` with
   `{"kind": "open_class_failure", "subject": "<task_ref>"}`.
 
 ## The ledger
@@ -160,15 +168,19 @@ place for the text of a task: in what you record, and in names such as
 `task_ref`, write names only. Of a request that is refused, the line keeps only
 the valid part.
 
+An outcome also takes what the harness reports of the run: `model_served`,
+`effort_served`, `repair_rounds`, `tokens` (numbers by name) and `duration_s`.
+Leave out what it does not report.
+
 `resolve` prints its answer first and may then wait up to 5 seconds for the lock
 of the ledger. A caller with a shorter limit passes `--no-record`, which leaves
 no line of that resolution.
 
 ## Policy and files
 
-Every policy key named here has its shipped value in `../factory-routes.json`,
-under `policy`. The `policy` block of the machine's routes file overrides that,
-and a machine-local `policy.toml` overrides both. The head of
-`../scripts/model_routes.py` says where the three files are looked for; its
-`check` subcommand says whether a routes file can be used. With no routes file
-the shipped table answers and warns `factory_table`.
+The shipped values of the policy keys are in `../factory-routes.json`, under
+`policy`; a floor that is not there is not set. The `policy` block of the
+machine's routes file overrides that, and a machine-local `policy.toml` overrides
+both. The head of `../scripts/model_routes.py` says where the three files are
+looked for; its `check` subcommand says whether a routes file can be used. With
+no routes file the shipped table answers and warns `factory_table`.

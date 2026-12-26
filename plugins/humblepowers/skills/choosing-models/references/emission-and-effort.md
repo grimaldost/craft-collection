@@ -39,15 +39,17 @@ inherits the session's.
 FILE is the answer of `resolve` (`-` reads standard input). The first two start
 with a comment that names the prediction id, the role, the attempt, the task
 reference and the time of the resolution. They take none of the tier options, and
-they refuse, with the reason, an empty answer and a first candidate a series file cannot hold: one
-marked `first_attempt_only` or `second_reader`, or one on another harness. An
-engine that uses one model for a task and its repairs needs a route that may run
-both: resolve with `attempt` `repair`, which lists no `first_attempt_only` route.
+they refuse, with the reason, an empty answer and a first candidate a series file
+cannot hold: one marked `first_attempt_only` or `second_reader`, or one on
+another harness. An engine that uses one model for a task and its repairs needs a
+route that may run both: resolve with `attempt` `repair`, which lists no
+`first_attempt_only` route and applies the repair floor.
 
 Before a run that starts days after the file was written,
 `model_routes.py verify FILE` says whether the recorded lists still hold. It exits
 0 when they do, 2 when it cannot read FILE, and 1 with the problems it found, each
-under a `code`:
+under a `code`. FILE is again a saved answer, so keep one per task (`| tee FILE`):
+the block pasted in the series file does not hold it.
 
 | Code | What it means |
 |---|---|
@@ -62,14 +64,15 @@ missing or broken. `verify` does not check the escalation recorded with a
 candidate: resolve again before escalating.
 
 While an engine takes one model for the whole series: resolve every task anyway,
-give the series the pair of the task with the highest `effective_class`, and
-consider splitting the series when its tasks span from `enumerated` to `open`.
-Splitting costs coordination, and accepting the overpay is sometimes right.
+give the series the pair of the task with the highest `effective_class` (among
+equals, the highest effort), and consider splitting the series when its tasks
+span from `enumerated` to `open`. Splitting costs coordination, and accepting the
+overpay is sometimes right.
 
 ## A model or effort left out
 
-Pass `model` and `effort` on every launch. What an omitted one becomes depends on
-the surface:
+Pass `model` and `effort` on every launch that was resolved. What an omitted one
+becomes depends on the surface:
 
 - **Agent-tool spawn.** The tool takes an `effort` since Claude Code 2.1.292
   (2026-10-06). A spawn that omits it, or runs on an older harness, inherits the
@@ -87,7 +90,10 @@ the most expensive one. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (Claude Code
 a definition's `model` are ignored, and every spawn runs on the variable's model,
 or on the session model when the variable is unset. The model of a spawn that
 names none therefore depends on the machine's environment, which a series file or
-a brief cannot see, so every launch still carries an explicit `model`.
+a brief cannot see, so every launch still carries an explicit `model`. The
+exceptions are a fork, which ignores it, and an agent whose definition names its
+model, which a call's `model` would override. Where the plugin's launch check is
+set to refuse, its `exempt_agent_types` has to name that agent.
 
 ## Staleness
 
