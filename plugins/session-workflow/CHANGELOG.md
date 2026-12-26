@@ -68,7 +68,8 @@ tagged.
   moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
   `=observe` keeps both from refusing.
   - Each opening `cd` is read in turn, and folders are compared by whole names, as written
-    and after links are resolved, a network path only as written. A `cd` inside the start
+    and after links are resolved, a network path only as written (a mapped drive letter is
+    still resolved). A `cd` inside the start
     folder or the session's current folder passes, and so do `cd` alone, a target the text
     does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
     `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
