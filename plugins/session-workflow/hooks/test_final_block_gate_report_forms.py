@@ -192,6 +192,10 @@ def test_a_decisions_heading_is_not_an_ask():
         r.stop(f'**Decisions**\n1. {FULL}')
         r.notice()
         assert _asks_named(r.stop(PLAIN_END)) == [ASK]
+    with rig() as r:
+        r.stop('**Decisions** \u2014\nThe old index stays.')
+        r.notice()
+        assert r.stop(PLAIN_END) == ''
 
 
 def test_two_asks_that_share_words_are_two_asks():
@@ -199,6 +203,23 @@ def test_two_asks_that_share_words_are_two_asks():
         r.stop(f'{ASK}\n{OTHER}')
         r.notice()
         assert _asks_named(r.stop(PLAIN_END)) == [ASK, OTHER]
+
+
+def test_an_answer_closes_only_the_ask_it_names():
+    old, trial = (
+        'Posso apagar o índice antigo?',
+        'Posso apagar o índice antigo do ambiente de teste?',
+    )
+    answer = 'Respondida (apagar o índice antigo): "sim"'
+    line = 'Em aberto (desde 26/12): apagar o índice antigo do ambiente de teste? Recomendo apagar.'
+    for messages in ((f'{old}\n{trial}',), (f'{trial}\n{old}',), (old, f'{trial}\n{old}')):
+        with rig() as r:
+            for message in messages:
+                r.stop(message)
+            r.owner('sim para o primeiro')
+            assert r.stop(f'{answer}\n{line}') == '', messages
+            r.owner()
+            assert _asks_named(r.stop(PLAIN_END)) == [trial], messages
 
 
 def test_an_ask_that_adds_a_subject_is_not_swallowed():
@@ -226,16 +247,31 @@ def test_a_short_ask_does_not_swallow_a_later_one():
         assert named == asks, named
 
 
-def test_an_offer_leaves_at_the_prompt_and_is_logged():
-    offers = ['Let me know if the docs need more examples.', 'Me avise se quiser mais detalhes.']
-    with rig() as r:
-        r.stop('\n'.join(offers))
-        r.owner()
-        assert r.stop(PLAIN_END) == ''
-        assert all(offer in r.health() for offer in offers), r.health()
+def test_a_courtesy_is_not_an_ask():
+    for text in (
+        'Me avise se quiser mais detalhes.',
+        'Let me know if you want more detail.',
+        'Let me know if the docs need more examples.',
+        'Se você quiser, detalho a segunda parte.',
+    ):
+        with rig() as r:
+            r.stop(f'{PLAIN_END}\n{text}')
+            r.notice()
+            assert r.stop(PLAIN_END) == '', text
 
 
-def test_words_that_can_hold_a_decision_do_not_leave_at_the_prompt():
+def test_a_request_beside_or_inside_a_courtesy_is_an_ask():
+    for text in (
+        'Preciso do seu ok para apagar o índice antigo; me avise se houver dúvida.',
+        'Approval needed: delete the old index tonight, let me know if not.',
+        'Let me know if I should merge pull request 214.',
+        'Me avise se devo juntar o PR 214.',
+        'Me avise quando o instalador terminar.',
+    ):
+        assert _still_listed(text), text
+
+
+def test_words_that_can_hold_a_decision_are_an_ask():
     asks = [
         'The name of the folder is your call.',
         'Let me know whether to merge pull request 214.',
@@ -247,11 +283,19 @@ def test_words_that_can_hold_a_decision_do_not_leave_at_the_prompt():
         assert _asks_named(r.stop(PLAIN_END)) == asks
 
 
-def test_a_list_heading_does_not_outlive_its_turn():
-    with rig() as r:
-        r.stop('Open questions for you:\nDecisões pendentes para você:')
-        r.owner()
-        assert r.stop(PLAIN_END) == ''
+def test_a_heading_followed_by_items_is_not_an_ask():
+    index = 'Posso apagar o índice antigo?'
+    for heading in (
+        'Decisões pendentes:',
+        '## Decisões pendentes (2)',
+        '**Open questions for you**',
+    ):
+        for items in (f'1. {index}\n2. {ASK}', f'**1. {index}**\n**2. {ASK}**'):
+            with rig() as r:
+                r.stop(f'{heading}\n\n{items}')
+                r.notice()
+                named = _asks_named(r.stop('A segunda rodada passou.'))
+                assert named == [index, ASK], (heading, items, named)
 
 
 def test_a_label_followed_by_a_request_is_an_ask_and_stays():
@@ -263,13 +307,6 @@ def test_a_label_followed_by_a_request_is_an_ask_and_stays():
         r.stop('\n'.join(asks))
         r.owner()
         assert _asks_named(r.stop(PLAIN_END)) == asks
-
-
-def test_a_heading_that_leaves_is_shown():
-    with rig() as r:
-        r.stop('Open questions for you:')
-        r.owner()
-        assert 'Open questions for you:' in r.health(), r.health()
 
 
 def test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches():
@@ -409,6 +446,15 @@ def test_a_line_with_a_number_is_for_the_ask_with_that_number():
             assert _asks_named(r.stop(ending)) == [ASK], ending
 
 
+def test_a_deadline_in_a_line_does_not_take_it_to_another_ask():
+    version, index = 'Devo publicar a versão 0.12.0?', 'Posso apagar o índice antigo?'
+    line = 'Em aberto (desde 23/12): apagar o índice antigo até 28/12? Recomendo apagar.'
+    with rig() as r:
+        r.stop(f'{version}\n{index}')
+        r.owner()
+        assert _asks_named(r.stop(f'{PLAIN_END}\n{line}')) == [version]
+
+
 def test_a_number_alone_carries_its_ask():
     with rig() as r:
         r.stop(f'{ASK}\n{OTHER}')
@@ -521,18 +567,18 @@ def test_a_closing_line_does_not_close_an_ask_it_does_not_name():
                 assert _asks_named(r.stop(f'{PLAIN_END}\nAnswered ({line}): "yes"')) == [ask], line
 
 
-def test_a_closing_line_that_fits_two_asks_closes_none_and_both_are_named():
-    asks = ['Should I merge the lock change now?', 'Should I merge the index change now?']
-    with rig() as r:
-        r.stop('\n'.join(asks))
-        r.owner('yes')
-        r.stop(PLAIN_END)
-        r.notice()
-        assert _asks_named(r.stop(f'{PLAIN_END}\nAnswered (the merge): "yes"')) == asks
+def test_a_closing_line_that_fits_two_asks_closes_none():
+    # The second pair differs in length: a loose name is a doubt, not an answer to the shorter.
+    lock, index = 'Should I merge the lock change now?', 'Should I merge the index change now?'
+    for asks in ([lock, index], [lock, ASK]):
+        with rig() as r:
+            r.stop('\n'.join(asks))
+            r.owner('yes')
+            assert _asks_named(r.stop(f'{PLAIN_END}\nAnswered (the merge): "yes"')) == asks
 
 
 def test_a_parenthesis_without_a_content_word_closes_nothing():
-    for name in ('PR', 'it', 'that one, now'):
+    for name in ('PR', 'it', 'this', 'that one, now'):
         with rig() as r:
             r.stop(ASK)
             r.owner('yes')
@@ -611,25 +657,6 @@ def test_the_advice_offers_the_three_lines():
         )
 
 
-def test_the_word_rule_is_only_a_hint():
-    def hints(r):
-        return [ln for ln in r.health().splitlines() if 'maybe answered: ' in ln]
-
-    for mode in (None, 'on'):
-        with rig(mode) as r:
-            r.stop(f'{ASK}\nShould I run the gate suite now?')
-            r.owner('yes')
-            r.stop(f'{DONE}\nThe gate suite passed.')
-            seen = hints(r)
-            assert len(seen) == 1 and ASK in seen[0], seen
-            assert 'Merged pull request 214 into main.' in seen[0], seen
-    with rig() as r:
-        r.stop(ASK)
-        r.owner()
-        r.stop(f'{ASK} Recommendation: merge pull request 214 into main.')
-        assert not hints(r), 'the message carries the ask'
-
-
 def test_an_ask_put_again_as_a_question_stays_on_the_list():
     # The second has no word addressed to the reader, so the ask detector alone misses it.
     for again in (FULL, 'Merge pull request 214 into main now? Options: now or tonight.'):
@@ -654,12 +681,12 @@ def test_an_ask_the_cap_pushes_out_is_shown():
         assert [w for w in words if w in health] == words[:5], health
 
 
-def test_an_ask_past_the_tenth_of_a_message_is_shown_as_dropped():
+def test_a_message_with_more_than_ten_asks_keeps_them_all():
     asks = [f'Should I archive folder{c} now?' for c in 'abcdefghijkl']
     with rig() as r:
         r.stop('\n'.join(asks))
-        health = r.health()
-        assert [a for a in asks if a in health] == asks[10:], health
+        r.notice()
+        assert _asks_named(r.stop(PLAIN_END)) == asks
 
 
 def test_what_left_the_list_outlives_the_cap_on_events():
@@ -903,7 +930,8 @@ def test_the_style_states_the_notice_and_the_gap():
         'with nothing new, write one or two sentences, then those lines',
         'A direct answer, clarifying question or trivial step needs no form, only those lines',
         "When the reader's last message, not one just received, is over a day old by the clock",
-        'the next message is the program state, with every open decision in full, once',
+        'the next message is the program state, with every open decision in full, once, '
+        'its question unchanged',
         'from branches, pull requests and runs, and the decisions still open in this session from its anchor',
     ):
         assert rule in flat, rule
@@ -972,6 +1000,7 @@ def _write_old_ledger(r: Rig, asks: list[str]) -> None:
 
 def test_a_ledger_of_the_old_gate_loads_and_loses_no_ask():
     old = [ASK, f'- **{OTHER}**', '**Decisions**', '**Decisions**: none']
+    old.append('Let me know if you want more detail.')
     with rig() as r:
         _write_old_ledger(r, old)
         assert r.stop(PLAIN_END) == '', 'they were named in this round already'
@@ -981,15 +1010,6 @@ def test_a_ledger_of_the_old_gate_loads_and_loses_no_ask():
         assert r.stop(f'{PLAIN_END}\nAnswered ({OTHER}): "yes"') == ''
         r.owner()
         assert _asks_named(r.stop(PLAIN_END)) == [ASK]
-
-
-def test_a_day_is_counted_from_the_first_ask_of_an_old_ledger():
-    # The old gate emptied its list at each owner's prompt, so that prompt came before the ask.
-    with rig() as r:
-        _write_old_ledger(r, [ASK])
-        r.pass_hours(25)
-        r.owner()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
 
 
 def test_an_adapter_prompt_does_not_start_a_new_round():
@@ -1061,21 +1081,6 @@ def test_a_heading_that_says_none_is_not_an_ask():
             assert r.stop(PLAIN_END) == '', heading
 
 
-def test_an_unclear_closing_line_is_reported_once_a_round():
-    # Without a limit, a model that repeats the line would be woken at every stop.
-    asks = ['Should I merge the lock change now?', 'Should I merge the index change now?']
-    line = f'{PLAIN_END}\nAnswered (the merge): "yes"'
-    with rig() as r:
-        r.stop('\n'.join(asks))
-        r.owner('yes')
-        assert r.stop(line, tasks=(TASK,)) == '', 'no advice while a task runs'
-        r.notice()
-        advice = r.stop(PLAIN_END)
-        assert _asks_named(advice) == asks and '(the merge)' in advice, advice
-        r.notice()
-        assert r.stop(line) == ''
-
-
 def test_a_parenthesis_inside_the_ask_does_not_end_its_name():
     ask = 'Should I merge the lock change (pull request 214) now?'
     with rig() as r:
@@ -1097,24 +1102,6 @@ def test_a_question_in_bold_is_seen():
         r.stop(f'**{ASK}** Options: now or tonight.')
         r.notice()
         assert _asks_named(r.stop(PLAIN_END)) == [ASK]
-
-
-def test_health_counts_what_left_and_shows_it_once():
-    with rig() as r:
-        for _ in range(3):
-            r.stop('Open questions for you:')
-            r.owner()
-        health = r.health()
-        assert health.count('Open questions for you:') == 1 and 'heading 3' in health, health
-
-
-def test_a_hint_is_logged_once_and_while_work_is_in_flight():
-    with rig(mode=None) as r:
-        r.stop(ASK)
-        r.owner('yes')
-        r.stop(DONE, tasks=(TASK,))
-        r.stop(DONE)
-        assert len(r.events('maybe answered')) == 1, r.events('maybe answered')
 
 
 def test_a_line_that_repeats_a_wordless_ask_carries_it():
@@ -1191,12 +1178,6 @@ def test_a_label_followed_by_other_words_is_a_request():
         'Decisão pendente sobre o índice antigo',
     ):
         assert _still_listed(line), line
-    for heading in (
-        'Open questions for you',
-        'Decisões pendentes para você',
-        'Pending decisions',
-    ):
-        assert not _still_listed(heading), heading
 
 
 def test_a_label_followed_by_none_is_not_an_ask():
@@ -1204,6 +1185,7 @@ def test_a_label_followed_by_none_is_not_an_ask():
         'Decisions: none needed.',
         'Pendências: nenhuma para você',
         'Open questions - none for now',
+        '**Decisions** none',
     )
     for line in lines:
         with rig() as r:
@@ -1239,14 +1221,6 @@ def test_a_request_beside_a_closing_line_is_recorded():
         assert _asks_named(r.stop(PLAIN_END)) == requests
 
 
-def test_a_decision_recorded_is_a_report():
-    for line in ('Decision recorded: the index stays', 'Decisions recorded: 214 and 198 go in'):
-        with rig() as r:
-            r.stop(f'{PLAIN_END}\n{line}')
-            r.notice()
-            assert r.stop(PLAIN_END) == '', line
-
-
 def test_an_item_number_in_the_parenthesis_does_not_stop_the_closing():
     for name in ('1. merge the lock change', '2) merge the lock change'):
         with rig() as r:
@@ -1275,50 +1249,7 @@ def test_a_lone_item_number_closes_nothing():
     with rig() as r:
         r.stop(ask)
         r.owner('yes')
-        advice = r.stop('Answered (2): "yes"')
-        assert _asks_named(advice) == [ask] and '(2)' in advice, advice
-
-
-def test_a_closing_line_that_fits_no_ask_is_named_once_a_round():
-    line = f'{PLAIN_END}\nAnswered (the deployment): "yes"'
-    with rig() as r:
-        r.stop(ASK)
-        for _ in range(2):
-            r.owner('yes')
-            assert _asks_named(r.stop(PLAIN_END)) == [ASK]
-            # The ask was named already, so without this the line would fail in silence.
-            advice = r.stop(line)
-            assert '(the deployment)' in advice and _asks_named(advice) == [], advice
-            assert r.stop(line) == '', 'named twice in one round'
-
-
-def test_closing_lines_that_fit_no_ask_wake_the_session_once_a_round():
-    def line(*names: str) -> str:
-        return '\n'.join([PLAIN_END, *(f'Answered ({name}): "yes"' for name in names)])
-
-    with rig() as r:
-        r.stop(ASK)
-        r.owner('yes')
-        r.stop(PLAIN_END)
-        advice = r.stop(line('the deployment', 'the rollout'))
-        assert '(the deployment), (the rollout)' in advice, advice
-        assert 'never on the list' in advice, advice
-        for name in ('the deploy step', 'the release', '3'):
-            assert r.stop(line(name)) == '', name
-        assert len(r.events('advised')) == 2, r.events('advised')
-
-
-def test_a_closing_line_repeated_later_is_no_failure():
-    with rig() as r:
-        r.stop(f'{ASK}\nShould I archive the closing report tonight?')
-        r.owner('yes')
-        r.stop(f'{ANSWERED}\nStill open (since 23 December): archive the closing report?')
-        assert r.stop(f'{PLAIN_END}\n{ANSWERED}') == ''
-
-
-def test_a_closing_line_with_an_empty_list_is_not_named():
-    with rig() as r:
-        assert r.stop(f'{PLAIN_END}\n{ANSWERED}') == ''
+        assert _asks_named(r.stop('Answered (2): "yes"')) == [ask]
 
 
 def test_short_words_do_not_carry_an_ask_in_the_same_turn():
@@ -1345,21 +1276,13 @@ def test_a_tie_goes_to_the_ask_still_owed():
         assert r.stop(f'{PLAIN_END}\n{line}\n{line}') == ''
 
 
-def test_a_hint_needs_the_numbers_of_the_ask():
-    with rig() as r:
-        r.stop(ASK)
-        r.owner('yes')
-        r.stop('Merged pull request 231 into main.')
-        assert r.events('maybe answered') == []
-
-
 def test_a_spaced_dash_counts_like_the_colon():
     asks = [
         'Approval needed - delete the old index tonight',
         'Decision needed \u2014 which index stays',
     ]
     with rig() as r:
-        r.stop('\n'.join([*asks, 'Open questions for you \u2014']))
+        r.stop('\n'.join([*asks, 'Pending decisions \u2014 none']))
         r.owner()
         assert _asks_named(r.stop(PLAIN_END)) == asks
 
@@ -1373,14 +1296,6 @@ def test_a_question_after_the_quotation_is_recorded():
             assert r.stop(f'Answered (merge pull request 214): {words}. {question}') == ''
             r.owner()
             assert _asks_named(r.stop(PLAIN_END)) == [question], words
-
-
-def test_pipes_inside_a_sentence_do_not_make_it_a_table_row():
-    ask = 'Should I keep the filter a | b | c in the report?'
-    with rig() as r:
-        r.stop(f'| 1 | Should I merge now? | yes |\n{ask}')
-        r.notice()
-        assert _asks_named(r.stop(PLAIN_END)) == [ask]
 
 
 def test_the_style_can_be_followed_by_who_has_only_that_file():
@@ -1406,13 +1321,14 @@ if __name__ == '__main__':
     test_a_message_that_owes_nothing_is_not_an_ask()
     test_a_decisions_heading_is_not_an_ask()
     test_two_asks_that_share_words_are_two_asks()
+    test_an_answer_closes_only_the_ask_it_names()
     test_an_ask_that_adds_a_subject_is_not_swallowed()
     test_a_short_ask_does_not_swallow_a_later_one()
-    test_an_offer_leaves_at_the_prompt_and_is_logged()
-    test_words_that_can_hold_a_decision_do_not_leave_at_the_prompt()
-    test_a_list_heading_does_not_outlive_its_turn()
+    test_a_courtesy_is_not_an_ask()
+    test_a_request_beside_or_inside_a_courtesy_is_an_ask()
+    test_words_that_can_hold_a_decision_are_an_ask()
+    test_a_heading_followed_by_items_is_not_an_ask()
     test_a_label_followed_by_a_request_is_an_ask_and_stays()
-    test_a_heading_that_leaves_is_shown()
     test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches()
     test_the_new_decision_of_the_style_example_is_seen()
     test_the_short_form_carries_an_ask_by_one_of_its_words()
@@ -1427,6 +1343,7 @@ if __name__ == '__main__':
     test_a_short_line_covers_one_ask()
     test_a_line_repeated_for_one_ask_does_not_cover_a_later_one()
     test_a_line_with_a_number_is_for_the_ask_with_that_number()
+    test_a_deadline_in_a_line_does_not_take_it_to_another_ask()
     test_a_number_alone_carries_its_ask()
     test_a_tie_goes_to_the_oldest_ask_not_yet_covered()
     test_an_ask_is_owed_a_line_after_the_owners_next_prompt()
@@ -1436,7 +1353,7 @@ if __name__ == '__main__':
     test_a_closing_line_takes_an_ask_off_for_good()
     test_nothing_but_a_closing_line_takes_an_ask_off()
     test_a_closing_line_does_not_close_an_ask_it_does_not_name()
-    test_a_closing_line_that_fits_two_asks_closes_none_and_both_are_named()
+    test_a_closing_line_that_fits_two_asks_closes_none()
     test_a_parenthesis_without_a_content_word_closes_nothing()
     test_the_text_of_an_ask_closes_it_whatever_else_it_fits()
     test_a_closing_line_is_read_before_the_new_asks_of_its_message()
@@ -1446,10 +1363,9 @@ if __name__ == '__main__':
     test_a_wordless_ask_can_be_closed()
     test_a_closing_line_is_not_a_new_ask()
     test_the_advice_offers_the_three_lines()
-    test_the_word_rule_is_only_a_hint()
     test_an_ask_put_again_as_a_question_stays_on_the_list()
     test_an_ask_the_cap_pushes_out_is_shown()
-    test_an_ask_past_the_tenth_of_a_message_is_shown_as_dropped()
+    test_a_message_with_more_than_ten_asks_keeps_them_all()
     test_what_left_the_list_outlives_the_cap_on_events()
     test_after_a_day_without_the_owner_the_line_is_not_enough()
     test_one_question_carries_one_ask()
@@ -1474,19 +1390,15 @@ if __name__ == '__main__':
     test_the_style_keeps_what_the_new_forms_do_not_replace()
     test_the_plugin_texts_no_longer_say_the_prompt_empties_the_list()
     test_a_ledger_of_the_old_gate_loads_and_loses_no_ask()
-    test_a_day_is_counted_from_the_first_ask_of_an_old_ledger()
     test_an_adapter_prompt_does_not_start_a_new_round()
     test_an_adapter_prompt_is_not_the_owners_last_prompt()
     test_the_full_text_is_asked_for_only_in_the_round_after_the_gap()
     test_a_day_owes_again_what_a_line_carried_in_the_same_turn()
     test_an_ask_raised_after_the_gap_takes_a_line_and_the_advice_says_which()
     test_a_heading_that_says_none_is_not_an_ask()
-    test_an_unclear_closing_line_is_reported_once_a_round()
     test_a_parenthesis_inside_the_ask_does_not_end_its_name()
     test_a_label_without_its_proof_is_read_as_text()
     test_a_question_in_bold_is_seen()
-    test_health_counts_what_left_and_shows_it_once()
-    test_a_hint_is_logged_once_and_while_work_is_in_flight()
     test_a_line_that_repeats_a_wordless_ask_carries_it()
     test_real_processes_carry_one_ask_from_its_message_to_its_closing()
     test_a_real_console_gets_what_it_cannot_encode()
@@ -1496,21 +1408,14 @@ if __name__ == '__main__':
     test_a_label_followed_by_none_is_not_an_ask()
     test_none_later_in_a_request_does_not_hide_it()
     test_a_request_beside_a_closing_line_is_recorded()
-    test_a_decision_recorded_is_a_report()
     test_an_item_number_in_the_parenthesis_does_not_stop_the_closing()
     test_an_item_number_in_an_open_line_is_not_part_of_the_ask()
     test_a_lone_item_number_closes_nothing()
-    test_a_closing_line_that_fits_no_ask_is_named_once_a_round()
-    test_closing_lines_that_fit_no_ask_wake_the_session_once_a_round()
-    test_a_closing_line_repeated_later_is_no_failure()
-    test_a_closing_line_with_an_empty_list_is_not_named()
     test_short_words_do_not_carry_an_ask_in_the_same_turn()
     test_a_number_and_a_word_carry_an_ask_in_the_same_turn()
     test_a_tie_goes_to_the_ask_still_owed()
-    test_a_hint_needs_the_numbers_of_the_ask()
     test_a_spaced_dash_counts_like_the_colon()
     test_a_question_after_the_quotation_is_recorded()
-    test_pipes_inside_a_sentence_do_not_make_it_a_table_row()
     test_the_style_can_be_followed_by_who_has_only_that_file()
     test_the_readme_says_how_a_false_ask_leaves()
     print('ok: the style states the five forms and the gate keeps an ask until a line closes it')

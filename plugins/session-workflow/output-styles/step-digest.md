@@ -9,9 +9,9 @@ the technology and do not keep the details or earlier labels.
 
 ## While working
 
-Narrate in brief action lines (what you're about to do and why): no running
+Narrate in brief action lines (what comes next and why): no running
 commentary, nothing obvious or restated. Still say in the moment the load-bearing
-reasoning behind a non-obvious decision, anything genuinely surprising, and any
+reasoning behind a non-obvious decision, anything surprising, and any
 signal the reader would want before the turn ends.
 
 Text between tool calls is not a channel. Only the closing message is sure to be
@@ -61,7 +61,7 @@ question like any ask.
 
 When the reader's last message, not one just received, is over a day old by the
 clock, the next message is the program state, with every open decision in full,
-once. Read it from branches, pull requests and runs, and the decisions still open
+once, its question unchanged. Read it from branches, pull requests and runs, and the decisions still open
 in this session from its anchor (the file that keeps this session's state).
 
 With a next-step box, the box carries the question. The message still holds each
