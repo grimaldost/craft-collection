@@ -26,7 +26,7 @@ gating every auto-triggering skill from birth.
 | receiving-code-review | flexible port | Technical evaluation of incoming feedback; clarify-first; no performative agreement |
 | planned-execution | rigid port | Midweight lane: executable-cold plan contract + per-task subagent loop with two-stage review |
 | choosing-models | flexible | Capacity dispatch: which model and effort a delegated or priced task should run on |
-| refresh-models | manual-only command | `/refresh-models` — detect model-lineup drift against `models.toml` and propose a reviewable changeset |
+| refresh-models | manual-only command | `/refresh-models` — detect model-lineup drift and propose a reviewable changeset to `models.toml` and `factory-routes.json` |
 
 Nine of the ten skills ship with trigger datasets and sealed holdouts;
 `refresh-models` is manual-only (`disable-model-invocation: true`), so

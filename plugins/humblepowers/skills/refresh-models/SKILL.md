@@ -20,26 +20,28 @@ ignores the flag, run it only when the user asks for it by name or as
 The data is in the sibling `choosing-models` skill of this plugin:
 `${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/models.toml`, which translates tier
 words, and `factory-routes.json` beside it, which routes when a machine has no
-routes file. A test holds the two equal. These paths, and the script paths below,
-are relative to this file if the variable isn't set.
+routes file. A test holds the two equal. Where `model_routes.py check` finds a
+routes file, that file routes and this table does not: tell the user to update it
+at its source. These paths, and the script paths below, are relative to this file
+if the variable isn't set.
 
 ## Workflow
 
-1. **Detect.** Run the check rather than performing it by hand:
+1. **Detect.** Run the check:
 
    ```bash
    uv run --no-project -- python \
      "${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/scripts/lineup_check.py" <session model id>
    ```
 
-   It exits 1 and names the absent model when the session is running on
-   something the tier data does not list — the environment tripwire, as a
-   command. Then compare `models.toml` against the platform's model reference
-   (the claude-api skill's table, or the published models page via a web-fetch
-   tool, or a page the user pastes where there is none) for the drift a single
-   id cannot show: a current model missing from the table, a
-   listed model no longer current, or `review_by` in the past. No drift and not
-   past `review_by` → report "lineup current" and stop.
+   It exits 1 and names the absent model when the session is running on something
+   the tier data does not list. Then compare `models.toml` against the platform's
+   model reference (the claude-api skill's table, or the published models page
+   via a web-fetch tool, or a page the user pastes where there is none) for the
+   drift a single id cannot show: a current model missing from the table, a
+   listed model no longer current, a list price in `factory-routes.json` that
+   changed, or `review_by` in the past. No drift and not past `review_by` →
+   report "lineup current" and stop.
 
 2. **Read the changes.** For each drifted entry, read the vendor's release
    notes or model documentation for what actually changed — capability tier,
@@ -60,9 +62,10 @@ are relative to this file if the variable isn't set.
    list.
 
 5. **On approval:** apply the mechanical edits (and only explicitly approved
-   guidance edits). Stamp `last_reviewed` and advance `review_by` (quarterly by
-   default). `choosing-models/scripts/emit_lineup.py` then prints the block
-   authoring pastes into an artefact, carrying that stamp.
+   guidance edits). Stamp `last_reviewed`, advance `review_by` (quarterly by
+   default) and date the prices and reach you checked in `factory-routes.json`.
+   `choosing-models/scripts/emit_lineup.py` then prints the block authoring
+   pastes into an artefact, carrying that stamp.
 
 6. **Walk the mirror sites** — run it, do not perform it:
 

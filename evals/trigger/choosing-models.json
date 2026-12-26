@@ -7,6 +7,7 @@
   { "query": "Set the model and effort for the workflow agents in this pipeline.", "should_trigger": true, "note": "two-knob output on the workflow surface" },
   { "query": "Does this task really need Opus, or will a cheaper model under the gate do?", "should_trigger": true, "note": "whether a gate admits a cheaper model" },
   { "query": "Should this review panel run on Opus or is Sonnet fine for the stakes?", "should_trigger": true, "note": "review ladder sizing by stakes" },
+  { "query": "Is the cheapest model enough for renaming this flag in four files?", "should_trigger": true, "note": "sufficiency question with no family named" },
 
   { "query": "What does Opus cost per million tokens?", "should_trigger": false, "note": "near-miss: model fact (price) — platform model reference (claude-api)" },
   { "query": "What's the current context window on Sonnet?", "should_trigger": false, "note": "near-miss: model fact (limit) — platform model reference (claude-api)" },

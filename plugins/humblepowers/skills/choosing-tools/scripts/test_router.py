@@ -338,6 +338,7 @@ def test_choosing_models_is_routed_on_spawn_vocabulary():
         "I'm spawning three subagents for this sweep - which model should each get?",
         'Fan out this review across parallel agents and price it.',
         'Set the model and effort for the workflow agents in this pipeline.',
+        'Is the cheapest model enough for this task?',  # the description's own phrase
     ]
     for prompt in spawn_prompts:
         assert MODELS_ID in _fired_ids(prompt, rules), prompt
