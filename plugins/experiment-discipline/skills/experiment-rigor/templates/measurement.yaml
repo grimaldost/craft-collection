@@ -19,15 +19,15 @@
 # independent trials on a design whose unit is the prompt, so they will be DESCRIPTIVE --
 # an upper bound on precision -- and the headline belongs on the clustered scale. So,
 # before you freeze the plan, write into it the pooled contrast you will report, with its
-# statistics named, as references/small-n-stats.md ("The paired scale") asks:
+# statistics named, as references/small-n-stats.md ("The paired scale") asks. Put this
+# block under the `analysis_plan` below, beside the keys it has:
 #
-#     analysis_plan:
-#       primary_contrast:
-#         name: with_gate_minus_without_gate
-#         outcome: footprint
-#         estimator: paired_difference
-#         interval: paired_t
-#         sign_test: exact, zero deltas dropped
+#   primary_contrast:
+#     name: with_gate_minus_without_gate
+#     outcome: footprint
+#     estimator: paired_difference
+#     interval: paired_t
+#     sign_test: exact, zero deltas dropped
 #
 # What waits for the results is the numbers. Once results exist, add a `results` block
 # (its shape is in templates/SCHEMA.md) and put the two blocks below under

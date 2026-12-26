@@ -163,12 +163,16 @@ def test_the_measurement_skeleton_calls_its_per_arm_intervals_planned():
         assert warning in paragraph, warning
 
 
-def _commented_yaml(key: str) -> dict:
-    """The indented example under `#     <key>:` in the skeleton's header, parsed."""
+def _commented_example(key: str) -> list[str]:
+    """The example in the skeleton's header that holds `<key>:`, uncommented, indent kept."""
     lines = _measurement_skeleton_lines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f'#     {key}:'))
-    example = lines[start : next(i for i in range(start, len(lines)) if lines[i] == '#')]
-    return yaml.safe_load('\n'.join(line.removeprefix('#') for line in example))
+    at = next(i for i, line in enumerate(lines) if line.removeprefix('#').strip().startswith(key))
+    start = max(i for i in range(at) if lines[i] == '#') + 1
+    return [line.removeprefix('# ') for line in lines[start : lines.index('#', at)]]
+
+
+def _commented_yaml(key: str) -> dict:
+    return yaml.safe_load('\n'.join(_commented_example(key)))
 
 
 def test_the_measurement_skeleton_plans_its_contrast_before_the_freeze():
@@ -181,13 +185,29 @@ def test_the_measurement_skeleton_plans_its_contrast_before_the_freeze():
     assert 0 <= asked < after, (asked, after)
 
     skeleton = yaml.safe_load('\n'.join(lines))
-    planned = _commented_yaml('analysis_plan')['analysis_plan']['primary_contrast']
-    (reported,) = _commented_yaml('clusters')['contrasts']
+    planned = _commented_yaml('primary_contrast:')['primary_contrast']
+    (reported,) = _commented_yaml('clusters:')['contrasts']
     assert planned['outcome'] in [outcome['name'] for outcome in skeleton['outcomes']]
     assert planned['name'] == reported['name']
     assert planned['estimator'] == reported['estimator']
     assert planned['interval'] == reported['interval']['method']
-    assert 'sign_test' in planned and 'sign_test' in reported
+    assert 'sign_test' in reported
+    assert 'zero deltas dropped' in planned['sign_test']  # the tie rule is fixed up front too
+
+
+def test_the_contrast_example_goes_into_the_plan_without_losing_a_key():
+    # Followed to the letter: uncommented, under the `analysis_plan` the skeleton has. An
+    # example that repeats that parent key replaces the plan, or is replaced by it, silently.
+    lines = _measurement_skeleton_lines()
+    text = ' '.join(line.removeprefix('#').strip() for line in lines)
+    assert 'under the `analysis_plan` below' in text
+    before = yaml.safe_load('\n'.join(lines))
+    example = _commented_example('primary_contrast:')
+    at = lines.index('analysis_plan:') + 1
+    after = yaml.safe_load('\n'.join([*lines[:at], *example, *lines[at:]]))
+    contrast = yaml.safe_load('\n'.join(example))['primary_contrast']
+    plan = {**before['analysis_plan'], 'primary_contrast': contrast}
+    assert after == {**before, 'analysis_plan': plan}
 
 
 def test_the_measurement_skeleton_comment_lines_stay_within_100_characters():
