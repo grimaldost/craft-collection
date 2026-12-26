@@ -232,11 +232,21 @@ where a frozen record cannot name its own commit sha before that commit exists.
 - **Skills** follow the existing shape: `plugins/<plugin>/skills/<skill>/SKILL.md`
   with a trigger-focused `description` in the frontmatter, plus `references/` for
   on-demand depth and `scripts/` for runnable tools. Use a sibling skill as a model.
-- **`AGENTS.md` is generated — never hand-edit it.** It is rendered from
+- **`AGENTS.md` is generated — never hand-edit it.** Its entries are rendered from
   `SKILL.md` / command / output-style frontmatter by `scripts/gen_agents_md.py`;
   change the frontmatter and re-run
   `uv run --no-project -- python scripts/gen_agents_md.py`. A pre-commit hook and
   CI both run `--check` and fail on a stale or hand-edited file.
+- **The vocabulary block in `AGENTS.md` comes from keel, not from frontmatter.** It
+  names the units of work of this repository, and sits as text in `PREAMBLE` in
+  `scripts/gen_agents_md.py`. The nouns and their senses are
+  [keel](https://github.com/grimaldost/keel)'s, except `window`, the maintainer's
+  addition: a dated period whose readings feed a named decision. To renew the block,
+  run `keel vocabulary --write` in a scratch folder that holds an `AGENTS.md`, copy
+  the block with both markers into `PREAMBLE`, regenerate, and check with
+  `keel vocabulary --check .`. Run it as the maintainer: without that user-level
+  addition keel writes a shorter list. `evals/harness/test_gen_agents_md.py` fails
+  when the text of the block no longer matches its digest.
 - **Trigger datasets live in exactly one place.** `evals/trigger/<skill>.json`, with
   the sealed sets under `evals/trigger/holdout/` and the registration in
   `evals/config.json`. Do not add a per-plugin copy: three such copies existed

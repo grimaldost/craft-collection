@@ -18,6 +18,8 @@ Dispatch protocol (the compact form of humblepowers' `choosing-tools`):
   a correct outcome.
 - Set aside a loaded skill that turns out not to fit, explicitly.
 
+For work in this repository only; a project that just uses this index keeps its own words:
+
 <!-- keel:vocabulary begin digest=4302f69a8d4a -->
 Work-unit nouns: program, series, task, wave, phase, round, window.
 When no listed noun fits, use the nearest listed noun with a description and ask whoever owns the project's vocabulary.
