@@ -1,0 +1,20 @@
+{
+  "measure": {
+    "role": "implement",
+    "class": "medium",
+    "effort": "standard",
+    "reversible": true,
+    "public": false,
+    "attempt": "first"
+  },
+  "context": {
+    "environment": "personal",
+    "harnesses": [
+      "claude-code"
+    ],
+    "data": "public",
+    "subscription_headroom": true,
+    "spent_today_usd": 0
+  },
+  "note": "naïve"
+}
