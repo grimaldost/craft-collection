@@ -59,8 +59,12 @@ importable for other harnesses' hook systems via `hooks/harness_adapters.py`.
   `CLAUDE_ALLOW_PIP=1`; never fires outside a uv project. Quoted text and
   comments are data and are not scanned. So is a heredoc body when its line is
   one simple command into `cat` or `tee` (`cat > b.md <<'EOF'`) and the body
-  cannot run code (a quoted delimiter, or no `$(` or backtick in it). The walk is
-  fail-closed: from the first line it cannot follow exactly (a subshell, group,
+  cannot run code (a quoted delimiter, or no `$(` or backtick in it), unless a later
+  command of the same call runs the file it was written to (`bash f`, `sh f`,
+  `source f`, `. f`, or its path): that body is scanned as a command text. What
+  `printf` or `echo` writes is quoted text and is not read. A carriage return is read
+  as the system's bash reads it: dropped on Windows, part of the word elsewhere.
+  The walk is fail-closed: from the first line it cannot follow exactly (a subshell, group,
   loop or other compound, a command-redefining word such as `alias` or `hash`
   even right after a `;`, `&` or `|`, an open quote, a continued line), the
   rest of the command is scanned. The block message names the matched words.

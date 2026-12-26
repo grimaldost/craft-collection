@@ -382,6 +382,222 @@ def test_shapes_outside_the_rule_keep_the_old_behaviour():
         assert _v(command) == 'block', command
 
 
+# A body written to a file by a heredoc, then run by a later command of the same call.
+def _script(run, write='cat > out.sh <<EOF', body='pip install requests', end='EOF'):
+    return f'{write}\n{body}\n{end}\n{run}'
+
+
+def test_a_written_file_run_in_the_same_call_is_scanned():
+    blocked = [
+        # The two reported shapes.
+        _script('sh out.txt', write='tee out.txt <<EOF'),
+        _script('bash out.sh'),
+        _script('source out.sh'),
+        _script('. out.sh'),
+        _script('./out.sh'),
+        _script('/srv/w/out.sh', write="cat > /srv/w/out.sh <<'EOF'"),
+        _script('chmod +x out.sh && ./out.sh'),
+        _script('ls -l\n\nbash out.sh | tail -5'),
+        # The same file under another spelling.
+        _script('bash ./out.sh'),
+        _script('bash out.sh', write='cat <<EOF >./out.sh'),
+        _script('bash "my dir/out.sh"', write="cat > 'my dir/out.sh' <<EOF"),
+        _script('bash ${D}/out.sh', write='cat > "$D/out.sh" <<EOF'),
+        _script('cd w && bash out.sh', write='cat > w/out.sh <<EOF'),
+        _script('bash "$PWD/out.sh"'),
+        _script('"$(pwd)"/out.sh'),
+        _script('case $f in\n  a) ./out.sh ;;\nesac'),
+        _script('(cd w; ls)\nbash out.sh'),
+        _script('cd w && ls && cd - && bash out.sh'),
+        _script('ls | cd w\ncd w | ls\nbash out.sh'),
+        # Other ways to write it.
+        _script('bash out.sh', write='cat >> out.sh <<EOF'),
+        _script('bash b.sh', write='tee -a a.sh b.sh > /dev/null <<EOF'),
+        _script('bash out.sh', write='cat > out.sh <<-EOF', body='\tpip install x', end='\tEOF'),
+        # Options, prefixes and compounds around the run.
+        _script('bash -ex out.sh'),
+        _script('bash -o pipefail out.sh arg'),
+        _script('/bin/bash -- out.sh'),
+        _script('CI=1 bash out.sh'),
+        _script('sudo -u ci bash out.sh'),
+        _script('timeout 60 ./out.sh'),
+        _script('env CI=1 bash out.sh'),
+        _script('if ! bash out.sh; then\n  echo failed\nfi'),
+        _script('for i in 1 2; do ./out.sh; done'),
+        _script('out=$(bash out.sh)'),
+        _script('echo "result: $(bash out.sh)"'),
+        _script('echo `bash out.sh`'),
+        _script('(bash out.sh)'),
+        _script('bash <(cat x) ; bash out.sh'),
+        # The shell reads the file on its standard input.
+        _script('bash < out.sh'),
+        _script('cat out.sh | bash'),
+        _script('bash <<X\n./out.sh\nX'),
+        # Another body stands between the write and the run.
+        _script("cat > README.md <<'EOF'\nit's text\nEOF\nbash out.sh"),
+        _script('git commit -m "$(cat <<\'EOF\'\nIt\'s a "message"\nEOF\n)"\nbash out.sh'),
+        # A file that is run runs another one, written before or after it.
+        _script("cat > all.sh <<'EOF'\nset -e\nbash out.sh\nEOF\nbash all.sh"),
+        "cat > all.sh <<'EOF'\nbash out.sh\nEOF\n" + _script('bash all.sh'),
+        "cat > all.sh <<'A'\n" + _script('bash out.sh') + '\nA\nbash all.sh',
+        "cat > all.sh <<'A'\n" + _script('true') + '\nA\nbash all.sh\nbash out.sh',
+    ]
+    for command in blocked:
+        assert _v(command) == 'block', command
+
+
+def test_a_written_file_that_nothing_runs_is_still_data():
+    allowed = [
+        _script('git add README.md && git commit -m "docs"', write='cat > README.md <<EOF'),
+        # Read, checked, moved or named, never run.
+        _script('cat out.sh'),
+        _script('cat ./out.sh | head -5'),
+        _script('wc -l < out.sh'),
+        _script('chmod +x ./out.sh'),
+        _script('shellcheck ./out.sh && cp ./out.sh /srv/out.sh'),
+        _script('bash -n out.sh'),
+        _script('command -v ./out.sh'),
+        _script('files=(./out.sh ./b.sh)'),
+        _script('ls $(pwd) ./out.sh'),
+        _script('python tool.py ./out.sh'),
+        _script('case $f in\n  a) ls ;;\n  ./out.sh) echo it ;;\nesac'),
+        _script('scp out.sh host: && ssh host bash out.sh'),
+        _script("ssh host 'bash -s' < out.sh"),
+        _script('docker run --rm -v .:/w img bash out.sh'),
+        _script('echo done > ./out.sh.log'),
+        _script('# then: bash out.sh'),
+        _script('true  # bash out.sh; ./out.sh'),
+        _script('echo "now run: bash out.sh"'),
+        _script("echo 'a\nbash out.sh\n'"),
+        _script('sed -i s/a/b/ out.sh; echo $((1 << 2))\necho ./out.sh'),
+        # The run is named in another text: a commit message, a PR body, a README.
+        _script('git commit -m "Add the installer\n\nbash out.sh\n"'),
+        _script("git commit -F - <<'EOF'\nAdd the installer\n\nbash out.sh\nEOF"),
+        _script("git commit -m \"$(cat <<'EOF'\nIt's an installer:\nbash out.sh\nEOF\n)\""),
+        _script("cat > README.md <<'EOF'\nbash out.sh\nEOF"),
+        _script("cat > all.sh <<'EOF'\nbash out.sh\nEOF\nchmod +x all.sh"),
+        _script("python - <<'EOF'\nprint('x')\nbash = 1\nEOF"),
+        # Another file is run.
+        _script('bash other.sh'),
+        _script('bash other.sh out.sh'),
+        _script('bash lib/out.sh'),
+        _script('cd lib && bash out.sh'),
+        _script('bash out.sh', write='cat > out.sh.md <<EOF'),
+        _script('sh deploy.sh', write='tee README.md <<EOF'),
+        # A bare name is looked up on PATH, not in the directory.
+        _script('pytest -q', write='cat > pytest <<EOF'),
+        # Run before it is written, or written again before it is run.
+        'bash out.sh\n' + _script('true'),
+        _script("cat > out.sh <<'EOF'\nuv sync\nEOF\nbash out.sh"),
+        _script('echo uv sync > out.sh; bash out.sh'),
+        # Run by its path under an interpreter that is not a shell.
+        _script(
+            './out.py', 'cat > out.py <<EOF', '#!/usr/bin/env python3\n"""\npip install x\n"""'
+        ),
+    ]
+    for command in allowed:
+        assert _v(command) == 'allow', command
+
+
+def test_a_file_written_and_run_is_read_as_a_command_text():
+    # A script that is run is judged as the same lines typed in the call would be.
+    allowed = [
+        _script('bash out.sh', body='uv pip install requests'),
+        _script('bash out.sh', body='set -e\nuv add requests\nuv sync'),
+        _script('bash out.sh', body='echo "pip install requests"'),
+        _script('bash out.sh', body="# don't: pip install requests\nuv sync"),
+        _script('bash out.sh', "cat > out.sh <<'A'", _script('ls', 'cat > R.md <<EOF'), 'A'),
+    ]
+    for command in allowed:
+        assert _v(command) == 'allow', command
+    # `sh file` ignores the first line; the path itself obeys it.
+    assert _v(_script('sh out.py', 'cat > out.py <<EOF', '#!/bin/python\npip install x')) == 'block'
+    assert _v(_script('./out.sh', body='#!/usr/bin/env bash\npip install x')) == 'block'
+
+
+def test_ordinary_heredocs_and_writers_near_the_rule():
+    allowed = [
+        "python - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "cat > gen.py <<'EOF'\nprint('pip install x')\nEOF\npython gen.py",
+        "git commit -F - <<'EOF'\nfix: read `pip install` in a script\nEOF",
+        "printf 'pip install requests\\n' > notes.txt",
+        # A quoted text is data to this rule wherever it goes, as in `bash -c '...'`:
+        # what `printf` or `echo` writes is not read, even when the file is run.
+        "printf 'pip install requests\\n' > out.sh && bash out.sh",
+    ]
+    for command in allowed:
+        assert _v(command) == 'allow', command
+
+
+SYSTEMS = ('linux', 'darwin', 'win32', 'cygwin', 'msys')
+
+
+def _by_system(command):
+    """The verdict of `command` under each bash: (every other system, Windows)."""
+    from uv_enforce import blocked_match
+
+    found = {s: blocked_match(command, platform=s) is not None for s in SYSTEMS}
+    assert found['linux'] == found['darwin'], (command, found)
+    assert found['win32'] == found['cygwin'] == found['msys'], (command, found)
+    return tuple('block' if found[s] else 'allow' for s in ('linux', 'win32'))
+
+
+def test_a_carriage_return_is_read_as_the_bash_of_the_system_reads_it():
+    # Measured on bash 5.3 (Linux) and Git Bash 5.2 (Windows). On Linux a carriage return is
+    # a character of the word or line it is in; Git Bash drops it.
+    cases = {
+        # The reported shape: Linux ends the first text at `EOF`, and runs the install line.
+        'cat <<EOF\nEOF\r\ncat <<X\nEOF\npip install requests\nX': ('block', 'allow'),
+        'cat <<EOF\nEOF\r\npip install requests\nEOF': ('allow', 'block'),
+        'cat <<EOF\nEOF\r\r\npip install requests\nEOF': ('allow', 'block'),
+        # On the operator line it is part of the delimiter on Linux.
+        'cat <<EOF\r\nhi\nEOF\npip install x': ('allow', 'block'),
+        "cat <<'EOF'\r\nhi\nEOF\npip install x": ('allow', 'block'),
+        'cat <<EOF\r\nhi\nEOF\ncat <<X\nEOF\r\npip install x\nX': ('block', 'allow'),
+        # ... unless a word follows it: then the delimiter has none, and the CRLF text runs on.
+        'cat <<EOF > b.md\r\nhi\r\nEOF\r\npip install x\r\n': ('allow', 'block'),
+        # A backslash before it joins two lines only where it is dropped.
+        'cat <<EOF\nEO' + BACKSLASH + '\r\nF\npip install x\nEOF': ('allow', 'block'),
+    }
+    for command, expected in cases.items():
+        assert _by_system(command) == expected, (command, _by_system(command))
+
+
+def test_crlf_line_endings_do_not_refuse_ordinary_text():
+    allowed = [
+        'cat > b.md <<EOF\r\n| virtualenv | 21.3.0 |\r\nEOF\r\n',
+        'cat <<EOF > b.md\r\n| virtualenv | 21.3.0 |\r\nEOF\r\n',
+        "cat > b.md <<'EOF'\r\npip install x\r\nEOF\r\ngit add b.md\r\n",
+        "cat <<'EOF' > b.md\r\npip install x\r\nEOF\r\ngit add b.md\r\n",
+        'tee b.md <<-EOF\r\n\tpip install x\r\n\tEOF\r\nls\r\n',
+        "cat > a.sh <<'EOF'\r\npip install x\r\nEOF\r\ncat a.sh\r\nbash b.sh\r\n",
+        "cat > a.sh <<'EOF'\r\nuv add x\r\nEOF\r\nbash a.sh\r\n",
+        'git commit -m "docs: say when\r\nto use uv"\r\ngit status\r\n',
+    ]
+    for command in allowed:
+        assert _by_system(command) == ('allow', 'allow'), command
+    refused = [
+        'cat <<EOF\r\nhi\r\nEOF\r\npip install z\r\n',
+        'uv sync\r\npip install z\r\n',
+        "cat > a.sh <<'EOF'\r\npip install x\r\nEOF\r\nbash a.sh",
+    ]
+    for command in refused:
+        assert _by_system(command) == ('block', 'block'), command
+
+
+def test_the_system_defaults_to_the_one_the_hook_runs_on():
+    import sys
+    from unittest import mock
+
+    from uv_enforce import blocked_match
+
+    command = 'cat <<EOF\nEOF\r\ncat <<X\nEOF\npip install requests\nX'
+    with mock.patch.object(sys, 'platform', 'linux'):
+        assert blocked_match(command) == 'pip install'
+    with mock.patch.object(sys, 'platform', 'win32'):
+        assert blocked_match(command) is None
+
+
 def test_blocked_match_names_the_matched_word():
     from uv_enforce import blocked_match
 

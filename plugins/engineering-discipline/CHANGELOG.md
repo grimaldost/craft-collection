@@ -6,6 +6,25 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Fixed
+
+- **`uv_enforce` reads a heredoc body that the same call writes to a file and then runs.**
+  `cat > out.sh <<EOF` with `pip install requests` in the body, followed by `bash out.sh`, was
+  let through, because a body written by `cat` or `tee` counted as stored text. It is now
+  scanned as a command text when a later command runs that file with `sh`, `bash` (also
+  `dash`, `ksh`, `zsh`), `source`, `.` or its own path, or a shell reads it on its standard
+  input. The file is followed through `cd`, a later write to it, and a script that runs it. A
+  body in a file that is only stored, read, checked with `bash -n` or named in a commit
+  message still passes, and so do `uv add` and `uv pip install` in a script that is run. Not
+  read: text written by `printf` or `echo`, which is quoted, and `bash -c '...'`.
+- **`uv_enforce` reads a carriage return as the bash of the system does.** The ending line
+  `EOF\r` was taken as `EOF` everywhere. Bash on Linux keeps the carriage return, so there the
+  text goes on, and an install line that followed a second heredoc's opening ran without
+  being seen. Git Bash on Windows drops it, and the reading there is unchanged. A call with
+  CRLF line endings on every line is not refused for ordinary text on either.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
