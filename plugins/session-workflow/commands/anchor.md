@@ -104,7 +104,7 @@ motivated this).
    `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <the anchor>`
    prints the head's size in characters against the injection budget, the
    cursor it would reserve, and the sections a cut would take. It also prints each section's
-   size and names the Cursor's longest entry, which is where to shorten first.
+   size and the Cursor's longest entry: shorten the largest section first, in the Cursor that entry.
 5. **Append telemetry** to `.claude/anchors/log.ndjson`:
    `{"event":"anchor-write","source":"command","date":"<YYYY-MM-DD HH:MM>","file":"<basename>"}`
 6. **Confirm in one line:** the path and — when the user is about to
@@ -124,8 +124,9 @@ puts `- [N] <what moved>`, one past the Cursor's newest number, first in the Cur
 atomically, then prints the head's size. It does not fold older entries. `--step` applies to a run
 with one track. The frontmatter holds no step counter.
 
-At a phase boundary, or with several tracks, `--set-cursor <the anchor> [id ...]` replaces the whole
-Cursor with the text on stdin. In the same write it moves below the marker the old entries named by
-id and all old text with no id that the new text does not repeat. A bullet with the same id keeps an
+At a phase boundary, or with several tracks, `--set-cursor <the anchor> [id ...] < <UTF-8 file>`
+replaces the whole Cursor with that file (from Windows PowerShell, use `cmd /c`: its pipe turns
+accented letters into `?`). In the same write it moves below the marker the old entries named by id
+and all old text with no id that the new text does not repeat. A bullet with the same id keeps an
 entry and replaces its old text: name the id too to save that below the marker. An old entry neither
 kept nor named is refused, with the file unchanged.

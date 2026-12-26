@@ -240,7 +240,7 @@ def test_a_copy_worked_on_in_the_worktree_is_live_even_when_closed_later():
 def test_untouched_means_within_seconds_of_the_making_of_the_worktree():
     # On seven real worktrees the copies followed `.git` by at most 6 s, and the next write
     # of an open anchor by hours.
-    for after_s, names in ((-HOUR, []), (0, []), (8, []), (60, ['run.md'])):
+    for after_s, names in ((-HOUR, []), (0, []), (8, []), (12, ['run.md']), (60, ['run.md'])):
         with trees() as t:
             t.closed_copy(made_h=3, copy_h=3 - after_s / HOUR)
             assert t.open_names() == names, after_s

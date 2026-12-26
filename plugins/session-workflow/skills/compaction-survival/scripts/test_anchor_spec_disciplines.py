@@ -80,7 +80,7 @@ def test_cursor_holds_one_line_per_track_in_a_run_with_several_tracks():
         'With several, the Cursor holds one line per track, '
         '`- [<track>] <state> | <next action> | <who acts>`',
         'the story of each goes to the TAIL',
-        'A number is history that can be folded, a one-word track name is not.',
+        'A number is history that can be folded, a track name is not.',
         'the next to act first, since the pointer printed for another session shows that line only',
     )
 

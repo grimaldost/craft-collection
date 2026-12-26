@@ -778,6 +778,62 @@ def test_a_refusal_about_the_anchor_says_what_to_do():
         _assert_refused(r, r.set_cursor('- [1] a\n'), before, 'add that line after the HEAD')
 
 
+def test_a_track_named_with_two_words_is_an_entry():
+    a = '- [trilha A] em revisão | mesclar | dono\n'
+    b = '- [trilha B] rascunho | escrever | esta sessão\n'
+    with rig() as r:
+        before = r.write(a + b + KEEP)  # two names with one first word are two ids
+        _assert_refused(r, r.set_cursor(KEEP), before, 'folded: trilha A, trilha B;')  # forgotten
+        _assert_refused(r, r.set_cursor(a + KEEP), before, 'folded: trilha B;')
+        head, added = _set(r, a + b + KEEP)  # kept
+        assert a + b + KEEP in head and added == '', added
+        head, added = _set(r, a + KEEP, 'trilha B')  # folded, its name quoted on the command line
+        assert b not in head and added.endswith('\n\n' + b), added
+
+
+def test_an_id_in_bold_or_with_a_space_before_the_bracket_closes_is_read():
+    for old, name in (('- **[parser]** in review\n', 'parser'), ('- [docs ] draft\n', 'docs')):
+        with rig() as r:
+            before = r.write(old + KEEP)
+            _assert_refused(r, r.set_cursor(KEEP), before, f'folded: {name};')
+            _set(r, f'- [{name}] merged\n' + KEEP)
+
+
+def test_a_link_and_a_check_box_with_spaces_are_no_ids():
+    old = '- [the plan](plan.md) is written\n- **[the log](log.md)** is read\n- [x ] done\n'
+    with rig() as r:
+        r.write(old + KEEP)
+        _, added = _set(r, KEEP)  # no id to keep or to fold, so moved as text
+        assert added.endswith('\n\n' + old), added
+
+
+def test_a_number_with_a_leading_zero_is_the_same_id():
+    with rig() as r:
+        r.write('- [07] a\n')
+        _set(r, '- [8] b\n', '7')
+        r.write('- [07] a\n')
+        _set(r, '- [7] a\n')
+
+
+def test_a_write_made_after_the_read_is_not_overwritten():
+    real = os.fsync
+    with rig() as r:
+        before = r.write(ENTRIES)
+        theirs = before + b'- a line another session wrote\n'
+
+        def other_writer(fd):
+            r.file.write_bytes(theirs)
+            real(fd)
+
+        with _in_process(r, '- [3] x\n- [2] y\n', fsync=other_writer) as set_cursor:
+            step = sys.modules['anchor_inject'].step_main
+            for arm, run in (('set', set_cursor), ('step', lambda: step([str(r.file), 'z']))):
+                r.file.write_bytes(before)
+                assert run() == 2, arm
+                assert r.file.read_bytes() == theirs, arm
+                assert [p.name for p in r.anchors.iterdir()] == ['run.md'], arm
+
+
 if __name__ == '__main__':
     test_step_numbers_after_the_newest_bracketed_entry()
     test_step_continues_the_count_of_an_old_anchor_and_leaves_its_lines()
@@ -835,4 +891,9 @@ if __name__ == '__main__':
     test_an_indented_heading_in_the_new_text_is_refused()
     test_a_line_of_a_kept_entry_does_not_stand_for_one_above_it()
     test_a_refusal_about_the_anchor_says_what_to_do()
+    test_a_track_named_with_two_words_is_an_entry()
+    test_an_id_in_bold_or_with_a_space_before_the_bracket_closes_is_read()
+    test_a_link_and_a_check_box_with_spaces_are_no_ids()
+    test_a_number_with_a_leading_zero_is_the_same_id()
+    test_a_write_made_after_the_read_is_not_overwritten()
     print('ok: one cursor shape is written, read and folded, and old anchors still read')

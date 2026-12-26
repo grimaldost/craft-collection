@@ -2149,13 +2149,10 @@ def test_post_write_orders_step_bullets_by_number_not_by_position():
 
 def test_post_write_a_cursor_with_one_entry_offers_nothing_to_fold():
     with tempfile.TemporaryDirectory() as d:
-        anchor = Path(d) / '.claude' / 'anchors' / 'run.md'
-        anchor.parent.mkdir(parents=True)
-        with open(anchor, 'w', encoding='utf-8', newline='') as fh:
-            fh.write('# Mission\n' + 'x' * 7_500 + '\n# Cursor\n- Step 1: only entry\n')
+        anchor = _anchor_with_cursor(Path(d), '- Step 1: only entry\n')
         ctx = _post_write_context(_post_write(_write_payload(anchor)))
         assert 'Step 1: only entry' not in ctx
-        assert 'headroom' in ctx
+        assert 'OVER' in ctx
 
 
 def test_post_write_matches_windows_separators():

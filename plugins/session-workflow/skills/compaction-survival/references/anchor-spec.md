@@ -63,13 +63,14 @@ history the cut drops.
 It holds the **newest two steps** in a run with one track. Older ones fold into
 the TAIL at each phase boundary.
 
-An entry is a top-level bullet that opens with its id in brackets, plus its indented
-lines. With one track, entries are numbered, newest first: `- [N] <text>`. With
+An entry is a top-level bullet that opens with its id in brackets, bold or not, plus its
+indented lines. With one track, entries are numbered, newest first: `- [N] <text>`. With
 several, the Cursor holds one line per track,
 `- [<track>] <state> | <next action> | <who acts>`, the next to act first, since the
-pointer printed for another session shows that line only; the story of each goes to
-the TAIL. A number is history that can be folded, a one-word track name is not. An
-older `Step N` is read as N.
+pointer printed for another session shows that line only (the highest numbered entry instead,
+if any), cut at 160 characters; the story of each goes to the TAIL. A number is history that
+can be folded, a track name is not. A name starts with a letter or digit, may hold spaces and
+no square bracket, and is not `x` or a link's text. An older `Step N` is read as N.
 
 `anchor_inject.py --step <anchor> "<text>"`, for a run with one track, puts
 `- [N+1] <text>` on top in one atomic edit, and folds nothing.
