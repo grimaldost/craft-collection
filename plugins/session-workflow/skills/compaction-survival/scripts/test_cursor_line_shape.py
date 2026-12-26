@@ -705,7 +705,7 @@ def test_the_output_counts_the_entries_whose_old_text_was_replaced():
 def test_an_indented_line_does_not_stand_for_one_that_is_not():
     with rig() as r:
         r.write('- [1] a\nestado: pronto\n')
-        _, added = _set(r, '- [1] a\n  estado: pronto\n')
+        _, added = _set(r, '- [1] a\n- [2] b\n  estado: pronto\n')
         assert added.endswith('\n\nestado: pronto\n'), added
 
 
@@ -738,6 +738,44 @@ def test_the_texts_say_what_happens_to_the_old_text_of_a_kept_entry():
         assert 'bullet with the same id keeps an entry and replaces its old text' in flat, name
         assert 'name the id too' in flat, name
     assert 'each top-level bullet of the text needs an id' in ' '.join(usage.split())
+
+
+def test_an_indented_heading_in_the_present_cursor_is_refused():
+    for heading in (' ## Invariants', '   ### Plan'):
+        with rig() as r:
+            before = _anchor(r, f'## Cursor\n\n- [1] a\n\n{heading}\n- never push\n')
+            _assert_refused(r, r.set_cursor('- [1] b\n'), before, heading.strip())
+    with rig() as r:
+        r.write('- [1] a\n  # a shell comment\n')
+        _set(r, '- [1] b\n')
+
+
+def test_an_indented_heading_in_the_new_text_is_refused():
+    with rig() as r:
+        before = r.write(KEEP)
+        for heading in (' ## Invariants', '   ### Plan'):
+            _assert_refused(r, r.set_cursor(f'{KEEP}\n{heading}\n'), before, heading.strip())
+        _set(r, KEEP + '  # a shell comment\n    ## four spaces are code\n')
+
+
+def test_a_line_of_a_kept_entry_does_not_stand_for_one_above_it():
+    with rig() as r:
+        r.write('  - x\n- [1] a\n  - x\n')
+        _, added = _set(r, '- [1] a\n  - x\n')
+        assert added.endswith('\n\n  - x\n'), added
+
+
+def test_a_refusal_about_the_anchor_says_what_to_do():
+    by_hand = 'edit that line in the anchor by hand first'
+    with rig() as r:
+        for odd in ('~~~\nx\n~~~\n', '```\na\n```sh\nb\n```\nc\n```\n'):
+            before = r.write(KEEP + odd)
+            _assert_refused(r, r.set_cursor(KEEP), before, by_hand)
+            r.write(KEEP)
+            assert by_hand not in r.set_cursor(KEEP + odd).stderr.decode('utf-8')
+        before = b'## Cursor\n- [1] a\nprose\n'
+        r.file.write_bytes(before)
+        _assert_refused(r, r.set_cursor('- [1] a\n'), before, 'add that line after the HEAD')
 
 
 if __name__ == '__main__':
@@ -793,4 +831,8 @@ if __name__ == '__main__':
     test_moved_text_keeps_its_blank_lines()
     test_a_kept_entry_goes_on_past_a_blank_line()
     test_the_texts_say_what_happens_to_the_old_text_of_a_kept_entry()
+    test_an_indented_heading_in_the_present_cursor_is_refused()
+    test_an_indented_heading_in_the_new_text_is_refused()
+    test_a_line_of_a_kept_entry_does_not_stand_for_one_above_it()
+    test_a_refusal_about_the_anchor_says_what_to_do()
     print('ok: one cursor shape is written, read and folded, and old anchors still read')

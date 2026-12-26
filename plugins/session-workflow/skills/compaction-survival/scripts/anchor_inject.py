@@ -171,6 +171,8 @@ _LIST_ITEM = re.compile(r'^(?:[-*+]|\d+[.)])(?:\s|$)')
 # A fence that Markdown and this script's readers, which know only a line that opens with
 # three backticks, would pair differently: tildes, four backticks, an inline span.
 _ODD_FENCE = re.compile(r'^\s*(?:~~~|```.*`)')
+# The indent under which Markdown still reads a heading; the readers want it at column 0.
+_FEW_SPACES = re.compile(r'^ {1,3}(?! )')
 _TOP_BULLET = re.compile(r'^[-*]\s')
 _BOM = '﻿'  # ascii-ok: a byte-order mark in file content, never printed
 
@@ -702,8 +704,8 @@ def cursor_units(lines: list[str], level: int, where: str) -> list[CursorUnit]:
     lines wrapped below it, and rows of a table stay together; an entry holds only its
     indented lines, and any other line stands alone. Raises ValueError, naming `where`,
     for a shape the readers of the anchor could take for another: a heading outside a
-    fence, or in one when it could be a section's (`level` is the Cursor's own), a fence
-    they pair differently than Markdown, one left open, and a fence of an entry with a
+    fence, or one indented or in a fence when it could be a section's (`level` is the
+    Cursor's own), a fence they pair differently than Markdown, one left open, and a fence of an entry with a
     line that is not indented."""
     units: list[CursorUnit] = []
     in_fence = False
@@ -742,6 +744,11 @@ def cursor_units(lines: list[str], level: int, where: str) -> list[CursorUnit]:
             )
         if _heading_level(line):
             raise ValueError(f'{where} holds a heading, which ends the section: {_shown(line)}')
+        depth = _heading_level(line.lstrip(' ')) if _FEW_SPACES.match(line) else 0
+        if depth > 1 or depth == level:
+            raise ValueError(
+                f'{where} has an indented line that Markdown reads as a heading: {_shown(line)}'
+            )
         in_fence = _is_fence(line)
         if _is_indented(line) and units:
             units[-1].lines.append(line)
@@ -884,14 +891,18 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
     level = _heading_level(lines[heading])
 
     new = _trim_blank(body.replace('\r\n', '\n').replace('\r', '\n').splitlines(keepends=True))
-    entries = {unit.id: unit for unit in check_cursor_text(new, level) if unit.id}
+    new_units = check_cursor_text(new, level)
+    entries = {unit.id: unit for unit in new_units if unit.id}
 
     first, last = heading + 1, stop
     while first < last and not lines[first].strip():
         first += 1
     while last > first and not lines[last - 1].strip():
         last -= 1
-    old = cursor_units(lines[first:last], level, 'the present Cursor')
+    try:
+        old = cursor_units(lines[first:last], level, 'the present Cursor')
+    except ValueError as e:
+        raise ValueError(f'{e}; edit that line in the anchor by hand first') from None
     old_ids = [unit.id for unit in old if unit.id]
     folded = {_plain_id(i) for i in fold}
     unknown = [i for i in fold if _plain_id(i) not in old_ids]
@@ -915,6 +926,11 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
 
     wording = _wording(new)
     taken: set[int] = set()
+    at = 0
+    for unit in new_units:  # the lines of an entry the old text has stand for that entry
+        if unit.id in old_ids:
+            taken.update(range(at, at + len(unit.lines)))
+        at += len(unit.lines)
     moved = []
     replaced = []
     for unit in old:
@@ -930,7 +946,8 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
     if moved:
         if not tail:
             raise ValueError(
-                f'the anchor has no {TAIL_MARKER} line, so there is nowhere to move old lines'
+                f'the anchor has no {TAIL_MARKER} line, so there is nowhere to move old lines; '
+                'add that line after the HEAD'
             )
         if not tail[-1].endswith('\n'):
             tail[-1] += eol

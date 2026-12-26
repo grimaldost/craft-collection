@@ -37,15 +37,17 @@ tagged.
   the TAIL, word for word under a dated heading, each old entry named by id and all old
   text that belongs to no entry and is not in the new text. That text moves in units: a
   bullet with its indented and wrapped lines, a fenced block, a table, or one line of
-  prose with the indented lines under it; a unit stays out of the tail only when all of it stands in the new text. A bullet
+  prose with the indented lines under it; a unit stays out of the tail only when all of it
+  stands in the new text. A bullet
   with the same id keeps an entry and replaces its old text, and the output counts and
   names those entries; an id may be kept and folded at once. It exits 2 with the file
   unchanged on an empty stdin; a heading, the tail marker, a bullet with no id, an id twice
   or an indented entry in the text; an unknown id to fold; an old entry neither kept nor
   folded (two old entries with one id included); anything to move and no tail marker; more
-  than one heading that names a cursor; a sub-heading in the section; and a code fence left
-  open or not written as plain three backticks. Line endings, a byte-order mark and every
-  other byte stay. The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
+  than one heading that names a cursor; a sub-heading in the section; a heading indented by
+  one to three spaces; and a code fence left open or not written as plain three backticks.
+  Line endings, a byte-order mark and every other byte stay.
+  The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
   exception.
 
 ### Changed
