@@ -905,7 +905,10 @@ is left.
    nearest intent (standard before careful before economy) and warns `effort_substituted` with both values.
    The command never substitutes silently.
 6. **Families.** Routes of a family in `exclude_families` (the request's, plus `families.exclude` of the
-   policy) leave. Avoided families are not removed here.
+   policy) leave. Avoided families are not removed here. For both lists a family name is compared with no
+   regard to letter case or to spaces at its ends. A name excluded that matches no family of the routes
+   file changes nothing in the answer and gets one line on standard error, since it may be a typing error
+   that lets a route through.
 7. **Money and order.**
    - *Subscription.* When `subscription_headroom` is false, subscription routes move to `waiting`, and the
      warning `subscription_waiting` is set when candidates remain (review item 8: the command never returns
@@ -925,10 +928,12 @@ is left.
      such entry has `expected_cost_usd: null` and `cost_basis: unknown`, sets the warning `cost_unknown`, and is
      never compared with the ceiling by its list price, which is per million tokens (review item 5);
      `order.unknown_cost` set to `exclude` removes such routes and counts them under `ceiling`.
-   - *Order.* The list is sorted by this key, each part ascending, so the order is total: (1) avoided: a
-     family in `avoid_families` or `families.avoid` goes last and its candidate carries `avoided: true`
-     (review item 6: the preference applies after everything else, so an avoided family is last even on
-     the subscription); (2) second-reader candidates after the others; (3) currency: subscription first
+   - *Order.* The list is sorted by this key, each part ascending, so the order is total: (1) second-reader
+     candidates after all the others, those of an avoided family included: being only a second reader is a
+     limit on admission, and avoiding a family is a preference; (2) avoided: a
+     family in `avoid_families` or `families.avoid` goes after the other families and its candidate carries
+     `avoided: true` (review item 6: the preference applies after the admission rules, so an avoided family
+     comes after the others even on the subscription); (3) currency: subscription first
      when `order.subscription_first` holds, money first otherwise; (4) when `gate_exception.order` is
      `after`, candidates with `first_attempt_only` after the fully admitted ones of the same currency; when
      it is `first`, this part is skipped; (5) the class of the grant that counts, lowest first; (6) cost:
@@ -954,9 +959,11 @@ infrastructure failure (timeout, rate limit) the caller tries the next candidate
 **A request refused at step 0.** The response is still written, with exit 0: `candidates` and `waiting`
 empty, `effective_class` and `class_basis` null, every counter of `excluded` zero, and `request` holding the
 input as received. Its prediction id digests the input as received, written with sorted keys, in place of
-the canonical request. Its resolution line in the ledger has `role_group` null when the role is missing or
+the canonical request. The ledger holds no brief text, so the request in its resolution line keeps, at every
+level, only the keys the request contract knows whose value is valid there; the id still digests the whole
+input. That line has `role_group` null when the role is missing or
 not in the list, `environment` equal to the request's when that is a string and to the empty string
-otherwise, and `task_ref` equal to the request's when that is a string and null otherwise. When the file that failed is a policy file, the merged policy is the shipped defaults and
+otherwise, and `task_ref` equal to the request's when that is valid and null otherwise. When the file that failed is a policy file, the merged policy is the shipped defaults and
 `policy_digest` is theirs. These are the only responses with a null class. Input that is not a JSON object writes no
 response and no line (exit 2).
 
@@ -973,7 +980,8 @@ reference was given.
 
 **Exit codes.** 0 when a response was written (a list, or an empty list with its reason); 2 when the input
 is not JSON or the command line is wrong; 1 on an internal error. `check` exits 0 on a valid routes file and
-1 otherwise. `verify` exits 0 when every recorded candidate is still admitted and 1 otherwise.
+1 otherwise. `verify` exits 0 when every recorded candidate is still admitted and 1 otherwise, or when §7
+names another problem.
 
 ## Policy configuration
 
@@ -1041,7 +1049,9 @@ No Linux machine is at hand, so no check is planned on one outside CI.
   code to the JSON Schemas with a shared corpus. It reads and writes UTF-8 without a byte-order mark,
   writes LF line ends and sorted keys, takes input from standard input or a file, never starts a shell, and
   builds every path with `pathlib`. Its tests run on `ubuntu-latest` and on `windows-latest` in CI (§8). The
-  tests that carry the claim: golden responses compared as bytes on both systems, with `--now` fixed; the
+  tests that carry the claim: golden responses compared as bytes on both systems, with `--now` fixed (the
+  text of `empty_detail.message` stays out of that claim, since for a refused file it carries the words of
+  the Python in use); the
   path resolution table, with the environment variables set and unset; a request file with non-ASCII text;
   a home directory with a space in it.
 - **The generated file.** The registry repository's renderer writes it with sorted keys, LF and UTF-8, holds no clock
@@ -1060,7 +1070,8 @@ run's result, how it returns to the registry repository, or what waits for the o
 
 - **Where.** `resolve` appends a `resolution` line and `record` appends an `outcome` line to
   `outcomes/YYYY-MM.jsonl` under the state directory. Both follow `model-routes.outcome/1`. The ledger is
-  append-only, local, and holds no brief text. A failed write is a warning on standard error and never
+  append-only, local, and holds no brief text: a refused request is written without what the contract does
+  not know. A failed write is a warning on standard error and never
   changes the answer; `--no-record` turns the write off.
 - **What the caller records.** With the prediction id and the task reference: the route that ran, the model
   and effort the service confirmed, the attempt kind, the gate verdict and failure class, repair rounds,
@@ -1293,15 +1304,23 @@ that returns one fixed route fails it.
 ### §7 Outcome ledger, owner-wait records, `record`, `spend`, `verify`
 Extend the command: `resolve` appends a resolution line; `record` appends an outcome line or, with
 `--owner-wait`, an owner-wait record; `spend` sums the recorded cost of the current UTC day for
-`spent_today_usd`; `verify` reads a recorded response, or the block of a series file that holds one, and
-reports each candidate that the current routes file no longer admits for the recorded request, or a list
-whose `resolved_at` is older than `verify.max_list_age_days`. `test_model_routes_ledger.py` covers the
+`spent_today_usd`, and gives in `outcomes_without_cost` how many outcome lines of that day state no cost,
+with a line on standard error when one of them ran on a route the routes file gives in dollars; `verify`
+reads a recorded response, or the block of a series file that holds one, and
+reports each candidate that the current routes file no longer admits for the recorded request, or admits
+only for a first attempt or as a second reader when the list said otherwise, and a list
+whose `resolved_at` is older than `verify.max_list_age_days` or in the future. With no routes file `verify`
+says on standard error that it compared with the factory table, and when the recorded response came from a
+routes file that is a problem of its own; so is a routes file or a policy that cannot be used. It does not
+check the recorded escalations: a caller resolves again before it escalates.
+`test_model_routes_ledger.py` covers the
 formats, the append-only behaviour, a read-only state directory, the join of a task's attempts by
 `task_ref`, the line written for a request refused at step 0, and `verify` against a route retired after
 authoring. **Acceptance criterion:** each ledger line validates against its schema, the line of a request
 with no role included, a failed write leaves the answer unchanged, two tasks with the same
-measure and different references get different prediction ids, and `verify` exits 1 on a retired route and
-on an old list.
+measure and different references get different prediction ids, `spend` counts an outcome with no cost, text
+under a key the contract does not know is in no ledger line, and `verify` exits 1 on a retired route, on an
+old list and on a list from a routes file that is gone.
 
 ### §8 Cross-system test job
 Add to `ci.yml` a job that runs the tests of the skill's folder and of the plugin's hooks on
@@ -1344,7 +1363,8 @@ outcomes": one row per route, role group and class with at least one accepted ta
 holding the cost per accepted task rounded to the cent and the accepted tasks, with no date; the file is
 written only when a row differs. A task reference can name a repository and its branch, so `harvest` replaces
 private names by the rule the registry repository applies to its other collections, and compares a line with
-those already held in its replaced form. `coverage` computes routed launches over
+those already held in its replaced form. The line of a request refused with no environment has nothing to
+name the file it would go to, so `harvest` leaves it on the machine and says so. `coverage` computes routed launches over
 launches made from a transcripts directory, as "Recording outcomes" defines it, and the gate pass rate per
 route, role group and class from the harvested lines. **Acceptance criterion:**
 harvesting the same directory twice adds nothing the second time and leaves the measured-costs file
@@ -1459,9 +1479,14 @@ It reads `hook.mode`: `off` does nothing; `observe`, the default, appends a line
 directory for a launch with no `model` or no `effort` and lets it run; `deny` refuses such a launch with a
 JSON answer at exit 0 whose reason says what to add and how. Agent types in `hook.exempt_agent_types`
 pass; an agent type whose own definition pins a model is listed there by the owner of the machine, since
-the hook does not read agent definitions. The hook fails open: when it crashes, times out or finds no
-interpreter, Claude Code lets the launch run, and that is recorded here as a limit that the coverage
-measure of §10 would show. The hook reads its two keys without `tomllib`, which the repository's hooks
+the hook does not read agent definitions. The hook itself fails open: when it crashes or times out,
+Claude Code lets the launch run, and that is recorded here as a limit that the coverage
+measure of §10 would show. What starts it does not: `uv` exits 2 on an error of its own before Python
+starts (measured with no Python of the version asked for, and with a configuration variable that names an
+absent file), and Claude Code reads that code as a refusal, so on such a machine every `Agent` launch is
+blocked in any mode until the error is repaired or the plugin is turned off. The README states this limit and the oldest `uv` that
+knows the options used. A routes file or a policy that an environment variable names and that does not exist
+counts as unreadable. The hook reads its two keys without `tomllib`, which the repository's hooks
 avoid so that they import on older interpreters: the `policy` block of the routes file by `json`, and the
 `[hook]` table of the machine-local policy file by a small line reader of its own that accepts the two
 keys in their plain form; a value it cannot read counts as `observe` and is logged. The task updates
@@ -1480,7 +1505,8 @@ with a marker file for each result. Setting `deny` on the owner's machine is the
 (`hook_activation`). **Acceptance criterion:** the recorded payload tests pass on both systems; a launch
 with both fields passes in every mode; the end-to-end record shows the launch logged under `observe` and
 refused under `deny`; a machine-local file that sets `deny` is honoured under the oldest interpreter the
-repository's hooks support; and a fresh install changes no launch until `hook.mode` is set.
+repository's hooks support; and a fresh install where `uv` can start Python changes no launch until
+`hook.mode` is set.
 
 ### §15 Release and the opencode bridge list
 Merge the integration branch to craft-collection's main as one humblepowers release holding §2 to §8 and
@@ -1897,6 +1923,16 @@ recorded cost, duration and repair rounds cannot be negative; §5 names what the
 schemas; §9 lets the registry say `proposed` until the owner reviews it, allows a price and efforts per route, a price left out, and requires the policy keys that only the
 registry's scripts read; §10 replaces private names at the harvest; §11 refuses a registry that says `proposed` and leaves `record` out of the rendered
 file. No reviewer has read these edits as a pass. On 2026-12-26, references to private records in this spec and in its six passes were replaced by the rule they state, and nothing else changed.
+
+**Amended on 2026-12-26, before this copy landed.** Independent reads of the pull requests of §5, §7 and §14
+found two rules that contradicted each other and one statement that was wrong. The amendments: in the order
+key a second reader comes after every other candidate, a candidate of an avoided family included, as step 4
+already said; family names are compared without letter case; the ledger line of a refused request leaves out
+what the contract does not know, so that "no brief text" holds; `spend` counts the outcomes with no cost;
+`verify` names more problems; a line with no environment stays on the machine; the text of a refusal's
+message is not compared as bytes; and §14 no longer says that a
+launch runs when no interpreter is found, since `uv` then blocks it. No reviewer has read these edits as a
+pass.
 
 ### Fold ledger
 
