@@ -246,7 +246,7 @@ tightening its present prose, with no field, rule or warning lost. `personas-des
   end state read back on each target the request named; a success line or exit 0 is not sufficient.
   "Requirements met" is checked against the request in the user's words and the plan.
 - T109a: "Artifact ships right" also covers output generated to be run (SQL, a script, a query or infrastructure plan), which is run once: on its
-  real target if that can be undone, else on a throwaway copy or as a dry run; the claim says which, or that it was not run; no row authorizes an operation the user did not ask for; a green suite over a double is not sufficient.
+  real target only if read-only or the user asked for that run, else on a throwaway copy or as a dry run; the claim says which. Asking for a script is not asking to run it, and nothing in the skill authorizes an operation; a check that was not run is reported as not run, with the reason; a green suite over a double is not sufficient.
 - What pays for the rows, since the body is at 799 of 800 words: the section "Wording that signals an
   unverified claim" moves to `references/evidence-fabrication.md` (about 39 words with its heading), the end
   of "Boundaries" that repeats the bug-fix rule goes (about 20), and the rest is tighter wording of rules
@@ -623,7 +623,7 @@ carries the first part of that design, and T547a, which edits the same text. §1
 the owner, which came the same day, after the last review: PR12 is built in this series too.
 
 - **Edits sections:** §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
-  command's (PR05 already says so), and where T109a told the reader to run generated output on its real target with no condition: now only a run the user asked for, on the real target if it can be undone, else on a copy or as a dry run.
+  command's (PR05 already says so), and where T109a told the reader to run generated output on its real target with no condition: now the real target is for a read-only run or one the user asked for, and every other run is on a copy or a dry run.
 - **Also changed:** the goal, the non-goal on descriptions, the module map, the rules for every section, the
   manifest, and the Definition of Done, where the whole suite moved from the local gate to CI. PR01 and PR06 had
   also passed it locally by then.
