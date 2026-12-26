@@ -84,13 +84,17 @@ them as slash commands, and the model does not invoke them on its own.
 
 ## Output style
 
-- **step-digest** — lean narration while working, then a final block the reader
-  can act on alone: outcome, every decision the reader owes with its options and
-  a recommendation, next step, one question last. In a host that draws a
-  next-step box, the box carries the question and the block's Ask line is
-  omitted when the box shows the same one. Off by default; select it
-  under `/config` or set `"outputStyle": "session-workflow:step-digest"` in your
-  user or project settings.
+- **step-digest** — lean narration while working, then a closing message in one of
+  five forms, each with its moment and its limit: turn reply, decision request,
+  program state, closing report, hand-back. A new decision goes in full, once, as a
+  question to the reader; every later message gives it one line,
+  `Still open (since <date>): <the ask>? <recommendation>`, until
+  `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
+  closes it. After more than a day without the reader, the next message is the program
+  state, with every open decision in full. In a host that draws a next-step box, the box
+  carries the question and the message still holds each new decision in full. Off by
+  default; select it under `/config` or set
+  `"outputStyle": "session-workflow:step-digest"` in your user or project settings.
 
 ## Hooks
 
@@ -209,28 +213,41 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   plugin-MCP call so this nudge had something to read; the transcript already
   carried that, so the nudge reads it directly and the second write path is
   gone.
-- **UserPromptSubmit / Stop** — pending-asks gate: the asks a turn raised reach its
-  final block. At every stop the hook reads `last_assistant_message` (never the
+- **UserPromptSubmit / Stop** — pending-asks gate: an open ask reaches every closing
+  message until a line closes it. At every stop the hook reads `last_assistant_message` (never the
   transcript, which may lag) and records the sentences that ask the operator for a
   decision, approval, answer or action in a per-session ledger under
-  `CLAUDE_PLUGIN_DATA/final-block-gate/`. An owner-typed prompt empties it; a task
-  notification, a subagent hand-back or a peer message does not, because it wakes the
-  session inside the same turn (`hooks/prompt_kind.py` is the rule). At a stop with
-  nothing in flight (`background_tasks` empty or absent) whose message does not restate
-  an earlier ask of the same turn, it records the dropped asks, once per ask, as an
-  `observed` event; with `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` it also returns them as
-  `additionalContext` (UTF-8, whatever the console codepage), so the model restates
-  each with its options and a recommendation or says it is resolved, and an ask counts
-  as advised only once that advice was written; it never blocks. Measured cause
+  `CLAUDE_PLUGIN_DATA/final-block-gate/`. The list outlives the turn. An owner-typed
+  prompt starts a new round, in which each ask is owed a line again; a task notification,
+  a subagent hand-back or a peer message does not, because it wakes the session inside
+  the same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask
+  put again, by a `Still open (since <date>): <the ask>?` line, or, in the turn that
+  raised it, by two of its words. Only `Answered (<the ask>): "<words>"` and
+  `Withdrawn (<the ask>): <reason>` take a decision off; one that fits two asks, or none,
+  closes nothing and is named, the lines that fit none once a round in all. The labels are
+  also read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading and a
+  courtesy ("let me know if ...") leave at the next owner-typed prompt. The detector guesses,
+  and in a doubt it keeps the sentence, since a lost request costs more than a line. So one
+  that asks nothing can enter the list: a `Withdrawn` line takes it off, as it does any ask.
+  More than a day after the last owner-typed prompt, each ask is owed in full, once. At a stop
+  with nothing in flight (`background_tasks` empty or absent), the asks the message left
+  out are recorded, once per ask and round, as an `observed` event; with
+  `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as `additionalContext`
+  (UTF-8, whatever the console codepage) with the lines that carry or close each, and an
+  ask counts as advised only once that advice was written; it never blocks. Measured cause
   (2026-10-25, 499 turns): 36% of the asks first raised before the final block were
   absent from it. **Observe by default** since 0.29.0 (it records and prints nothing): the ask
   detector is a heuristic, and a heuristic trigger ships in observe mode.
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` turns the advice on and
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off;
-  `python hooks/final_block_gate.py --health` prints the counts. Since 0.29.0 there is no hook on
-  the desktop next-step box (`mcp__ccd_turn__wrap_up`): the collection hooks none of
-  the desktop app's own tools, and the final block's Decisions field carries every
-  ask in text, so a question shown only in the box does not count as carried.
+  `python hooks/final_block_gate.py --health` prints the counts, each ask that left the list
+  and why (a cap of 40 asks, and of ten new ones a message, included), and, as `maybe
+  answered`, each statement that reads like the answer to an ask left out, which changes
+  nothing. The quotation and the reason of a closing line are not stored; a line that lacks
+  them is no closing line, and is read, and may be stored, as any other sentence. Since
+  0.29.0 there is no hook on the desktop next-step box (`mcp__ccd_turn__wrap_up`): the
+  collection hooks none of the desktop app's own tools, so a question shown only in the box
+  does not count as carried, and the style keeps it in the message.
 - **PostToolUse / PreToolUse (Bash/PowerShell)** — series guard: the owner's rule that a
   series of two or more PR-sized changes goes through keel's Definition of Ready and runs
   with convoy's gate as the judge of each change, enforced at the moment a session turns
@@ -339,7 +356,7 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   opencode does not tell a typed prompt from one an API client sent, a loss written in
   ADR-0015 (`prompt-origin-unproved`). The owner-acts gate records no prompt the
   adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
-  sentence; the pending-asks gate keeps its ledger across it, as across a task
+  sentence; the pending-asks gate starts no new round of lines on it, as on a task
   notification; the feedback nudge does not ride it and keeps its once-per-session slot.
   A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`) drops
   the previous authorization: the owner-acts gate clears its record for the session, logs
