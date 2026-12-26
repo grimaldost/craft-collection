@@ -46,13 +46,14 @@ session's transcript, else the payload's `cwd`. It logs that call, and denies it
 `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`. A relative target resolves against
 the folder the previous `cd` reached, first the payload's `cwd`. A target inside the payload's
 `cwd` passes too, so a session the harness moved is not judged in its new folder. Folders are
-compared by whole names, as written and after links are resolved (a network path only as
-written), and inside by either reading passes. These pass as well: a target the text does not give (`cd -`, a variable other than
-HOME, a substitution, a pattern), `cd` alone, and a `cd` that runs in a subshell and so moves
-nothing (parentheses, a pipeline, `cd <folder> &`, a call with `run_in_background`).
+compared by whole names, as written and after links are resolved, and inside by either reading
+passes. A network path is compared only as written; a drive letter mapped to the network is
+still resolved. These pass as well: a target the text does not give (`cd -`, a variable other
+than HOME, a substitution, a pattern), `cd` alone, and a `cd` that runs in a subshell and so
+moves nothing (parentheses, a pipeline, `cd <folder> &`, a call with `run_in_background`).
 A call made inside a subagent, whose payload has an `agent_id`, passes and is not logged: a
 `cd` there does not outlive its call. Accepted misses: a `cd` after any other command
-(`set -e; cd <elsewhere>`), and a link inside the start folder that leads out. Known false
+(`set -e; cd <elsewhere>`), `pushd`, and a link inside the start folder that leads out. Known false
 match: a longer list in the background (`cd <elsewhere> && server &`). Each match
 appends one line to the same log, with `rule` set to `leading-cd` and no path; its session and
 time find the call in the transcript, where the next `cwd` says whether the folder moved. A

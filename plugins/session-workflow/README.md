@@ -287,7 +287,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   the session's folder. A `cd` that stays inside the start folder or the session's current one
   passes, and so do one that is not the first command, one in a pipeline, `cd <folder> &`, a
   call with `run_in_background`, one whose folder the text does not give (`cd "$DIR"`), `cd`
-  alone, a call made inside a subagent, and every PowerShell call. Known false match:
+  alone, a call made inside a subagent, and every PowerShell call. `pushd` is not noted, and a
+  drive letter mapped to the network is still resolved. Known false match:
   `cd <folder> && server &`, which moves nothing because `&` runs the whole list in a subshell.
 - **SessionStart / UserPromptSubmit** — governance-change notice: a running session
   hears once that the owner's global `CLAUDE.md` changed. A session reads that file at
