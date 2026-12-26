@@ -140,4 +140,4 @@ not comparable. A large prompt at effort max ran 5 to 10 times that.
 | 2026-09-05 | frontier to Fable 5.1. Two price copies outside this skill had carried the price of an older Sonnet since 2026-08-11, so mid-tier estimates were 50% high |
 | 2026-09-26 | strong to Opus 5.5, at a lower price than Opus 5. The launch alias had already been serving it: an alias follows the harness, not the table |
 | 2026-10-08 | weak to Haiku 5.5 and mid to Sonnet 5.5; both aliases measured that day |
-| 2026-12-25 | mid to Sonnet 5.6, strong to Opus 5.6, frontier to Fable 5.2, read from the platform's model page; what the aliases resolve to was not measured |
+| 2026-12-25 | mid to `claude-sonnet-5-6`, strong to `claude-opus-5-6` and frontier to `claude-fable-5-2`, as the platform's model overview lists them; weak stays. Fable 5.2 lists at four fifths of the price of Fable 5.1, so a price copy keyed by family is 25% high for it; the other two kept their price. What each alias resolves to was not measured for the three, and the copies elsewhere were not walked: `last_reviewed` moves with the release that carries these rows |
