@@ -91,6 +91,45 @@ def test_the_string_rule_keeps_its_name_and_meaning():
     assert pk.is_synthetic(HAND_BACK)
 
 
+# Origins compare exactly: a comparison that strips, folds case or stringifies would take
+# each of these for `harness` or `command`.
+INEXACT_ORIGINS = ('Harness', 'COMMAND', ' harness ', '', ['harness'], 'ADAPTER', ' adapter')
+
+
+def test_an_inexact_origin_is_never_owner_typed():
+    for origin in INEXACT_ORIGINS:
+        assert not pk.is_owner_typed_payload(_payload(OWNER_TEXT, origin)), origin
+
+
+def test_the_origin_reads_the_three_recognized_values_exactly():
+    for origin in ('harness', 'command', 'adapter'):
+        assert pk.read_prompt_origin(_payload(OWNER_TEXT, origin)) == origin
+
+
+def test_a_payload_without_the_key_has_no_origin():
+    assert pk.read_prompt_origin(_payload(OWNER_TEXT)) is None
+    for value in (None, OWNER_TEXT, ['prompt'], 3):
+        assert pk.read_prompt_origin(value) is None, value
+
+
+def test_any_other_origin_or_shape_is_unrecognized():
+    for origin in INEXACT_ORIGINS:
+        assert pk.read_prompt_origin(_payload(OWNER_TEXT, origin)) == pk.UNRECOGNIZED_ORIGIN, origin
+    for extension in ODD_EXTENSIONS:
+        payload = _payload(OWNER_TEXT)
+        payload['toolframe'] = extension
+        assert pk.read_prompt_origin(payload) == pk.UNRECOGNIZED_ORIGIN, extension
+    assert pk.UNRECOGNIZED_ORIGIN not in pk.RECOGNIZED_PROMPT_ORIGINS
+
+
+def test_the_origin_and_the_owner_rule_agree():
+    for extension in (*ODD_EXTENSIONS, *({'prompt_origin': o} for o in INEXACT_ORIGINS)):
+        payload = _payload(OWNER_TEXT)
+        payload['toolframe'] = extension
+        owner = pk.read_prompt_origin(payload) in pk.OWNER_PROMPT_ORIGINS
+        assert owner == pk.is_owner_typed_payload(payload), extension
+
+
 if __name__ == '__main__':
     test_a_claude_code_payload_reads_as_the_string_rule()
     test_an_adapter_prompt_is_never_owner_typed()
@@ -98,4 +137,9 @@ if __name__ == '__main__':
     test_an_unknown_origin_or_an_odd_extension_is_never_owner_typed()
     test_a_payload_that_is_not_an_object_is_not_owner_typed()
     test_the_string_rule_keeps_its_name_and_meaning()
+    test_an_inexact_origin_is_never_owner_typed()
+    test_the_origin_reads_the_three_recognized_values_exactly()
+    test_a_payload_without_the_key_has_no_origin()
+    test_any_other_origin_or_shape_is_unrecognized()
+    test_the_origin_and_the_owner_rule_agree()
     print('ok: prompt_kind reads a payload whose prompt the adapter sent as not owner-typed')

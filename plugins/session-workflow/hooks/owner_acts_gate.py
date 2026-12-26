@@ -15,7 +15,9 @@ How. The UserPromptSubmit arm records, per session, the text of the latest
 owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
 peer message leaves the record as it was, and so does a prompt an adapter on another
 harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin's data
-directory. The
+directory. A payload whose `toolframe` origin is none of `harness`, `command` and
+`adapter` clears the record instead, so an authorization never outlives a prompt the
+gate could not read, and logs the origin received (never the prompt). The
 PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
 finds four families of act:
 
@@ -142,6 +144,17 @@ except Exception:
 
     def is_owner_typed_payload(payload: object) -> bool:  # type: ignore[no-redef]
         return False
+
+
+try:  # the prompt origin; without it any payload with the key clears the record (fails closed)
+    from prompt_kind import UNRECOGNIZED_ORIGIN, read_prompt_origin
+except Exception:
+    UNRECOGNIZED_ORIGIN = 'unrecognized'
+
+    def read_prompt_origin(payload: object) -> str | None:  # type: ignore[no-redef]
+        if isinstance(payload, dict) and 'toolframe' in payload:
+            return UNRECOGNIZED_ORIGIN
+        return None
 
 
 try:  # the shared call reader; without it, Claude Code's names are read as before
@@ -1691,13 +1704,83 @@ def record_prompt(session_id: object, prompt: str) -> None:
     os.replace(tmp, path)
 
 
-def recorded_prompt(session_id: object) -> str | None:
+CLEAR_ATTEMPTS = 3
+CLEAR_RETRY_S = 0.05
+
+
+def clear_prompt(session_id: object, origin: str) -> bool:
+    """Replace the session's record with one that holds no prompt, so nothing stays authorized
+    until the next recognized prompt, and keep the origin received for the refusal's text.
+
+    A reader holding the record open on Windows makes the replace fail for a moment, and a
+    record left in place keeps an authorization the owner may have just withdrawn, so the
+    replace is tried `CLEAR_ATTEMPTS` times. True when the record was replaced."""
+    path = prompt_path(session_id)
+    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
+    record = {
+        'session_id': str(session_id),
+        'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+        'prompt': None,
+        'discarded_origin': origin,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(_json_text(record), encoding='utf-8')
+    except OSError:
+        return False
+    for attempt in range(CLEAR_ATTEMPTS):
+        try:
+            os.replace(tmp, path)
+            return True
+        except OSError:
+            if attempt + 1 < CLEAR_ATTEMPTS:
+                time.sleep(CLEAR_RETRY_S)
+    with contextlib.suppress(OSError):
+        tmp.unlink()
+    return False
+
+
+def _read_record(session_id: object) -> dict | None:
     try:
         data = json.loads(prompt_path(session_id).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
-    prompt = data.get('prompt') if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def recorded_prompt(session_id: object) -> str | None:
+    data = _read_record(session_id)
+    prompt = data.get('prompt') if data is not None else None
     return prompt if isinstance(prompt, str) else None
+
+
+def discarded_origin(session_id: object) -> str | None:
+    """The origin of the prompt that cleared the session's record, or None when the record
+    holds a prompt or none was cleared."""
+    data = _read_record(session_id)
+    if data is None or data.get('prompt') is not None:
+        return None
+    origin = data.get('discarded_origin')
+    return origin if isinstance(origin, str) else None
+
+
+MAX_ORIGIN_CHARS = 60
+
+
+def origin_shown(payload: dict) -> str:
+    """The prompt origin a payload carries, as one short line for the log and the refusal:
+    the value as JSON text, `(missing)`, or `(toolframe is <type>)`; never the prompt."""
+    extension = payload.get('toolframe')
+    if not isinstance(extension, dict):
+        return f'(toolframe is {type(extension).__name__})'
+    if 'prompt_origin' not in extension:
+        return '(missing)'
+    value = extension['prompt_origin']
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError):
+        text = f'({type(value).__name__})'
+    return text[:MAX_ORIGIN_CHARS]
 
 
 _SURROGATE = re.compile(r'[\ud800-\udfff]')
@@ -1738,11 +1821,31 @@ def append_logs(entries: list[dict]) -> None:
 
 
 def handle_prompt_submit(payload: dict) -> None:
-    if mode() == 'off':
+    """Record the owner's latest prompt. A prompt whose `toolframe` origin is not recognized
+    (`prompt_kind.read_prompt_origin`) clears the record instead, since it may be the owner
+    withdrawing an authorization, and leaves one log line with the origin received."""
+    current = mode()
+    if current == 'off':
         return
     session_id = payload.get('session_id')
+    if not session_id:
+        return
+    if read_prompt_origin(payload) == UNRECOGNIZED_ORIGIN:
+        origin = origin_shown(payload)
+        cleared = clear_prompt(session_id, origin)
+        append_log(
+            {
+                'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'session_id': str(session_id),
+                'event': 'prompt-discarded',
+                'origin': origin,
+                'cleared': cleared,
+                'mode': current,
+            }
+        )
+        return
     prompt = payload.get('prompt')
-    if session_id and isinstance(prompt, str) and is_owner_typed_payload(payload):
+    if isinstance(prompt, str) and is_owner_typed_payload(payload):
         record_prompt(session_id, prompt)
 
 
@@ -1770,14 +1873,29 @@ def example_for(act: Act) -> str:
     return EXAMPLES[act.family]
 
 
-def deny_reason(denied: list[Act]) -> str:
+def deny_reason(denied: list[Act], discarded: str | None = None) -> str:
+    """The refusal's text. `discarded` is the origin of a prompt that cleared the record
+    (`discarded_origin`): the text then says the owner's latest prompt was not read, instead
+    of saying it names no act, and that retyping it does not help."""
     families = sorted({a.family for a in denied})
     acts = '; '.join(a.summary for a in denied)
+    if discarded is None:
+        why = (
+            ", an act only the owner authorizes, and no sentence of the owner's latest "
+            'prompt names it with an act verb. A general go-ahead does not cover it.'
+        )
+    else:
+        why = (
+            ', an act only the owner authorizes, and no owner prompt is on record: the latest '
+            f'prompt came with the prompt origin {discarded}, and only a prompt whose origin is '
+            "exactly `harness` or `command` is read as the owner's, so it was set aside and "
+            'any earlier authorization dropped. Retyping the sentence does not help while the '
+            'adapter sends that origin; tell the owner.'
+        )
     lines = [
         f'Owner-acts gate: denied ({acts}). This is '
         + ' and '.join(FAMILY_NAMES[f] for f in families)
-        + ", an act only the owner authorizes, and no sentence of the owner's latest "
-        'prompt names it with an act verb. A general go-ahead does not cover it.',
+        + why,
         'Do not retry it or route around it (another tool, a wrapper, a script). Put it to '
         'the owner in your final block, framed: what the act is and why, the exact command '
         'or edit, and its side effects: ' + '; '.join(SIDE_EFFECTS[f] for f in families) + '.',
@@ -1968,7 +2086,9 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
         'hookSpecificOutput': {
             'hookEventName': 'PreToolUse',
             'permissionDecision': 'deny',
-            'permissionDecisionReason': deny_reason(denied),
+            'permissionDecisionReason': deny_reason(
+                denied, discarded_origin(decisions.session_id) if decisions.session_id else None
+            ),
         }
     }
 

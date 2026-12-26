@@ -212,6 +212,137 @@ def test_a_claude_code_payload_authorizes_a_write_as_before():
         _allowed(box.write_claude_md())
 
 
+# Origins compare exactly: a comparison that strips, folds case or stringifies would take
+# each of these for `harness` or `command`.
+INEXACT_ORIGINS = ('Harness', 'COMMAND', ' harness ', '', ['harness'])
+UNRECOGNIZED_EXTENSIONS = (
+    *ODD_EXTENSIONS,
+    {'harness': 'opencode', 'prompt_origin': 'other'},
+    {},
+    [1],
+    7,
+    *({'harness': 'opencode', 'prompt_origin': origin} for origin in INEXACT_ORIGINS),
+)
+REVOKING = 'não edite mais o CLAUDE.md'
+
+
+def _log_lines(box: Box) -> list[dict]:
+    path = box.data / 'owner-acts-gate' / 'log.ndjson'
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line]
+
+
+def _discards(box: Box) -> list[dict]:
+    return [line for line in _log_lines(box) if line.get('event') == 'prompt-discarded']
+
+
+def test_an_unrecognized_origin_clears_the_previous_authorization():
+    for extension in UNRECOGNIZED_EXTENSIONS:
+        tmp, box = _box()
+        with tmp:
+            box.prompt(AUTHORIZING, 'harness')
+            _allowed(box.edit_claude_md())
+            box.prompt_with_extension(REVOKING, extension)
+            assert box.recorded() is None, extension
+            _denied(box.edit_claude_md())
+
+
+def test_an_unrecognized_origin_clears_even_a_prompt_that_would_authorize():
+    for extension in UNRECOGNIZED_EXTENSIONS:
+        tmp, box = _box()
+        with tmp:
+            box.prompt(AUTHORIZING, 'harness')
+            box.prompt_with_extension(AUTHORIZING, extension)
+            assert box.recorded() is None, extension
+            _denied(box.write_claude_md())
+
+
+def test_an_inexact_origin_is_not_recorded_and_authorizes_no_write():
+    for origin in INEXACT_ORIGINS:
+        tmp, box = _box()
+        with tmp:
+            box.prompt_with_extension(AUTHORIZING, {'harness': 'opencode', 'prompt_origin': origin})
+            assert box.recorded() is None, origin
+            _denied(box.write_claude_md())
+
+
+def test_the_next_recognized_prompt_records_again_after_a_clear():
+    tmp, box = _box()
+    with tmp:
+        box.prompt(AUTHORIZING, 'harness')
+        box.prompt_with_extension(REVOKING, {'harness': 'opencode'})
+        _denied(box.edit_claude_md())
+        box.prompt(AUTHORIZING, 'command')
+        assert box.recorded() == AUTHORIZING
+        _allowed(box.edit_claude_md())
+
+
+def test_a_discarded_prompt_leaves_one_log_line_with_its_origin_and_never_its_text():
+    cases = (
+        ({'harness': 'opencode', 'prompt_origin': 'Harness'}, '"Harness"'),
+        ({'harness': 'opencode', 'prompt_origin': ['harness']}, '["harness"]'),
+        ({'harness': 'opencode', 'prompt_origin': None}, 'null'),
+        ({'harness': 'opencode'}, '(missing)'),
+        ('harness', '(toolframe is str)'),
+        (None, '(toolframe is NoneType)'),
+    )
+    for extension, shown in cases:
+        tmp, box = _box()
+        with tmp:
+            box.prompt_with_extension(AUTHORIZING, extension)
+            lines = _discards(box)
+            assert len(lines) == 1, (extension, lines)
+            line = lines[0]
+            assert line['origin'] == shown, (extension, line)
+            assert line['session_id'] == SESSION, line
+            text = json.dumps(line, ensure_ascii=False)
+            assert 'editar' not in text and 'CLAUDE.md' not in text, line
+
+
+def test_a_long_origin_is_cut_in_the_log_line():
+    tmp, box = _box()
+    with tmp:
+        box.prompt_with_extension(AUTHORIZING, {'prompt_origin': 'x' * 500})
+        (line,) = _discards(box)
+        assert len(line['origin']) <= 60, line
+
+
+def test_a_recognized_or_absent_origin_leaves_no_discard_line():
+    tmp, box = _box()
+    with tmp:
+        for origin in ('harness', 'command', 'adapter', None):
+            box.prompt(AUTHORIZING, origin)
+        assert _discards(box) == []
+
+
+def test_a_refusal_after_a_discarded_prompt_says_the_prompt_was_not_read():
+    tmp, box = _box()
+    with tmp:
+        box.prompt(AUTHORIZING, 'harness')
+        box.prompt_with_extension(AUTHORIZING, {'harness': 'opencode', 'prompt_origin': 'Harness'})
+        proc = box.edit_claude_md()
+        _denied(proc)
+        reason = json.loads(proc.stdout.decode('utf-8'))['hookSpecificOutput'][
+            'permissionDecisionReason'
+        ]
+        assert "no sentence of the owner's latest prompt names it" not in reason, reason
+        assert '"Harness"' in reason and '`harness` or `command`' in reason, reason
+
+
+def test_a_claude_code_refusal_keeps_its_text():
+    tmp, box = _box()
+    with tmp:
+        box.prompt(GO_ON, None)
+        proc = box.edit_claude_md()
+        _denied(proc)
+        reason = json.loads(proc.stdout.decode('utf-8'))['hookSpecificOutput'][
+            'permissionDecisionReason'
+        ]
+        assert "no sentence of the owner's latest prompt names it" in reason, reason
+        assert 'origin' not in reason, reason
+
+
 if __name__ == '__main__':
     test_an_adapter_prompt_is_not_recorded_and_authorizes_nothing()
     test_an_adapter_prompt_does_not_replace_the_owners_sentence()
@@ -220,4 +351,13 @@ if __name__ == '__main__':
     test_an_odd_origin_or_extension_authorizes_no_write()
     test_harness_and_command_prompts_authorize_a_write()
     test_a_claude_code_payload_authorizes_a_write_as_before()
+    test_an_unrecognized_origin_clears_the_previous_authorization()
+    test_an_unrecognized_origin_clears_even_a_prompt_that_would_authorize()
+    test_an_inexact_origin_is_not_recorded_and_authorizes_no_write()
+    test_the_next_recognized_prompt_records_again_after_a_clear()
+    test_a_discarded_prompt_leaves_one_log_line_with_its_origin_and_never_its_text()
+    test_a_long_origin_is_cut_in_the_log_line()
+    test_a_recognized_or_absent_origin_leaves_no_discard_line()
+    test_a_refusal_after_a_discarded_prompt_says_the_prompt_was_not_read()
+    test_a_claude_code_refusal_keeps_its_text()
     print('ok: the owner-acts gate records no prompt the adapter sent')

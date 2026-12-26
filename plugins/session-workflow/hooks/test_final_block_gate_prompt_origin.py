@@ -104,6 +104,29 @@ def test_a_claude_code_payload_reads_as_before():
         assert _advice_after(None) is None
 
 
+MALFORMED_EXTENSIONS = (
+    {'harness': 'opencode', 'prompt_origin': 'Harness'},
+    {'harness': 'opencode', 'prompt_origin': 'COMMAND'},
+    {'harness': 'opencode', 'prompt_origin': ' harness '},
+    {'harness': 'opencode', 'prompt_origin': ''},
+    {'harness': 'opencode', 'prompt_origin': ['harness']},
+    {'harness': 'opencode'},
+    None,
+)
+
+
+def test_a_malformed_origin_keeps_the_ledger():
+    for extension in MALFORMED_EXTENSIONS:
+        with _state():
+            assert gate.handle_stop(_stop(ASK)) is None
+            payload = _prompt(OWNER_TEXT, None)
+            payload['toolframe'] = extension
+            gate.handle_prompt_submit(payload)
+            advice = gate.handle_stop(_stop(NO_ASK))
+            assert advice is not None, extension
+            assert ASK_HEAD in advice['hookSpecificOutput']['additionalContext'], extension
+
+
 def test_subprocess_an_adapter_prompt_keeps_the_turn_open():
     with _state() as state:
         env = dict(os.environ)
@@ -134,5 +157,6 @@ if __name__ == '__main__':
     test_harness_and_command_prompts_open_a_new_turn()
     test_a_synthetic_harness_prompt_keeps_the_ledger()
     test_a_claude_code_payload_reads_as_before()
+    test_a_malformed_origin_keeps_the_ledger()
     test_subprocess_an_adapter_prompt_keeps_the_turn_open()
     print('ok: the pending-asks gate keeps its ledger across a prompt the adapter sent')

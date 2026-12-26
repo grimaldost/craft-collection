@@ -145,6 +145,26 @@ def test_an_adapter_prompt_gets_no_nudge_and_leaves_the_slot_unspent():
         assert _marker(env).exists()
 
 
+def test_a_malformed_origin_gets_no_nudge_and_leaves_the_slot_unspent():
+    malformed = (
+        {**EXTENSION, 'prompt_origin': 'Harness'},
+        {**EXTENSION, 'prompt_origin': ' command '},
+        {**EXTENSION, 'prompt_origin': ['harness']},
+        dict(EXTENSION),
+        None,
+    )
+    for extension in malformed:
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript, env = _setup(Path(tmp))
+            payload = _prompt(None, transcript)
+            payload['toolframe'] = extension
+            _silent(_run('--prompt-nudge', payload, env))
+            assert not _marker(env).exists(), extension
+            later = _run('--prompt-nudge', _prompt('harness', transcript), env)
+            assert later.returncode == 0 and later.stdout, (extension, later)
+            assert _marker(env).exists(), extension
+
+
 def test_harness_command_and_claude_code_prompts_are_nudged_alike():
     outputs = []
     for origin in ('harness', 'command', None):
@@ -161,5 +181,6 @@ if __name__ == '__main__':
     test_a_prompt_whose_transcript_cannot_be_read_prints_nothing()
     test_a_session_start_with_no_transcript_prints_nothing()
     test_an_adapter_prompt_gets_no_nudge_and_leaves_the_slot_unspent()
+    test_a_malformed_origin_gets_no_nudge_and_leaves_the_slot_unspent()
     test_harness_command_and_claude_code_prompts_are_nudged_alike()
     print('ok: feedback_nudge stays silent with no transcript and skips prompts the adapter sent')

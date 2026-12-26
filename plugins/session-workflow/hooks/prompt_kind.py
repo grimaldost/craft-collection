@@ -33,8 +33,13 @@ same UserPromptSubmit entry, and names where each prompt came from in its extens
 person ran, and `harness` for a prompt the harness delivered. `is_owner_typed_payload` reads the
 whole payload and fails closed: with a `toolframe` key, only an object whose `prompt_origin` is
 `harness` or `command` lets `is_owner_typed` of its `prompt` decide; anything else is not the
-owner's. A Claude Code payload has no `toolframe` key, so the payload form gives the string
-rule's answer for it.
+owner's. Origins compare exactly (`Harness` or ` harness ` is not `harness`). A Claude Code
+payload has no `toolframe` key, so the payload form gives the string rule's answer for it.
+`read_prompt_origin` names the origin itself, for a hook that treats an `adapter` prompt and
+an unrecognized one differently (the owner-acts gate keeps its record across the first and
+clears it on the second). `harness` says the harness delivered the prompt, not that a person
+typed it: opencode does not tell a typed prompt from one an API client sent (craft-collection
+ADR-0015).
 
 Pure: no I/O, no environment. Stdlib only.
 """
@@ -90,6 +95,25 @@ def is_owner_typed(prompt: object) -> bool:
 # The adapter's prompt origins that can carry the owner's words: a prompt the harness
 # delivered and a command the person ran. Every other origin is no person's words.
 OWNER_PROMPT_ORIGINS = ('harness', 'command')
+# Every origin the adapter defines; `adapter` is a prompt it sent itself.
+RECOGNIZED_PROMPT_ORIGINS = (*OWNER_PROMPT_ORIGINS, 'adapter')
+# What `read_prompt_origin` gives for any other value or shape.
+UNRECOGNIZED_ORIGIN = 'unrecognized'
+
+
+def read_prompt_origin(payload: object) -> str | None:
+    """The prompt origin a payload carries: None when it has no `toolframe` key (a Claude Code
+    payload) or is not an object; `harness`, `command` or `adapter` when `toolframe` is an
+    object whose `prompt_origin` is exactly that string; `UNRECOGNIZED_ORIGIN` for anything
+    else (no value, null, another type, another string, a value differing only in case or
+    spaces, or a `toolframe` that is not an object)."""
+    if not isinstance(payload, dict) or 'toolframe' not in payload:
+        return None
+    extension = payload['toolframe']
+    origin = extension.get('prompt_origin') if isinstance(extension, dict) else None
+    if isinstance(origin, str) and origin in RECOGNIZED_PROMPT_ORIGINS:
+        return origin
+    return UNRECOGNIZED_ORIGIN
 
 
 def is_owner_typed_payload(payload: object) -> bool:
@@ -103,10 +127,7 @@ def is_owner_typed_payload(payload: object) -> bool:
     a Claude Code payload, with no `toolframe` key, reads the prompt as before."""
     if not isinstance(payload, dict):
         return False
-    if 'toolframe' in payload:
-        extension = payload['toolframe']
-        if not isinstance(extension, dict):
-            return False
-        if extension.get('prompt_origin') not in OWNER_PROMPT_ORIGINS:
-            return False
+    origin = read_prompt_origin(payload)
+    if origin is not None and origin not in OWNER_PROMPT_ORIGINS:
+        return False
     return is_owner_typed(payload.get('prompt'))
