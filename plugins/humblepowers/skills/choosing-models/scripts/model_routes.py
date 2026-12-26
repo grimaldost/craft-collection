@@ -5,6 +5,7 @@
     python model_routes.py check [PATH]
     python model_routes.py record [--input PATH|-] [--owner-wait] [--now TIME]
     python model_routes.py spend [--now TIME]
+    python model_routes.py verify PATH [--now TIME]
 
 `resolve` writes an ordered list of candidate routes, each with its escalation, or an empty
 list with its reason. It exits 0 when it wrote a response, 2 when the input is not a JSON
@@ -17,6 +18,9 @@ that cannot be written is a warning and never changes the answer. `record` appen
 of a run, or with `--owner-wait` a matter that waits for the owner, and prints the line; it
 exits 2 on an input that makes no valid line and 1 when the line could not be written.
 `spend` sums the costs recorded this UTC day, which a caller passes as `spent_today_usd`.
+`verify` reads a recorded response, or a TOML series file with `[[model_routes]]` tables whose
+`response` holds one, and exits 1 when a candidate is no longer admitted or the list is too
+old, 2 when it cannot read the input.
 
 The contracts are the JSON Schemas of `../contracts/model-routes.schemas.json`. This file
 needs nothing outside the standard library (Python 3.11 or later), so it validates requests,
@@ -65,6 +69,7 @@ else:
 
 FACTORY = Path(__file__).resolve().parent.parent / 'factory-routes.json'
 FILE_SCHEMA = 'model-routes.file/1'
+RESPONSE_SCHEMA = 'model-routes.response/1'
 OUTCOME_SCHEMA = 'model-routes.outcome/1'
 OWNER_WAIT_SCHEMA = 'model-routes.owner-wait/1'
 RULES = 'v1'
@@ -231,6 +236,7 @@ def _mapping(value: object, where: str) -> list[str]:
 def _object(
     required: Mapping[str, Check],
     optional: Mapping[str, Check] | None = None,
+    closed: bool = True,
 ) -> Check:
     known = {**required, **(optional or {})}
 
@@ -242,7 +248,7 @@ def _object(
         for key, item in value.items():
             if key in known:
                 problems += known[key](item, place + key)
-            else:
+            elif closed:
                 problems.append(f'{place}{key}: unknown key')
         return problems
 
@@ -458,6 +464,17 @@ _OWNER_WAIT = _object(
         'status': _one_of('open', 'answered'),
     },
     {'detail': _TEXT, 'answered_at': _or_null(_TEXT), 'answer': _or_null(_TEXT)},
+)
+# What `verify` reads of a recorded response.
+_RECORDED = _object(
+    {
+        'schema': _one_of(RESPONSE_SCHEMA),
+        'resolved_at': _TEXT,
+        'request': _mapping,
+        'prediction_id': _TEXT,
+        'candidates': _list(_object({'route': _TEXT, 'first_attempt_only': _flag}, closed=False)),
+    },
+    closed=False,
 )
 
 
@@ -1171,7 +1188,7 @@ def response(request: dict, run: Run, setup: Setup, now: datetime) -> dict:
     }
     detail = {} if run.empty_detail is None else {'empty_detail': run.empty_detail}
     return {
-        'schema': 'model-routes.response/1',
+        'schema': RESPONSE_SCHEMA,
         'resolved_at': stamp(now),
         'request': request,
         'candidates': run.candidates,
@@ -1286,6 +1303,72 @@ def day_spend(ledger: bytes, day: date) -> tuple[int, Decimal, int]:
         if on_the_day and line['kind'] == 'outcome' and cost is not None:
             count, total = count + 1, total + _decimal(cost)
     return count, total, unread
+
+
+def recorded_responses(data: bytes) -> list[dict]:
+    """The responses a file holds: itself, or one per `[[model_routes]]` table of a series
+    file. ValueError when there is none, or one that `verify` cannot read."""
+    try:
+        found = [parse_json(data)]
+    except ValueError:
+        found = [parse_json(text.encode('utf-8')) for text in _series_blocks(data)]
+    for response in found:
+        problems = _RECORDED(response, '')
+        if problems:
+            raise ValueError('; '.join(problems))
+        parse_now(response['resolved_at'])
+    return found
+
+
+def _series_blocks(data: bytes) -> list[str]:
+    try:
+        blocks = tomllib.loads(data.decode('utf-8')).get('model_routes')
+    except (ValueError, RecursionError):
+        raise ValueError('neither a response in JSON nor a series file in TOML') from None
+    if not blocks:
+        raise ValueError('a series file with no [[model_routes]] table')
+    problems = _list(_object({'response': _TEXT}, closed=False))(blocks, 'model_routes')
+    if problems:
+        raise ValueError('; '.join(problems))
+    return [block['response'] for block in blocks]
+
+
+def recorded_list_problems(recorded: dict, setup: Setup, now: datetime) -> list[dict]:
+    """Why a recorded list no longer holds: its age, and each candidate that the file and the
+    policy in force do not admit for the request it answered."""
+    context = recorded['request'].get('context')
+    task = context.get('task_ref') if isinstance(context, dict) else None
+    task = task or recorded['prediction_id']
+
+    def problem(code: str, route: str | None, reason: str) -> dict:
+        return {'code': code, 'route': route, 'reason': f'{task}: {reason}'}
+
+    problems = []
+    age = (now.date() - parse_now(recorded['resolved_at']).date()).days
+    most = setup.policy['verify']['max_list_age_days']
+    if age > most:
+        problems.append(problem('list_too_old', None, f'resolved {age} days ago, above {most}'))
+    admitted = admitted_routes(recorded['request'], setup, now)
+    for held in recorded['candidates']:
+        route = held['route']
+        if route not in admitted:
+            reason = 'no longer admitted for the recorded request'
+        elif admitted[route] and not held['first_attempt_only']:
+            reason = 'now admitted for a first attempt only'
+        else:
+            continue
+        problems.append(problem('not_admitted', route, reason))
+    return problems
+
+
+def admitted_routes(request: dict, setup: Setup, now: datetime) -> dict[str, bool]:
+    """Each route a fresh resolution lists or holds waiting, and whether it is admitted for a
+    first attempt only. Headroom alone decides which of the two a route gets, and `waiting`
+    does not say the second: asked with headroom, the resolution lists both kinds."""
+    if isinstance(request.get('context'), dict):
+        request = {**request, 'context': {**request['context'], 'subscription_headroom': True}}
+    listed = answer(request, setup, now)['candidates']
+    return {entry['route']: entry['first_attempt_only'] for entry in listed}
 
 
 # --- The shell: files, streams, the command line. ---
@@ -1466,6 +1549,21 @@ def command_spend(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     return 0
 
 
+def command_verify(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    try:
+        recorded = recorded_responses(args.path.read_bytes())
+    except OSError as exc:
+        warn(f'{args.path}: {exc.strerror or "cannot be read"}')
+        return 2
+    except ValueError as exc:
+        warn(f'{args.path}: {exc}')
+        return 2
+    now, setup = _now(args), current_setup(env)
+    problems = [p for each in recorded for p in recorded_list_problems(each, setup, now)]
+    emit_json({'ok': not problems, 'problems': problems})
+    return 1 if problems else 0
+
+
 def emit_json(value: object) -> None:
     emit(json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
 
@@ -1513,6 +1611,8 @@ def build_parser() -> argparse.ArgumentParser:
         '--owner-wait', action='store_true', help='record a matter that waits for the owner'
     )
     add('spend', command_spend, 'sum the costs recorded this UTC day', clock)
+    verify = add('verify', command_verify, 'say whether a recorded list still holds', clock)
+    verify.add_argument('path', type=Path, help='a response, or a TOML series file')
     return parser
 
 

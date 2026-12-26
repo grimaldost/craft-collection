@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The ledger of `model_routes.py`: what `resolve` and `record` append, what `spend`
-reads back (no pytest required).
+"""The ledger of `model_routes.py`: what `resolve` and `record` append, what `spend` and
+`verify` read back (no pytest required).
 
 Every state folder here is a temporary one. The validation of outcome lines and owner-wait
 records is held to the JSON Schemas by the corpus of `test_model_routes_resolve.py`: with
@@ -519,6 +519,137 @@ def test_spend_sums_the_day():
             ledger.write(b'{"kind":"outc\n{"kind":"outcome","cost_usd":9}\n')
         code, out, err = at('spend')
         assert code == 0 and json.loads(out) == got and b'2 lines' in err, f'{code} {out} {err}'
+
+
+# --- verify. ---
+
+
+def problems(done: tuple[int, bytes, bytes]) -> list[tuple]:
+    """The problems of a `verify` that answered, after what its exit code must say."""
+    code, out, err = done
+    found = json.loads(out)
+    assert err == b'' and set(found) == {'ok', 'problems'}, f'{found} {err}'
+    assert found['ok'] == (not found['problems']) and code == (0 if found['ok'] else 1), done
+    assert all(set(p) == {'route', 'reason', 'code'} and p['reason'] for p in found['problems'])
+    return [(p['route'], p['code']) for p in found['problems']]
+
+
+A, B = 'claude-code/acme/a@high', 'claude-code/acme/b@high'
+
+
+def test_verify_reports_a_route_retired_after_authoring():
+    with house(base.route('a'), base.route('b')) as at:
+        recorded = at.written(json.loads(at('resolve', '--no-record', given=base.request())[1]))
+        assert problems(at('verify', recorded)) == []
+        retired = base.route('a', base.grant(status='retired', basis='operating_default'))
+        for name, routes, expected in (
+            ('retired', [retired, base.route('b')], [(A, 'not_admitted')]),
+            ('gone from the file', [base.route('b')], [(A, 'not_admitted')]),
+            ('out of reach', [base.route('a', reach={'status': 'unreachable'})], [A, B]),
+            ('expired', [base.route('a', base.grant(expires='2027-01-11'))], [A, B]),
+            ('an empty file', [], [A, B]),
+        ):
+            at.routes(*routes)
+            expected = [p if isinstance(p, tuple) else (p, 'not_admitted') for p in expected]
+            assert problems(at('verify', recorded)) == expected, name
+        at.routes(base.route('a'), base.route('b'))
+        at.policy('[families]\nexclude = ["fam"]\n')
+        assert len(problems(at('verify', recorded))) == 2, 'the policy in force is not applied'
+        assert not at.state.exists(), 'verify wrote to the ledger'
+
+
+def test_verify_refuses_an_old_list():
+    with house() as at:
+        recorded = at.written(json.loads(at('resolve', given=base.request())[1]))
+        assert problems(at('verify', recorded, now='2027-01-26T23:59:59Z')) == []
+        late = '2027-01-27T00:00:00Z'
+        assert problems(at('verify', recorded, now=late)) == [(None, 'list_too_old')]
+        at.policy('[verify]\nmax_list_age_days = 15\n')
+        assert problems(at('verify', recorded, now=late)) == []
+        at.routes()
+        both = problems(at('verify', recorded, now='2027-01-28T00:00:00Z'))
+        assert both == [(None, 'list_too_old'), (A, 'not_admitted')], both
+
+
+def test_verify_admits_a_route_whose_grant_changed():
+    """The class and the basis of a grant may change under a list. What is a loss is an
+    admission that no longer holds beyond a first attempt."""
+    gated = base.request({'judge': 'independent_gate'})
+    exact = base.grant('bounded', 'qualified', roles='code_change', expires='2027-06-01')
+    lower = base.route('a', base.grant('enumerated'))
+    with house(base.route('a', base.grant('open'))) as at:
+        response = json.loads(at('resolve', given=gated)[1])
+        recorded = at.written(response)
+        at.routes(base.route('a', base.grant('open'), exact))
+        now_held = json.loads(at('resolve', given=gated)[1])['candidates'][0]
+        assert (now_held['class'], now_held['basis']) == ('bounded', 'qualification')
+        assert problems(at('verify', recorded)) == [], 'a change of class is no loss'
+        at.routes(lower)
+        assert problems(at('verify', recorded)) == [(A, 'not_admitted')], 'a first attempt only'
+        response['candidates'][0]['first_attempt_only'] = True
+        assert problems(at('verify', at.written(response))) == [], 'it was a first attempt before'
+
+
+def test_verify_counts_a_route_that_waits_as_admitted():
+    gated = base.request({'judge': 'independent_gate'}, subscription_headroom=None)
+    with house(base.route('a'), base.paid('p')) as at:
+        recorded = at.written(json.loads(at('resolve', given=gated)[1]))
+        at.policy('[headroom]\nassume_when_absent = false\n')
+        waiting = json.loads(at('resolve', given=gated)[1])['waiting']
+        assert [entry['route'] for entry in waiting] == [A]
+        assert problems(at('verify', recorded)) == []
+        at.routes(base.route('a', base.grant('enumerated')), base.paid('p'))
+        assert problems(at('verify', recorded)) == [(A, 'not_admitted')], 'waiting hid the loss'
+
+
+def test_verify_applies_the_recorded_spend():
+    with house(base.paid('p', usd=1.0)) as at:
+        asked = base.request(max_usd=3, spent_usd=1.5)
+        recorded = at.written(json.loads(at('resolve', given=asked)[1]))
+        assert problems(at('verify', recorded)) == []
+        at.routes(base.paid('p', usd=2.0))
+        assert problems(at('verify', recorded)) == [(A.replace('/a@', '/p@'), 'not_admitted')]
+
+
+def test_verify_reads_the_blocks_of_a_series_file():
+    with house(base.route('a'), base.route('b')) as at:
+        blocks = []
+        for ref in ('s/1', 's/2'):
+            response = at('resolve', given=base.request(task_ref=ref))[1].decode('utf-8')
+            blocks.append(f"[[model_routes]]\ntask = '{ref}'\nresponse = '''\n{response}'''\n")
+        series = at.folder / 'series.toml'
+        series.write_text('[series]\nname = "s"\n' + ''.join(blocks), encoding='utf-8')
+        assert problems(at('verify', str(series))) == []
+        at.routes(base.route('b'))
+        assert problems(at('verify', str(series))) == [(A, 'not_admitted')] * 2
+        reasons = [p['reason'] for p in json.loads(at('verify', str(series))[1])['problems']]
+        assert 's/1' in reasons[0] and 's/2' in reasons[1], 'the task is not named'
+
+
+def test_verify_exits_2_on_what_it_cannot_read():
+    with house() as at:
+        good = json.loads(at('resolve', given=base.request())[1])
+        path = at.folder / 'input'
+        for name, data in (
+            ('nothing', b''),
+            ('neither JSON nor TOML', b'{'),
+            ('a list', b'[]'),
+            ('another object', b'{}'),
+            ('another schema', json.dumps({**good, 'schema': 'other/1'}).encode()),
+            ('no request', json.dumps(base.without(good, ('request',))).encode()),
+            ('no time', json.dumps({**good, 'resolved_at': 'yesterday'}).encode()),
+            ('candidates that are names', json.dumps({**good, 'candidates': ['a']}).encode()),
+            ('a series file with no block', b'[series]\nname = "s"\n'),
+            ('a block that is no table', b'model_routes = ["x"]\n'),
+            ('one table, not a list', b'[model_routes]\nresponse = "{}"\n'),
+            ('a block with no response', b'[[model_routes]]\ntask = "s/1"\n'),
+            ('a response that is no JSON', b'[[model_routes]]\nresponse = "x"\n'),
+        ):
+            path.write_bytes(data)
+            code, out, err = at('verify', str(path))
+            assert (code, out) == (2, b'') and err and err.isascii(), f'{name}: {code} {out} {err}'
+        code, out, err = at('verify', str(at.folder / 'absent'))
+        assert (code, out) == (2, b'') and b'absent' in err, f'{code} {out} {err}'
 
 
 def test_the_ledger_as_a_process():
