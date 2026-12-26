@@ -43,25 +43,24 @@ session's later commands. The PreToolUse arm reads each `cd` that opens a call n
 turn, and stops at the first that leaves the start folder: the first `cwd` of the
 session's transcript, else the payload's `cwd`. It logs that call, and denies it only when
 `SESSION_WORKFLOW_LEADING_CD_GUARD=deny`; the reason then names the forms that work,
-`git -C <folder> ...` and `( cd <folder> && <command> )`. A relative target resolves against
+`git -C "<folder>" ...` and `( cd "<folder>" && <command> )`. A relative target resolves against
 the folder the previous `cd` reached, first the payload's `cwd`. A target inside the payload's
 `cwd` passes too, so a session the harness moved is not judged in its new folder. Folders are
-compared by whole names, as written and after links are resolved, and inside by either reading
-passes. These pass as well: a target the text does not give (`cd -`, a variable other than
+compared by whole names, as written and after links are resolved (a network path only as
+written), and inside by either reading passes. These pass as well: a target the text does not give (`cd -`, a variable other than
 HOME, a substitution, a pattern), `cd` alone, and a `cd` that runs in a subshell and so moves
-nothing (parentheses, a pipeline, a list that ends in `&`, a call with `run_in_background`).
+nothing (parentheses, a pipeline, `cd <folder> &`, a call with `run_in_background`).
 A call made inside a subagent, whose payload has an `agent_id`, passes and is not logged: a
 `cd` there does not outlive its call. Accepted misses: a `cd` after any other command
 (`set -e; cd <elsewhere>`), and a link inside the start folder that leads out. Known false
-match: a background list that holds a `case` (`cd <elsewhere> && case ... esac &`). Each match
+match: a longer list in the background (`cd <elsewhere> && server &`). Each match
 appends one line to the same log, with `rule` set to `leading-cd` and no path; its session and
 time find the call in the transcript, where the next `cwd` says whether the folder moved. A
 command with no leading `cd` costs one regular expression; the transcript is read only when a
 leading `cd` leaves the payload's `cwd`.
 
-Why it observes. Replayed over 253 recorded sessions, the rule matched 3,480 of 31,335 Bash
-calls, and 999 of those had moved the session's folder: a match does not yet predict the harm
-well enough to refuse the call.
+Why it observes. Replayed over recorded sessions, most of the calls it matched had not moved
+the folder: a match does not yet predict the harm well enough to refuse the call.
 
 Calls from another harness. Both arms read the call through `tool_call.read_call`, which
 keeps the reading by Claude Code's names (`Bash` in bash, `PowerShell` in PowerShell) and reads
@@ -96,7 +95,7 @@ import re
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -130,11 +129,8 @@ _PATTERN = re.compile(r'[*?\[]')
 _MSYS_TMP = re.compile(r'^/tmp(?=/|$)')
 _SEPARATORS = ('&&', '||', ';', '|', '&', '\n', '(', ')')
 _OPENING_SEPS = ('&&', ';', '\n')
-_LIST_OPERATORS = ('&&', '||', '|')
 # After these words the next word is again at program position (bash and PowerShell).
 _KEYWORDS = frozenset({'then', 'else', 'elif', 'do', 'if', 'while', 'until', '!', '{', '}', 'time'})
-_GROUP_OPENS = frozenset({'{', 'if', 'for', 'while', 'until'})
-_GROUP_CLOSES = frozenset({'}', 'fi', 'done'})
 
 RULE = (
     "a series of two or more PR-sized changes goes through keel's Definition of Ready "
@@ -378,48 +374,38 @@ class _Lexer:
         return None
 
     def run(self) -> list[Statement]:
-        return list(self.stream())
-
-    def stream(self) -> Iterator[Statement]:
-        """Each statement as soon as its separator is read, so a caller that needs only the
-        opening ones does not pay for the rest of a long command."""
         while self.i < len(self.s):
-            done = len(self.statements)
-            self._step()
-            yield from self.statements[done:]
-        self._end_statement('')
-        yield from (st for st in self.statements[-1:] if st.words)
-
-    def _step(self) -> None:
-        ch = self.s[self.i]
-        if ch in ' \t':
-            self._end_word()
-            self.i += 1
-        elif self._comment() or self._here_string():
-            return
-        elif ch == "'":
-            self._single()
-        elif ch == '"':
-            self._double()
-        elif ch == '<' and self._heredoc_op():
-            self._end_word()
-        elif (ch == '`' and self.ps) or (ch == '\\' and not self.ps):
-            nxt = self._peek(1)
-            if nxt == '\n':
-                self.i += 2
-            elif nxt:
-                self._ch(nxt, True)
-                self.i += 2
-            else:
+            ch = self.s[self.i]
+            if ch in ' \t':
+                self._end_word()
                 self.i += 1
-        elif (sep := self._separator()) is not None:
-            self.i += len(sep)
-            self._end_statement('(' if sep == '$(' else sep)
-            if sep == '\n' and self.heredocs:
-                self._skip_heredoc_bodies()
-        else:
-            self._ch(ch)
-            self.i += 1
+            elif self._comment() or self._here_string():
+                continue
+            elif ch == "'":
+                self._single()
+            elif ch == '"':
+                self._double()
+            elif ch == '<' and self._heredoc_op():
+                self._end_word()
+            elif (ch == '`' and self.ps) or (ch == '\\' and not self.ps):
+                nxt = self._peek(1)
+                if nxt == '\n':
+                    self.i += 2
+                elif nxt:
+                    self._ch(nxt, True)
+                    self.i += 2
+                else:
+                    self.i += 1
+            elif (sep := self._separator()) is not None:
+                self.i += len(sep)
+                self._end_statement('(' if sep == '$(' else sep)
+                if sep == '\n' and self.heredocs:
+                    self._skip_heredoc_bodies()
+            else:
+                self._ch(ch)
+                self.i += 1
+        self._end_statement('')
+        return [st for st in self.statements if st.words or st.sep]
 
 
 def statements(command: str, shell: str) -> list[Statement]:
@@ -627,9 +613,13 @@ def _same_folder(one: Path, other: Path) -> bool:
 
 def _within(folder: Path, root: Path) -> bool:
     """Whether `folder` is `root` or inside it, as written or after links are resolved. The
-    second reading asks the system which folders are one, so its rule for case holds."""
+    second reading asks the system which folders are one, so its rule for case holds; a
+    network path gets the first alone, since a server that does not answer can outlast the
+    hook's time limit."""
     if folder.is_relative_to(os.path.normpath(root)):
         return True
+    if str(folder).startswith('\\\\'):
+        return False
     real = Path(os.path.realpath(folder))
     return any(_same_folder(parent, root) for parent in (real, *real.parents))
 
@@ -651,28 +641,6 @@ def _bash_cd_folder(arg: str | None, base: Path | None) -> Path | None:
     return resolve_dir(arg, base)
 
 
-def _ends_in_background(rest: Iterable[Statement], operator: str) -> bool:
-    """Whether `&` ends the list that `operator` continues: Bash runs that list in a subshell.
-    `rest` holds the statements after the operator; the separators inside parentheses and
-    groups are not the list's."""
-    depth = 0
-    for st in rest:
-        if not st.words and st.sep == '\n' and operator in _LIST_OPERATORS:
-            continue  # a line break after an operator does not end the list
-        for word in st.texts():
-            if word in _GROUP_OPENS:
-                depth += 1
-            elif word in _GROUP_CLOSES:
-                depth -= 1
-            if word not in _KEYWORDS:
-                break
-        depth += {'(': 1, ')': -1}.get(st.sep, 0)
-        if depth <= 0 and st.sep not in (*_LIST_OPERATORS, ')'):
-            return st.sep == '&'
-        operator = st.sep
-    return False
-
-
 def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
     """(the folder reached, the start folder) of the first leading `cd` of a Bash call that
     leaves the start folder, or None when none does or the call is a subagent's."""
@@ -689,11 +657,12 @@ def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
     start: Path | None = None
     here = before = cwd  # the folder reached, and the one the last `cd` left from
     operator = ''
-    lexer = _Lexer(command, 'bash')
-    sts = lexer.stream()
-    while _LEADING_CD.match(lexer.s, lexer.i):  # nearly every Bash call ends at the first test
-        st = next((st for st in sts if st.words), None)  # past blank lines
-        if st is None or st.texts()[:1] != ['cd'] or st.sep not in (*_OPENING_SEPS, '||', ''):
+    if not _LEADING_CD.match(command):
+        return None  # the cheap exit: nearly every Bash call ends here
+    for st in statements(command, 'bash'):
+        if not st.words and st.sep == '\n':
+            continue
+        if st.texts()[:1] != ['cd'] or st.sep not in (*_OPENING_SEPS, '||', ''):
             return None
         base = before if operator == '||' else here  # after `||` the last `cd` did not move
         before, operator = base, st.sep
@@ -702,21 +671,19 @@ def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
         if here is None or arg is None or (cwd is not None and _within(here, cwd)):
             continue
         start = start or start_cwd(payload.get('transcript_path')) or cwd
-        if start is None or _within(here, start):
-            continue
-        if operator in _LIST_OPERATORS and _ends_in_background(sts, operator):
-            return None
-        return here, start
+        if start is not None and not _within(here, start):
+            return here, start
     return None
 
 
 def leading_cd_reason(folder: Path, start: Path) -> str:
     return (
-        f'Series guard: this command opens with a `cd` to {folder}, outside {start}, the folder '
-        'this session started in. In the Bash tool a `cd` outside parentheses can become the folder '
-        'of every later command, so the call was refused and nothing in it ran. Use '
-        '`git -C <folder> ...` for a git command, or put the whole command in parentheses: '
-        '`( cd <folder> && <command> )`.'
+        f'Series guard: this command opens with a `cd` to "{folder.as_posix()}", outside '
+        f'"{start.as_posix()}", the folder this session started in. In the Bash tool a `cd` '
+        'outside parentheses can become the folder of every later command, so the call was '
+        'refused and nothing in it ran. Use `git -C "<folder>" ...` for a git command, or put '
+        'the whole command in parentheses: `( cd "<folder>" && <command> )`, with the closing '
+        'parenthesis on its own line when the command ends in a heredoc or a comment.'
     )
 
 

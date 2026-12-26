@@ -50,15 +50,16 @@ tagged.
   that opens with a `cd` out of the folder the session started in is now logged as
   `observe-deny`, with `rule` set to `leading-cd` and no path, and nothing is printed.
   `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the rule refuse the call and name the two
-  forms that work: `git -C <folder> ...` and `( cd <folder> && <command> )`; `=0` turns it
+  forms that work: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`; `=0` turns it
   off, and any other value observes. It observes by default because, replayed over 253
   recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those (29%) had
   moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
   `=observe` keeps both from refusing.
   - Each opening `cd` is read in turn, and folders are compared by whole names, as written
-    and after links are resolved. A `cd` inside the start folder or the session's current
-    folder passes, and so do `cd` alone, a target the text does not give, and a `cd` that
-    runs in a subshell, a pipeline or the background, `run_in_background` calls included.
+    and after links are resolved, a network path only as written. A `cd` inside the start
+    folder or the session's current folder passes, and so do `cd` alone, a target the text
+    does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
+    `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
     PowerShell and calls from another harness are not judged.
   - A call made inside a subagent passes and is not logged. All 3,993 foreground subagent
     calls replayed that opened with a `cd` elsewhere left the folder unchanged. The field that

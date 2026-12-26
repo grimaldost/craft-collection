@@ -18,6 +18,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -244,7 +246,7 @@ def test_the_wired_hook_refuses():
 
 def test_the_readme_describes_the_refusal():
     flat = ' '.join(README.read_text(encoding='utf-8').split())
-    assert 'leading `cd`' in flat and '( cd <folder> && ' in flat
+    assert 'leading `cd`' in flat and '( cd "<folder>" && ' in flat
 
 
 # -------------------------------------------------------------------- passes
@@ -368,41 +370,6 @@ def test_the_form_in_parentheses_is_still_read_by_the_series_rule():
 # ------------------------------------------ shapes the section's rules decide
 
 
-def test_a_list_that_ends_in_the_background_passes():
-    # `&` puts the whole list in a subshell, so its `cd` does not reach the session.
-    with world() as w:
-        far = w.elsewhere.as_posix()
-        commands = {
-            'a server': f'cd {far} && npm start &',
-            'a server, then more': f'cd {far} && npm start > log 2>&1 & sleep 2; ls',
-            'over two lines': f'cd {far} &&\n  npm start &',
-            'a pipeline in the list': f'cd {far} && ls | tee log &',
-            'the second of two': f'cd sub && cd {far} && ls &',
-            'a list of its own': f'cd sub; cd {far} && ls &',
-            'a subshell in the list': f'cd {far} && ( ls; pwd ) &',
-            'a group in the list': f'cd {far} && {{ ls; pwd; }} &',
-            'a loop in the list': f'cd {far} && for i in 1 2; do ls; done > log &',
-            'a substitution in the list': f'cd {far} && echo $(ls; pwd) &',
-        }
-        refused = [name for name, command in commands.items() if w.refusal(command)]
-        assert not refused, f'refused: {refused}'
-
-
-def test_a_background_job_elsewhere_in_the_command_does_not_excuse_the_cd():
-    with world() as w:
-        far = w.elsewhere.as_posix()
-        commands = {
-            'a later list': f'cd {far}; npm start & sleep 2',
-            'a later line': f'cd {far} && ls\nnpm start &',
-            'inside a subshell': f'cd {far} && ( npm start & ) && ls',
-            'inside a group': f'cd {far} && {{ npm start & ls; }}',
-            'in heredoc text': f"cd {far} && cat <<'EOF'\nnpm start &\nEOF",
-            'a redirection': f'cd {far} && ls > log 2>&1',
-        }
-        passed = [name for name, command in commands.items() if not w.refusal(command)]
-        assert not passed, f'passed: {passed}'
-
-
 def test_a_call_that_runs_in_the_background_passes():
     with world() as w:
         payload = w.payload(f'cd {w.elsewhere.as_posix()} && npm start')
@@ -490,10 +457,95 @@ def test_a_start_folder_that_is_a_link_holds_its_real_path():
         assert not reason(w.run(payload))
 
 
-def test_the_reason_names_the_target_and_the_start_folder():
+def test_a_link_into_the_current_folder_passes():
+    # The session sits outside its start folder, and the target reaches it by another name.
     with world() as w:
-        text = w.refusal(f'cd sub && cd {w.elsewhere.as_posix()} && ls')
-        assert str(w.elsewhere) in text and str(w.start) in text, text
+        linked = link(w.root / 'linked', w.elsewhere)
+        assert not w.refusal(f'cd {linked.as_posix()}/inner && ls', cwd=w.elsewhere)
+
+
+def test_a_network_target_is_compared_only_as_written():
+    # Resolving a server that does not answer can outlast the hook's time limit.
+    if os.name != 'nt':
+        return
+    guard = _guard()
+    asked, kept = [], (os.path.realpath, os.path.samefile)
+    with world() as w:
+        payload = w.payload('cd //server.invalid/share/x && ls')
+        inside = w.payload('cd sub && ls', cwd=Path('//server.invalid/share'))
+        os.path.realpath = lambda path, **_: asked.append(path) or str(path)
+        os.path.samefile = lambda one, other: asked.append(one) or False
+        try:
+            assert guard.leaving_cd(payload) is not None
+            assert guard.leaving_cd(inside) is None
+        finally:
+            os.path.realpath, os.path.samefile = kept
+    assert not asked, asked
+
+
+def test_the_reason_names_both_folders_as_bash_reads_them():
+    with world() as w:
+        text = w.refusal(f'cd sub && cd "{w.far_spaced}" && ls')
+        for folder in (w.far_spaced, w.start):
+            assert f'"{folder.as_posix()}"' in text, text
+        assert '\\' not in text, text
+
+
+def _bash() -> str:
+    """The Bash of the Bash tool; on Windows, Git's, since the one in System32 is WSL's."""
+    if os.name != 'nt':
+        found = shutil.which('bash')
+    else:
+        folders = Path(shutil.which('git') or '').resolve().parents
+        paths = (folder / 'bin' / 'bash.exe' for folder in folders)
+        found = next((str(path) for path in paths if path.is_file()), None)
+    assert found, 'no bash'
+    return found
+
+
+def test_the_forms_the_reason_gives_run_in_bash_and_move_nothing():
+    # Filled in from the reason itself, on commands that end in a heredoc and in a comment.
+    with world() as w:
+        text = w.refusal(f'cd "{w.far_spaced.as_posix()}" && ls')
+        assert 'closing parenthesis on its own line' in text, text
+        group = re.search(r'`(\( cd [^`]* \))`', text).group(1)
+        git = re.search(r'`(git -C [^`]* \.\.\.)`', text).group(1)
+        heredoc = "<<'EOF'\nfrom the text\nEOF"
+        commands = (
+            group.replace('<command> )', f'cat {heredoc}\n)'),
+            group.replace('<command> )', 'basename "$PWD" # the folder\n)'),
+            git.replace('...', f'hash-object --stdin {heredoc}'),
+        )
+        script = f'cd "{w.start.as_posix()}"\nstart=$PWD\n'
+        for command in commands:
+            script += command.replace('<folder>', w.far_spaced.as_posix())
+            script += '\n[ "$PWD" = "$start" ] && echo stayed\n'
+        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [_bash(), '--noprofile', '--norc', '-s'],
+            input=script.encode('utf-8'),
+            capture_output=True,
+            timeout=60,
+        )
+        lines = proc.stdout.decode('utf-8').splitlines()
+        assert not proc.stderr and proc.returncode == 0, proc.stderr
+        assert lines[:4] == ['from the text', 'stayed', w.far_spaced.name, 'stayed'], lines
+        assert len(lines[4]) == 40 and lines[5:] == ['stayed'], lines
+
+
+def test_the_log_line_holds_these_fields_and_no_other():
+    for rule, decision in (('deny', 'deny'), (None, 'observe-deny')):
+        with world() as w:
+            w.rule = rule
+            w.run(w.payload(f'cd {w.elsewhere.as_posix()} && ls'))
+            (entry,) = (json.loads(line) for line in w.log().splitlines())
+            assert re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', entry.pop('ts'))
+            assert entry == {
+                'session': SESSION,
+                'event': 'PreToolUse',
+                'tool': 'Bash',
+                'rule': 'leading-cd',
+                'decision': decision,
+            }, entry
 
 
 def test_observe_mode_still_runs_the_series_rule():
@@ -539,21 +591,19 @@ def test_the_transcript_is_read_only_when_a_leading_cd_leaves_the_current_folder
         guard.start_cwd = kept
 
 
-def test_only_the_opening_cds_of_a_command_are_lexed():
+def test_a_command_with_no_leading_cd_is_not_lexed():
     guard = _guard()
-    steps, kept = [], guard._Lexer._step
-    guard._Lexer._step = lambda self: steps.append(self.i) or kept(self)
-    long = 'node -e "' + 'x ' * 5000 + '"'
+    read, kept = [], guard.statements
+    guard.statements = lambda *args: read.append(args) or kept(*args)
     try:
         with world() as w:
-            far = w.elsewhere.as_posix()
-            for command in ('ls', f'( cd {far} && ls )', '# cd x\nls', 'cdk ls', long):
+            for command in ('ls', f'( cd {w.elsewhere.as_posix()} && ls )', '# cd x\nls', 'cdk ls'):
                 assert guard.handle_pre_tool_use(w.payload(command)) is None, command
-                assert not steps, command
-            assert guard.handle_pre_tool_use(w.payload(f'cd sub && cd ..\n{long}')) is None
-            assert 0 < len(steps) < 20, len(steps)
+            assert not read, read
+            assert guard.handle_pre_tool_use(w.payload('cd sub && ls')) is None
+            assert len(read) == 1, read
     finally:
-        guard._Lexer._step = kept
+        guard.statements = kept
 
 
 def test_the_start_folder_is_read_as_the_anchor_script_reads_it():
@@ -630,10 +680,10 @@ def test_only_an_agent_id_that_is_a_non_empty_string_marks_a_subagent():
 
 
 def test_the_known_false_match_is_the_one_the_readme_names():
-    # A `case` in a background list: the `)` of its pattern reads as the end of a group.
+    # `&` runs the whole list in a subshell, so this `cd` moves nothing.
     with world() as w:
-        assert w.refusal(f'cd {w.elsewhere.as_posix()} && case x in x) ls;; esac &')
-    assert '&& case ... esac &' in ' '.join(README.read_text(encoding='utf-8').split())
+        assert w.refusal(f'cd {w.elsewhere.as_posix()} && npm start &')
+    assert '`cd <folder> && server &`' in ' '.join(README.read_text(encoding='utf-8').split())
 
 
 if __name__ == '__main__':
@@ -656,18 +706,20 @@ if __name__ == '__main__':
     test_a_call_from_another_harness_passes()
     test_the_off_switch_and_an_unreadable_folder_pass()
     test_the_form_in_parentheses_is_still_read_by_the_series_rule()
-    test_a_list_that_ends_in_the_background_passes()
-    test_a_background_job_elsewhere_in_the_command_does_not_excuse_the_cd()
     test_a_call_that_runs_in_the_background_passes()
     test_everyday_forms_pass()
     test_everyday_forms_that_leave_are_refused()
     test_the_second_of_two_alternatives_starts_where_the_first_did()
     test_the_temporary_folder_of_git_bash_is_read_as_the_system_one()
     test_a_start_folder_that_is_a_link_holds_its_real_path()
-    test_the_reason_names_the_target_and_the_start_folder()
+    test_a_link_into_the_current_folder_passes()
+    test_a_network_target_is_compared_only_as_written()
+    test_the_reason_names_both_folders_as_bash_reads_them()
+    test_the_forms_the_reason_gives_run_in_bash_and_move_nothing()
+    test_the_log_line_holds_these_fields_and_no_other()
     test_observe_mode_still_runs_the_series_rule()
     test_the_transcript_is_read_only_when_a_leading_cd_leaves_the_current_folder()
-    test_only_the_opening_cds_of_a_command_are_lexed()
+    test_a_command_with_no_leading_cd_is_not_lexed()
     test_the_start_folder_is_read_as_the_anchor_script_reads_it()
     test_only_deny_refuses_and_the_series_switch_comes_first()
     test_an_observed_cd_leaves_the_series_rule_denying()

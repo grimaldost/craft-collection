@@ -256,15 +256,16 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   payload's `cwd`). **Observes by default**: each match appends one line, without the folder,
   to the series guard's log (`rule` is `leading-cd`, `decision` is `observe-deny`), and
   nothing is printed. `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes it refuse the call,
-  naming the two forms that do the same work and move nothing: `git -C <folder> ...`, and
-  `( cd <folder> && <command> )` with the whole command inside the parentheses.
+  naming the two forms that do the same work and move nothing: `git -C "<folder>" ...`, and
+  `( cd "<folder>" && <command> )` with the whole command inside the parentheses, and with the
+  closing parenthesis on its own line when the command ends in a heredoc or a comment.
   `SESSION_WORKFLOW_LEADING_CD_GUARD=0` turns this rule off alone. It observes because, over
   253 recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those had moved
   the session's folder. A `cd` that stays inside the start folder or the session's current one
-  passes, and so do one that is not the first command, one that runs in the background or in a
-  pipeline, one whose folder the text does not give (`cd "$DIR"`), `cd` alone, a call made
-  inside a subagent, and every PowerShell call. Known false match: a background list that
-  holds a `case`, `cd <folder> && case ... esac &`.
+  passes, and so do one that is not the first command, one in a pipeline, `cd <folder> &`, a
+  call with `run_in_background`, one whose folder the text does not give (`cd "$DIR"`), `cd`
+  alone, a call made inside a subagent, and every PowerShell call. Known false match:
+  `cd <folder> && server &`, which moves nothing because `&` runs the whole list in a subshell.
 - **SessionStart / UserPromptSubmit** — governance-change notice: a running session
   hears once that the owner's global `CLAUDE.md` changed. A session reads that file at
   its start, and the supervising session edits it while others keep running, many of
