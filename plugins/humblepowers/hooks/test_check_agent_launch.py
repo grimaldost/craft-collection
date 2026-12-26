@@ -477,6 +477,23 @@ def test_the_files_are_found_by_variable_then_xdg_then_home():
         assert_denied(home.run(payload), 'model')
 
 
+def test_a_variable_that_names_no_file_is_observe_with_a_note():
+    # A mistyped path to the owner's file must not leave a `deny` of the routes file standing.
+    deny = routes_with({'mode': 'deny', 'exempt_agent_types': []})
+    for variable, source in (
+        ('MODEL_ROUTES_POLICY', 'policy file'),
+        ('MODEL_ROUTES_FILE', 'routes file'),
+    ):
+        for path in ('absent.toml', '~/absent.toml'):
+            with house(routes=deny) as home:
+                home.extra[variable] = path if path[0] == '~' else home.root / path
+                line = assert_observed(home, launch(model=None), note=True)
+                assert line['note'].startswith(source), line
+    with house('[hook]\nmode = "deny"\nexempt_agent_types = []\n') as home:
+        home.extra['MODEL_ROUTES_FILE'] = home.root / 'absent.json'  # it would supply no key
+        assert_denied(home.run(launch(model=None)), 'model')
+
+
 def test_with_no_home_folder_the_launch_is_still_decided_and_logged():
     both = '[hook]\nmode = "deny"\nexempt_agent_types = []\n'
     no_home = mock.patch.object(hook.Path, 'home', side_effect=RuntimeError('no home'))
@@ -611,12 +628,10 @@ def test_the_registered_command_never_exits_2():
                 home.write(project / file, text)
             # The home stays the user's, where uv finds its interpreters; the paths do not.
             env = {k: v for k, v in os.environ.items() if not k.startswith(('UV_', 'VIRTUAL_ENV'))}
-            env.update(
-                MODEL_ROUTES_FILE=str(home.config / 'routes.json'),
-                MODEL_ROUTES_POLICY=str(home.config / 'policy.toml'),
-                MODEL_ROUTES_STATE=str(home.state),
-                **variables,
-            )
+            for variable in VARIABLES:
+                env.pop(variable, None)
+            env.update(XDG_CONFIG_HOME=str(home.config.parent), MODEL_ROUTES_STATE=str(home.state))
+            env.update(variables)
             root = str(plugin or home.root / 'gone')
             args = [arg.replace('${CLAUDE_PLUGIN_ROOT}', root) for arg in entry['args']]
             proc = subprocess.run(  # noqa: S603 - the shipped command line
@@ -689,6 +704,7 @@ def main() -> int:
     test_an_unreadable_routes_file_matters_only_for_a_key_it_would_supply()
     test_a_policy_path_that_is_a_folder_is_observe_with_a_note()
     test_the_files_are_found_by_variable_then_xdg_then_home()
+    test_a_variable_that_names_no_file_is_observe_with_a_note()
     test_with_no_home_folder_the_launch_is_still_decided_and_logged()
     test_an_empty_variable_counts_as_unset()
     test_an_unwritable_log_changes_no_answer()

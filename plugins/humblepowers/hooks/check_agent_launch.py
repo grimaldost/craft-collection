@@ -30,7 +30,9 @@ default. The hook has to import on Python 3.8, which has no `tomllib`, so it rea
     exempt_agent_types = ["fork", "x"]
 
 A value it cannot read, in either file, makes the decision `observe` and is noted in the log:
-the hook never refuses a launch on a policy it misread. The reader judges the `[hook]` table
+the hook never refuses a launch on a policy it misread. A variable that names a file which
+does not exist counts as such a value; its path is used as written, `~` included. The reader
+judges the `[hook]` table
 alone, so a file that is broken elsewhere can still say `deny`.
 
 Log. `launch-hook.jsonl` under `MODEL_ROUTES_STATE`, else `model-routes/` under
@@ -172,12 +174,17 @@ def routes_policy(text: str) -> dict:
 
 
 def _layer(variable: str, name: str, parse) -> dict:
-    """What one file sets. A file that cannot be read or parsed sets every key to None."""
+    """What one file sets. A file that cannot be read or parsed sets every key to None, and so
+    does a variable that names no file: a mistyped path must not hide the owner's setting."""
     try:
         text = _read_text(_config_file(variable, name))
-        return {} if text is None else parse(text)
-    except Exception:
-        return dict.fromkeys(DEFAULTS)
+        if text is not None:
+            return parse(text)
+        if not os.environ.get(variable):
+            return {}
+    except Exception:  # noqa: S110 - unreadable, as below
+        pass
+    return dict.fromkeys(DEFAULTS)
 
 
 def read_policy() -> tuple:

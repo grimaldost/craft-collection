@@ -141,6 +141,8 @@ exempt_agent_types = ["fork", "my-pinned-agent"]
 - **Plain form only.** The hook reads the table with a small line reader, so each
   key stays on one line, as above. A value it cannot read makes the decision
   `observe`, with a `note` in the log: it refuses nothing on a policy it misread.
+  The same holds when `MODEL_ROUTES_POLICY` or `MODEL_ROUTES_FILE` names a file that
+  does not exist; the path is used as written, so `~` in it is not expanded.
   A file that holds a triple quote anywhere, or an escape in a table or top-level
   name, counts as unreadable. The hook judges the `[hook]` table alone, so a file
   that is broken elsewhere can still say `deny`.
