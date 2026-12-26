@@ -58,6 +58,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # A few minutes are enough; a test that hangs would otherwise hold the gate for six hours.
+    timeout-minutes: 15
     env:
       MODEL_ROUTES_REQUIRE_JSONSCHEMA: '1'
     steps:
@@ -67,8 +69,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - name: Install tooling
-        run: pip install jsonschema
+      - name: Install tooling (the hook tests run the registered command, which starts with uv)
+        run: pip install jsonschema uv
       - name: Tests of the choosing-models skill
         run: python scripts/run_tests.py plugins/humblepowers/skills/choosing-models
       - name: Tests of the humblepowers hooks
