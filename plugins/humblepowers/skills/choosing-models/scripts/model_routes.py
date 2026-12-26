@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """Choose a model route for a task: read a request and a routes file, write a list.
 
-    python model_routes.py resolve [--request PATH|-] [--now YYYY-MM-DDTHH:MM:SSZ]
+    python model_routes.py resolve [--request PATH|-] [--now TIME] [--no-record]
     python model_routes.py check [PATH]
+    python model_routes.py record [--input PATH|-] [--owner-wait] [--now TIME]
+    python model_routes.py spend [--now TIME]
 
 `resolve` writes an ordered list of candidate routes, each with its escalation, or an empty
 list with its reason. It exits 0 when it wrote a response, 2 when the input is not a JSON
 object or the command line is wrong, 1 on an internal error. `check` says whether a routes
 file is one the command can use: 0 or 1. With no routes file the factory table beside this
-skill answers.
+skill answers. TIME is `YYYY-MM-DDTHH:MM:SSZ`, by default the system clock.
+
+`resolve` also appends what it answered to a ledger, one JSON line per resolution. A ledger
+that cannot be written is a warning and never changes the answer. `record` appends what came
+of a run, or with `--owner-wait` a matter that waits for the owner, and prints the line; it
+exits 2 on an input that makes no valid line and 1 when the line could not be written.
+`spend` sums the costs recorded this UTC day, which a caller passes as `spent_today_usd`.
 
 The contracts are the JSON Schemas of `../contracts/model-routes.schemas.json`. This file
 needs nothing outside the standard library (Python 3.11 or later), so it validates requests,
@@ -21,6 +29,10 @@ absent file, never a reason to look in the next location):
                   ~/.config/model-routes/routes.json
     local policy  $MODEL_ROUTES_POLICY, $XDG_CONFIG_HOME/model-routes/policy.toml,
                   ~/.config/model-routes/policy.toml
+    state folder  $MODEL_ROUTES_STATE,  $XDG_STATE_HOME/model-routes,
+                  ~/.local/state/model-routes
+
+The state folder holds `outcomes/YYYY-MM.jsonl` (the ledger) and `owner-wait.jsonl`.
 
 Layout: pure functions first (validate, load, resolve), then the shell that owns files, streams and
 the command line. Nothing here calls a model or uses the network.
@@ -33,9 +45,12 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import sys
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -43,8 +58,15 @@ from pathlib import Path
 
 import tomllib
 
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
+
 FACTORY = Path(__file__).resolve().parent.parent / 'factory-routes.json'
 FILE_SCHEMA = 'model-routes.file/1'
+OUTCOME_SCHEMA = 'model-routes.outcome/1'
+OWNER_WAIT_SCHEMA = 'model-routes.owner-wait/1'
 RULES = 'v1'
 
 CLASSES = ('enumerated', 'bounded', 'open')
@@ -107,6 +129,24 @@ EMPTY_REASONS = (
     'registry_stale',
     'escalation_exhausted',
 )
+OWNER_WAIT_KINDS = (
+    'phase_stop',
+    'pilot_result',
+    'paid_round',
+    'default_route_below_floor',
+    'open_class_failure',
+    'routes_file_regeneration',
+    'defaults_review',
+    'hook_activation',
+    'harness_loss',
+    'credential_path_review',
+    'data_policy_change',
+    'ceiling_change',
+    'governance_file_edit',
+    'policy_default',
+    'qualification_choice',
+)
+LOCK_WAIT_SECONDS = 5
 
 
 class RefusalError(Exception):
@@ -184,7 +224,14 @@ def _list(item: Check, least: int = 0) -> Check:
     return check
 
 
-def _object(required: Mapping[str, Check], optional: Mapping[str, Check] | None = None) -> Check:
+def _mapping(value: object, where: str) -> list[str]:
+    return [] if isinstance(value, dict) else [f'{where}: not an object']
+
+
+def _object(
+    required: Mapping[str, Check],
+    optional: Mapping[str, Check] | None = None,
+) -> Check:
     known = {**required, **(optional or {})}
 
     def check(value, where):
@@ -209,6 +256,7 @@ _MONEY = _number(0)
 _DAYS = _number(1, whole=True)
 _CURRENCY = _one_of('subscription', 'usd')
 _DATA = _one_of('public', 'private')
+_ATTEMPT = _one_of('first', 'repair', 'escalation')
 
 _MEASURE = _object(
     {
@@ -218,7 +266,7 @@ _MEASURE = _object(
         'reversible': _flag,
         'public': _flag,
         'judge': _one_of('independent_gate', 'agent_review', 'none'),
-        'attempt': _one_of('first', 'repair', 'escalation'),
+        'attempt': _ATTEMPT,
     },
     {
         'answers': _object({'open_decision': _flag, 'itemised': _flag}),
@@ -353,6 +401,65 @@ _FILE = _object(
     {'generated': _one_of(True), 'defaults_review_by': _or_null(_TEXT)},
 )
 
+_BASIS = _one_of('operating_default', 'smoke', 'qualification')
+_OUTCOME = _object(
+    {
+        'schema': _one_of(OUTCOME_SCHEMA),
+        'kind': _one_of('resolution', 'outcome'),
+        'prediction_id': _TEXT,
+        'recorded_at': _TEXT,
+        'environment': _TEXT,
+    },
+    {
+        'task_ref': _or_null(_TEXT),
+        'request': _mapping,
+        'role_group': _one_of(*GROUPS, None),
+        'effective_class': _or_null(_CLASS),
+        'class_basis': _one_of('measure', 'review_stakes', 'floor', 'escalation', None),
+        'candidates': _list(
+            _object({'route': _TEXT, 'class': _CLASS, 'basis': _BASIS, 'first_attempt_only': _flag})
+        ),
+        'empty_reason': _or_null(_TEXT),
+        'route_run': _TEXT,
+        'model_served': _or_null(_TEXT),
+        'effort_served': _or_null(_TEXT),
+        'attempt': _ATTEMPT,
+        'gate': _object(
+            {
+                'verdict': _one_of('pass', 'fail', 'none'),
+                'failure_class': _one_of(None, 'content', 'model_limit', 'infrastructure'),
+            }
+        ),
+        'repair_rounds': _or_null(_number(whole=True)),
+        'cost_usd': _or_null(_number()),
+        'tokens': _or_null(_mapping),
+        'duration_s': _or_null(_number()),
+        'caller': _object({}, {'tool': _TEXT, 'version': _TEXT}),
+    },
+)
+_REQUIRED_BY_KIND = {
+    'resolution': (
+        'request',
+        'role_group',
+        'effective_class',
+        'class_basis',
+        'candidates',
+        'empty_reason',
+    ),
+    'outcome': ('route_run', 'attempt', 'gate'),
+}
+_OWNER_WAIT = _object(
+    {
+        'schema': _one_of(OWNER_WAIT_SCHEMA),
+        'id': _TEXT,
+        'kind': _one_of(*OWNER_WAIT_KINDS),
+        'raised_at': _TEXT,
+        'subject': _TEXT,
+        'status': _one_of('open', 'answered'),
+    },
+    {'detail': _TEXT, 'answered_at': _or_null(_TEXT), 'answer': _or_null(_TEXT)},
+)
+
 
 def request_problems(value: object) -> list[str]:
     """What keeps a value from being a `model-routes.request/1`."""
@@ -377,6 +484,19 @@ def policy_problems(value: object) -> list[str]:
     return _POLICY(value, '')
 
 
+def outcome_problems(value: object) -> list[str]:
+    """What keeps a value from being a `model-routes.outcome/1`."""
+    problems = _OUTCOME(value, '')
+    kind = value.get('kind') if isinstance(value, dict) else None
+    needed = _REQUIRED_BY_KIND.get(kind, ()) if isinstance(kind, str) else ()
+    return problems + [f'{key}: missing, and kind is {kind}' for key in needed if key not in value]
+
+
+def owner_wait_problems(value: object) -> list[str]:
+    """What keeps a value from being a `model-routes.owner-wait/1`."""
+    return _OWNER_WAIT(value, '')
+
+
 # --- Dates. Every comparison is between UTC days. ---
 
 _STAMP = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z'
@@ -389,6 +509,10 @@ def utc_day(text: str) -> date:
     if re.fullmatch(r'\d{4}-\d{2}-\d{2}', text, re.ASCII):
         return date.fromisoformat(text)
     raise ValueError(f'{text!r} is not a date')
+
+
+def stamp(moment: datetime) -> str:
+    return moment.strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def parse_now(text: str) -> datetime:
@@ -1048,7 +1172,7 @@ def response(request: dict, run: Run, setup: Setup, now: datetime) -> dict:
     detail = {} if run.empty_detail is None else {'empty_detail': run.empty_detail}
     return {
         'schema': 'model-routes.response/1',
-        'resolved_at': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'resolved_at': stamp(now),
         'request': request,
         'candidates': run.candidates,
         'waiting': run.waiting,
@@ -1075,25 +1199,111 @@ def prediction_id(request: dict, provenance: dict) -> str:
 
 
 def digest(value: object) -> str:
-    text = json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+    return hashlib.sha256(compact(value).encode('utf-8')).hexdigest()
+
+
+def compact(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+
+
+# --- What is recorded, and what is read back from it. ---
+
+
+def ledger_name(now: datetime) -> str:
+    return f'outcomes/{now:%Y-%m}.jsonl'
+
+
+def resolution_line(response: dict) -> dict:
+    """The ledger line of a response. The request of a refused one is whatever was received."""
+    request = response['request']
+    measure, context = (
+        part if isinstance(part, dict) else {}
+        for part in (request.get('measure'), request.get('context'))
+    )
+    role, environment, task_ref = (
+        value if isinstance(value, str) else None
+        for value in (measure.get('role'), context.get('environment'), context.get('task_ref'))
+    )
+    parts = ('route', 'class', 'basis', 'first_attempt_only')
+    return {
+        'schema': OUTCOME_SCHEMA,
+        'kind': 'resolution',
+        'recorded_at': response['resolved_at'],
+        'environment': environment or '',
+        'task_ref': task_ref,
+        'role_group': ROLE_GROUPS.get(role),
+        'candidates': [{key: c[key] for key in parts} for c in response['candidates']],
+        **{
+            key: response[key]
+            for key in (
+                'prediction_id',
+                'request',
+                'effective_class',
+                'class_basis',
+                'empty_reason',
+            )
+        },
+    }
+
+
+def outcome_line(given: dict, now: datetime) -> dict:
+    """The ledger line of a caller's outcome; ValueError when the two make no valid line."""
+    filled = {'schema': OUTCOME_SCHEMA, 'kind': 'outcome', 'recorded_at': stamp(now)}
+    return _completed(given, filled, outcome_problems)
+
+
+def owner_wait_record(given: dict, now: datetime) -> dict:
+    """The record of a matter that waits for the owner; ValueError as for an outcome."""
+    filled = {'schema': OWNER_WAIT_SCHEMA, 'raised_at': stamp(now), 'status': 'open'}
+    named = {'kind': given.get('kind'), 'subject': given.get('subject'), 'raised_at': stamp(now)}
+    given = {'id': f'w-{digest(named)[:12]}', **given}
+    return _completed(given, filled, owner_wait_problems)
+
+
+def _completed(given: dict, filled: dict, problems_of: Callable[[object], list[str]]) -> dict:
+    line = {**given, **filled}
+    problems = [f'{key}: filled by the command' for key in filled if key in given]
+    problems += problems_of(line)
+    if problems:
+        raise ValueError('; '.join(problems))
+    return line
+
+
+def day_spend(ledger: bytes, day: date) -> tuple[int, Decimal, int]:
+    """The outcome lines of this UTC day that state a cost, their sum, and how many lines of
+    the ledger could not be read."""
+    count, total, unread = 0, Decimal(0), 0
+    for raw in filter(None, ledger.split(b'\n')):
+        try:
+            line = parse_json(raw)
+            if outcome_problems(line):
+                raise ValueError('no ledger line')
+            on_the_day = utc_day(line['recorded_at']) == day
+        except ValueError:
+            unread += 1
+            continue
+        cost = line.get('cost_usd')
+        if on_the_day and line['kind'] == 'outcome' and cost is not None:
+            count, total = count + 1, total + _decimal(cost)
+    return count, total, unread
 
 
 # --- The shell: files, streams, the command line. ---
 
 LOCATIONS = {
-    'routes': ('MODEL_ROUTES_FILE', 'routes.json'),
-    'policy': ('MODEL_ROUTES_POLICY', 'policy.toml'),
+    'routes': ('MODEL_ROUTES_FILE', 'XDG_CONFIG_HOME', '.config', 'model-routes/routes.json'),
+    'policy': ('MODEL_ROUTES_POLICY', 'XDG_CONFIG_HOME', '.config', 'model-routes/policy.toml'),
+    'state': ('MODEL_ROUTES_STATE', 'XDG_STATE_HOME', '.local/state', 'model-routes'),
 }
 
 
 def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
-    """Where the file of this kind is, by the first variable that is set and not empty."""
-    variable, name = LOCATIONS[kind]
+    """Where the file or folder of this kind is, by the first variable set and not empty."""
+    variable, xdg, under_home, name = LOCATIONS[kind]
     if env.get(variable):
         return Path(env[variable])
-    base = env.get('XDG_CONFIG_HOME')
-    return (Path(base) if base else home() / '.config') / 'model-routes' / name
+    base = env.get(xdg)
+    return (Path(base) if base else home() / under_home) / name
 
 
 def read_source(kind: str, env: Mapping[str, str]) -> bytes | RefusalError | None:
@@ -1108,24 +1318,20 @@ def read_source(kind: str, env: Mapping[str, str]) -> bytes | RefusalError | Non
         return RefusalError('invalid_file', {'file': kind, 'message': 'cannot be read'})
 
 
-def read_request(source: str) -> dict:
-    """The request as received, from a path or `-`; ValueError when it is no JSON object."""
+def read_object(source: str) -> dict:
+    """The object received, from a path or `-`; ValueError when it is no JSON object."""
     try:
         data = sys.stdin.buffer.read() if source == '-' else Path(source).read_bytes()
     except OSError as exc:
         raise ValueError(exc.strerror or 'cannot be read') from None
-    request = parse_json(data)
-    if not isinstance(request, dict):
+    value = parse_json(data)
+    if not isinstance(value, dict):
         raise ValueError('not a JSON object')
-    return request
+    return value
 
 
-def command_resolve(args: argparse.Namespace, env: Mapping[str, str]) -> int:
-    try:
-        request = read_request(args.request)
-    except ValueError as exc:
-        warn(f'request {args.request}: {exc}')
-        return 2
+def current_setup(env: Mapping[str, str]) -> Setup:
+    """The table and the policy in force here; a file that cannot be used is named."""
     setup = load_setup(
         json.loads(FACTORY.read_text(encoding='utf-8')),
         read_source('routes', env),
@@ -1134,8 +1340,78 @@ def command_resolve(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if setup.refusal:
         kind = setup.refusal.detail['file']
         warn(f'{kind} file {locate(kind, env, Path.home)}: {setup.refusal}')
-    result = answer(request, setup, args.now or datetime.now(timezone.utc))
-    emit(json.dumps(result, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
+    return setup
+
+
+def append_line(path: Path, record: dict) -> str:
+    """Append a record to a file of JSON lines and return the line; OSError when it cannot.
+
+    Appending alone loses lines on Windows when several processes do it, so a lock serialises
+    the writers. The file is opened and closed outside the lock: those are the slow parts, and
+    writers held up by them starve. A last line left unfinished by some writer is closed first."""
+    line = compact(record) + '\n'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+b') as lines, locked(path):
+        if lines.seek(0, os.SEEK_END):
+            lines.seek(-1, os.SEEK_END)
+            if lines.read(1) != b'\n':
+                lines.write(b'\n')
+        lines.write(line.encode('utf-8'))
+        lines.flush()
+    return line
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Hold the lock of this file: an operating-system lock on `<name>.lock` beside it, which a
+    process that dies releases. TimeoutError after LOCK_WAIT_SECONDS."""
+    beside = path.with_name(path.name + '.lock')
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    with beside.open('ab') as lock:
+        while not _take(lock.fileno()):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f'{beside} is held by another process')
+            time.sleep(random.uniform(0.001, 0.01))  # noqa: S311 - spreads the waiting writers
+        try:
+            yield
+        finally:
+            _release(lock.fileno())
+
+
+# Nothing is ever written to a lock file, so its position stays 0 and byte 0 is the lock.
+def _take(descriptor: int) -> bool:
+    try:
+        if os.name == 'nt':
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        return False
+    return True
+
+
+def _release(descriptor: int) -> None:
+    if os.name == 'nt':
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+
+
+def command_resolve(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    try:
+        request = read_object(args.request)
+    except ValueError as exc:
+        warn(f'request {args.request}: {exc}')
+        return 2
+    now = _now(args)
+    result = answer(request, current_setup(env), now)
+    emit_json(result)
+    if not args.no_record:
+        try:
+            path = locate('state', env, Path.home) / ledger_name(now)
+            append_line(path, resolution_line(result))
+        except Exception as exc:  # the answer is out: nothing here may change it
+            warn(f'no line in the ledger: {type(exc).__name__}: {exc}')
     return 0
 
 
@@ -1151,6 +1427,47 @@ def command_check(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         return 1
     emit(f'ok: {path}\n')
     return 0
+
+
+def command_record(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    now = _now(args)
+    make, name = outcome_line, ledger_name(now)
+    if args.owner_wait:
+        make, name = owner_wait_record, 'owner-wait.jsonl'
+    try:
+        line = make(read_object(args.input), now)
+    except ValueError as exc:
+        warn(f'input {args.input}: {exc}')
+        return 2
+    path = locate('state', env, Path.home) / name
+    try:
+        written = append_line(path, line)
+    except OSError as exc:
+        warn(f'no line in the ledger: {path}: {exc}')
+        return 1
+    emit(written)
+    return 0
+
+
+def command_spend(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    now = _now(args)
+    path = locate('state', env, Path.home) / ledger_name(now)
+    try:
+        ledger = path.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        ledger = b''
+    except OSError as exc:
+        warn(f'{path}: {exc.strerror or "cannot be read"}')
+        return 1
+    count, total, unread = day_spend(ledger, now.date())
+    if unread:
+        warn(f'{path}: {unread} lines cannot be read and are not in the sum')
+    emit_json({'date': f'{now:%Y-%m-%d}', 'lines': count, 'spent_today_usd': float(total)})
+    return 0
+
+
+def emit_json(value: object) -> None:
+    emit(json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
 
 
 def emit(text: str) -> None:
@@ -1170,17 +1487,32 @@ def _clock(text: str) -> datetime:
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
+def _now(args: argparse.Namespace) -> datetime:
+    return args.now or datetime.now(timezone.utc)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='model_routes.py', allow_abbrev=False)
     commands = parser.add_subparsers(dest='command', required=True)
-    resolve = commands.add_parser('resolve', help='list the routes a request may take, in order')
+    clock = argparse.ArgumentParser(add_help=False)
+    clock.add_argument('--now', type=_clock, metavar='TIME', help='default: the system clock')
+
+    def add(name: str, run: Callable, about: str, *parents) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=about, parents=parents)
+        command.set_defaults(run=run)
+        return command
+
+    resolve = add('resolve', command_resolve, 'list the routes a request may take', clock)
     resolve.add_argument('--request', default='-', metavar='PATH', help='default: standard input')
-    resolve.add_argument('--now', type=_clock, metavar='TIME', help='default: the system clock')
     resolve.add_argument('--no-record', action='store_true', help='leave no line in the ledger')
-    resolve.set_defaults(run=command_resolve)
-    check = commands.add_parser('check', help='say whether a routes file can be used')
+    check = add('check', command_check, 'say whether a routes file can be used')
     check.add_argument('path', nargs='?', type=Path, help='default: the routes file in use')
-    check.set_defaults(run=command_check)
+    record = add('record', command_record, 'append what came of a run to the ledger', clock)
+    record.add_argument('--input', default='-', metavar='PATH', help='default: standard input')
+    record.add_argument(
+        '--owner-wait', action='store_true', help='record a matter that waits for the owner'
+    )
+    add('spend', command_spend, 'sum the costs recorded this UTC day', clock)
     return parser
 
 

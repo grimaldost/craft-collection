@@ -1307,15 +1307,18 @@ GOLDEN = SCRIPTS / 'fixtures' / 'golden'
 
 
 def inside(*args: str, stdin: bytes = b'', env: dict | None = None) -> tuple[int, bytes, bytes]:
-    """`main` in this process, with its streams and every variable it reads replaced."""
+    """`main` in this process, with its streams and every variable it reads replaced. The state
+    folder is a temporary one unless `env` names it: no test writes to the user's ledger."""
     streams = {name: io.TextIOWrapper(io.BytesIO(), encoding='cp1252') for name in ('out', 'err')}
     clean = {k: v for k, v in os.environ.items() if not k.startswith(('MODEL_ROUTES_', 'XDG_'))}
     saved = sys.stdin, sys.stdout, sys.stderr
     sys.stdin = io.TextIOWrapper(io.BytesIO(stdin), encoding='cp1252')
     sys.stdout, sys.stderr = streams['out'], streams['err']
     try:
-        with mock.patch.dict(os.environ, {**clean, **(env or {})}, clear=True):
-            code = mr.main(list(args))
+        with tempfile.TemporaryDirectory(prefix='model routes ') as state:
+            given = {**clean, 'MODEL_ROUTES_STATE': state, **(env or {})}
+            with mock.patch.dict(os.environ, given, clear=True):
+                code = mr.main(list(args))
     except SystemExit as leaving:
         code = leaving.code
     finally:

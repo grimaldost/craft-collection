@@ -50,7 +50,8 @@
       "plugins/humblepowers/skills/choosing-models/scripts/test_lineup_check.py::test_absent_model_reddens_and_names_the_refresh_command"
     ],
     "plugins/humblepowers/skills/choosing-models/scripts/model_routes.py": [
-      "plugins/humblepowers/skills/choosing-models/scripts/test_model_routes_resolve.py::test_check_says_ok_or_why"
+      "plugins/humblepowers/skills/choosing-models/scripts/test_model_routes_resolve.py::test_check_says_ok_or_why",
+      "plugins/humblepowers/skills/choosing-models/scripts/test_model_routes_ledger.py::test_record_refuses_what_makes_no_line"
     ],
     "plugins/humblepowers/skills/refresh-models/scripts/mirror_check.py": [
       "plugins/humblepowers/skills/refresh-models/scripts/test_mirror_check.py::test_a_site_with_neither_backlog_nor_status_is_a_finding",
