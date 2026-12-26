@@ -540,13 +540,23 @@ def parse_now(text: str) -> datetime:
 
 def unusable_values(table: dict) -> list[str]:
     """Values a valid file may hold by its schema and the rules cannot read: a date that is
-    no date, and an admitting grant that says no basis."""
+    no date, an admitting grant that says no basis, and a route or a measured cost given
+    twice, where the order of the file would decide."""
     dates = [
         ('registry', table['registry']),
         ('defaults_review_by', table.get('defaults_review_by')),
     ]
     problems = []
+    seen = set()
     for i, route in enumerate(table['routes']):
+        if route['id'] in seen:
+            problems.append(f'routes[{i}].id: {route["id"]} is there twice')
+        seen.add(route['id'])
+        pairs = [(row['role_group'], row['class']) for row in route['cost']['measured']]
+        problems += [
+            f'routes[{i}].cost.measured: {route["id"]} has two costs for {group} at {cls}'
+            for group, cls in dict.fromkeys(pair for pair in pairs if pairs.count(pair) > 1)
+        ]
         dates.append((f'routes[{i}].reach.expires', route['reach']['expires']))
         for j, grant in enumerate(route['grants']):
             place = f'routes[{i}].grants[{j}]'
@@ -565,9 +575,21 @@ def unusable_values(table: dict) -> list[str]:
 # --- Reading what the shell hands over as bytes. ---
 
 
+class RepeatedKeyError(ValueError):
+    """An object that gives one key twice: valid JSON by its grammar, and ambiguous."""
+
+
 def parse_json(data: bytes) -> object:
-    """Strict UTF-8 JSON: no byte-order mark, no NaN, nothing UTF-8 cannot write back.
-    ValueError otherwise."""
+    """Strict UTF-8 JSON: no byte-order mark, no NaN, no key given twice in an object, nothing
+    UTF-8 cannot write back. ValueError otherwise."""
+
+    def members(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise RepeatedKeyError(f'the key {key!a} is repeated in one object')
+            value[key] = item
+        return value
 
     def constant(token):
         raise ValueError(f'{token} is not a JSON value')
@@ -579,7 +601,12 @@ def parse_json(data: bytes) -> object:
         return value
 
     try:
-        value = json.loads(data.decode('utf-8'), parse_constant=constant, parse_float=number)
+        value = json.loads(
+            data.decode('utf-8'),
+            object_pairs_hook=members,
+            parse_constant=constant,
+            parse_float=number,
+        )
         json.dumps(value, ensure_ascii=False).encode('utf-8')
     except RecursionError:
         raise ValueError('nested too deeply') from None
@@ -594,6 +621,8 @@ def parse_table(data: bytes) -> dict:
 
     try:
         table = parse_json(data)
+    except RepeatedKeyError as exc:
+        raise invalid(str(exc)) from None
     except ValueError:
         raise invalid('not valid UTF-8 JSON') from None
     schema = table.get('schema') if isinstance(table, dict) else None
@@ -1379,6 +1408,11 @@ LOCATIONS = {
     'state': ('MODEL_ROUTES_STATE', 'XDG_STATE_HOME', '.local/state', 'model-routes'),
 }
 
+WITHOUT = {
+    'routes': 'the factory table answers',
+    'policy': 'no machine-local policy applies',
+}
+
 
 def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
     """Where the file or folder of this kind is, by the first variable set and not empty."""
@@ -1390,12 +1424,16 @@ def locate(kind: str, env: Mapping[str, str], home: Callable[[], Path]) -> Path:
 
 
 def read_source(kind: str, env: Mapping[str, str]) -> bytes | RefusalError | None:
-    """The bytes of the file of this kind; None when it is absent. One that is there and cannot
-    be read is refused, since answering from the defaults would hide it."""
+    """The bytes of the file of this kind; None when it is absent, which is said on standard
+    error when its variable names it. One that is there and cannot be read is refused, since
+    answering from the defaults would hide it."""
     path = locate(kind, env, Path.home)
     try:
         return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
+        variable = LOCATIONS[kind][0]
+        if env.get(variable):
+            warn(f'{variable} names an absent file, {path}: {WITHOUT[kind]}')
         return None
     except OSError:
         return RefusalError('invalid_file', {'file': kind, 'message': 'cannot be read'})
