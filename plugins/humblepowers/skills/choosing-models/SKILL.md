@@ -49,7 +49,7 @@ EOF
 
 If the variable is not set, the script is `scripts/model_routes.py` beside this
 file; a shell with no here-document takes `--request FILE`. Let the answer print
-to the screen, with `| tee FILE` when a file is needed too.
+to the screen; `| tee FILE` keeps a copy.
 
 | Field | Value |
 |---|---|
@@ -106,7 +106,8 @@ the values of the answer the attempt ran on.
 ```
 
 `verdict` is `pass`, `fail` or `none` (not judged); `failure_class` is null
-unless it failed. Add `cost_usd` when the run cost money. After a failure:
+unless it failed. Add `cost_usd` only for a run billed in money. After a
+failure:
 
 - `infrastructure` (a timeout, a rate limit): run the next candidate.
 - `content` (the result is wrong): resolve again with `attempt` `repair`; or,

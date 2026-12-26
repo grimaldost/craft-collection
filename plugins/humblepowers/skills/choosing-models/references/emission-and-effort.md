@@ -36,9 +36,10 @@ inherits the session's.
 | `--format governance --response FILE` | the same under a `[governance]` header, for a whole series |
 | `--format model --tier T`, `--format alias --tier T`, `--format table` | the rows of `models.toml`, for an engine that takes tiers |
 
-FILE is the answer of `resolve` (`-` reads standard input). The first two carry the
-prediction id and the time of the resolution in a comment. They refuse, with the
-reason, an empty answer and a first candidate a series file cannot hold: one
+FILE is the answer of `resolve` (`-` reads standard input). The first two start
+with a comment that names the prediction id, the role, the attempt, the task
+reference and the time of the resolution. They take none of the tier options, and
+they refuse, with the reason, an empty answer and a first candidate a series file cannot hold: one
 marked `first_attempt_only` or `second_reader`, or one on another harness. An
 engine that uses one model for a task and its repairs needs a route that may run
 both: resolve with `attempt` `repair`, which lists no `first_attempt_only` route.
