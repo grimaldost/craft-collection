@@ -363,7 +363,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   cannot be stored leaves no earlier authorization behind: the record is made unreadable in
   place and one line says so (`prompt-not-stored`). So does a prompt that quotes another
   session's message, a hand-back or a notice in its first 500 characters (`prompt-discarded`):
-  it authorizes nothing, so an authorization goes in a prompt without the quote. An earlier
+  it authorizes nothing, and the refusal asks for the authorization in a prompt without the
+  quote. A marker of such a message inside a reminder block has the same effect. An earlier
   authorization still stands after a newer prompt when every way to change the file fails
   (`cleared` false in the line) and, with no line, when the prompt hook does not start, is
   killed at its 10 s or gets an input it cannot decode, when the prompt opens with such a

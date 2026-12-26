@@ -18,7 +18,8 @@ harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin'
 directory. A payload whose `toolframe` origin is none of `harness`, `command` and
 `adapter`, or is `harness` or `command` with a prompt that is not text, clears the record
 instead and logs the origin received (never the prompt), and so does a prompt that holds a
-marker of such a message without opening with it, since the owner may be quoting one; a
+marker of such a message in its first 500 characters without opening with it, since the
+owner may be quoting one (`_unread_reason`; a marker inside a reminder block counts too); a
 prompt that cannot be stored makes the record unreadable in place (`_write_record`) and is
 logged too. An earlier authorization still stands after a newer prompt in these cases:
 
@@ -143,9 +144,15 @@ _STARTED = _clock()  # the hook process's start, as near as this module can see 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from governed_home import GOVERNED_FILES, governed_home
-    from prompt_kind import SYNTHETIC_MARKERS, SYNTHETIC_PREFIXES, is_owner_typed
+    from prompt_kind import (
+        SYNTHETIC_HEAD_CHARS,
+        SYNTHETIC_MARKERS,
+        SYNTHETIC_PREFIXES,
+        is_owner_typed,
+    )
 except Exception:  # a partial install fails open: the hook does nothing at all
     GOVERNED_FILES = SYNTHETIC_MARKERS = SYNTHETIC_PREFIXES = ()
+    SYNTHETIC_HEAD_CHARS = 0
 
     def governed_home(environ=None):  # type: ignore[no-redef]
         raise RuntimeError('governed_home.py is missing')
@@ -1740,13 +1747,13 @@ class _Written(NamedTuple):
     cleared: bool  # no earlier authorization is left on record
 
 
-def _write_record(session_id: object, prompt: str | None, origin: str | None = None) -> _Written:
+def _write_record(session_id: object, prompt: str | None, why: str | None = None) -> _Written:
     """Replace the session's record with `prompt`, or, when that fails, leave no prompt on record.
 
     A record left in place keeps an authorization the owner may have just withdrawn. On Windows
     a process that holds it open makes the replace fail, whatever sharing it opened it with, so
     the replace is tried `REPLACE_ATTEMPTS` times and then the record is voided in place
-    (`_void_record`). `origin` is the origin of a discarded prompt, kept for the refusal's text.
+    (`_void_record`). `why` says why a prompt was discarded (`discarded`), for the refusal.
     """
     path = prompt_path(session_id)
     tmp = path.with_suffix(f'.{os.getpid()}.tmp')
@@ -1755,8 +1762,8 @@ def _write_record(session_id: object, prompt: str | None, origin: str | None = N
         'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'prompt': None,
     }
-    if origin is not None:
-        empty['discarded_origin'] = origin
+    if why is not None:
+        empty['discarded'] = why
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(_json_text({**empty, 'prompt': prompt}), encoding='utf-8')
@@ -1807,10 +1814,10 @@ def record_prompt(session_id: object, prompt: str) -> _Written:
     return _write_record(session_id, prompt[:MAX_PROMPT_CHARS])
 
 
-def clear_prompt(session_id: object, origin: str | None = None) -> bool:
+def clear_prompt(session_id: object, why: str | None = None) -> bool:
     """Leave no prompt on the session's record, so nothing stays authorized until the next
     recognized prompt. False when the earlier record could not be changed and still stands."""
-    return _write_record(session_id, None, origin).cleared
+    return _write_record(session_id, None, why).cleared
 
 
 def _read_record(session_id: object) -> dict | None:
@@ -1828,14 +1835,14 @@ def recorded_prompt(session_id: object) -> str | None:
     return prompt if isinstance(prompt, str) else None
 
 
-def discarded_origin(session_id: object) -> str | None:
-    """The origin of the prompt that cleared the session's record, or None when the record
-    holds a prompt or none was cleared."""
+def discarded(session_id: object) -> str | None:
+    """What was wrong with the prompt that cleared the session's record: its origin, as
+    `origin_shown` writes it, or `QUOTED`. None when the record holds a prompt or says nothing."""
     data = _read_record(session_id)
     if data is None or data.get('prompt') is not None:
         return None
-    origin = data.get('discarded_origin')
-    return origin if isinstance(origin, str) else None
+    why = data.get('discarded')
+    return why if isinstance(why, str) else None
 
 
 MAX_ORIGIN_CHARS = 60
@@ -1920,7 +1927,8 @@ def handle_prompt_submit(payload: dict) -> None:
     if unread:
         shown = origin_shown(payload)
         # The refusal names the origin only when the origin is what was wrong.
-        cleared = clear_prompt(session_id, shown if origin == UNRECOGNIZED_ORIGIN else None)
+        why = shown if origin == UNRECOGNIZED_ORIGIN else unread if unread == QUOTED else None
+        cleared = clear_prompt(session_id, why)
         _log_prompt(session_id, 'prompt-discarded', current, cleared, origin=shown, why=unread)
         return
     if isinstance(prompt, str) and is_owner_typed_payload(payload):
@@ -1932,25 +1940,31 @@ def handle_prompt_submit(payload: dict) -> None:
 
 
 # What a prompt from Claude Code itself opens with, after its reminder blocks. The last one is a
-# heading that Claude Code put before the `Background` marker of two spawned sessions.
+# heading that Claude Code put before the `Background` marker of two spawned sessions; the one
+# before it stands ahead of a peer message in the cases of `test_prompt_kind.py`.
 _HARNESS_OPENINGS = (
     *SYNTHETIC_PREFIXES,
     *SYNTHETIC_MARKERS,
+    'A message from a peer session follows.',
     'Task (from the session that started this one)',
 )
+QUOTED = 'a marker does not open the prompt'
 
 
 def _unread_reason(origin: str | None, prompt: object) -> str | None:
     """Why the gate cannot tell whether a prompt is the owner's, or None when it can. A marker
-    of `prompt_kind` that does not open the prompt may be the owner quoting a message."""
+    or a prefix of `prompt_kind` near the start that does not open the prompt may be the owner
+    quoting a message (`is_owner_typed` looks for a prefix only at the start)."""
     if origin == UNRECOGNIZED_ORIGIN:
         return 'origin not recognized'
     if origin in ('harness', 'command') and not isinstance(prompt, str):
         return 'prompt is not text'
-    if origin != 'adapter' and isinstance(prompt, str) and not is_owner_typed(prompt):
+    if origin != 'adapter' and isinstance(prompt, str):
         body = _REMINDER.sub('', prompt).strip()
-        if body and not body.startswith(_HARNESS_OPENINGS):
-            return 'a marker does not open the prompt'
+        head = body[:SYNTHETIC_HEAD_CHARS]
+        marked = not is_owner_typed(prompt) or any(p in head for p in SYNTHETIC_PREFIXES)
+        if marked and body and not body.startswith(_HARNESS_OPENINGS):
+            return QUOTED
     return None
 
 
@@ -1993,21 +2007,28 @@ def example_for(act: Act) -> str:
     return EXAMPLES[act.family]
 
 
-def deny_reason(denied: list[Act], discarded: str | None = None) -> str:
-    """The refusal's text. `discarded` is the origin of a prompt that cleared the record
-    (`discarded_origin`): the text then says the owner's latest prompt was not read, instead
-    of saying it names no act, and that retyping it does not help."""
+def deny_reason(denied: list[Act], why_discarded: str | None = None) -> str:
+    """The refusal's text. `why_discarded` says what was wrong with a prompt that cleared the
+    record (`discarded`): the text then says the owner's latest prompt was not read, instead of
+    saying it names no act, and whether typing the sentence again helps."""
     families = sorted({a.family for a in denied})
     acts = '; '.join(a.summary for a in denied)
-    if discarded is None:
+    if why_discarded is None:
         why = (
             ", an act only the owner authorizes, and no sentence of the owner's latest "
             'prompt names it with an act verb. A general go-ahead does not cover it.'
         )
+    elif why_discarded == QUOTED:
+        why = (
+            ', an act only the owner authorizes, and no owner prompt is on record: the latest '
+            'prompt held a message of another session or a notice, so the gate did not read it '
+            'and dropped any earlier authorization. The owner should repeat the authorization '
+            'in a prompt without it.'
+        )
     else:
         why = (
             ', an act only the owner authorizes, and no owner prompt is on record: the latest '
-            f'prompt came with the prompt origin {discarded}, and only a prompt whose origin is '
+            f'prompt came with the prompt origin {why_discarded}, and only a prompt whose origin is '
             "exactly `harness` or `command` is read as the owner's, so it was set aside and "
             'any earlier authorization dropped. Retyping the sentence does not help while the '
             'adapter sends that origin; tell the owner.'
@@ -2221,7 +2242,7 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
             'hookEventName': 'PreToolUse',
             'permissionDecision': 'deny',
             'permissionDecisionReason': deny_reason(
-                denied, discarded_origin(decisions.session_id) if decisions.session_id else None
+                denied, discarded(decisions.session_id) if decisions.session_id else None
             ),
         }
     }
