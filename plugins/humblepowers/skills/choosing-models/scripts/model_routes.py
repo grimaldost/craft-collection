@@ -424,7 +424,7 @@ _OUTCOME = _object(
         'schema': _one_of(OUTCOME_SCHEMA),
         'kind': _one_of('resolution', 'outcome'),
         'prediction_id': _TEXT,
-        'recorded_at': _TEXT,
+        'recorded_at': _INSTANT,
         'environment': _TEXT,
     },
     {
@@ -447,10 +447,10 @@ _OUTCOME = _object(
                 'failure_class': _one_of(None, 'content', 'model_limit', 'infrastructure'),
             }
         ),
-        'repair_rounds': _or_null(_number(whole=True)),
-        'cost_usd': _or_null(_number()),
+        'repair_rounds': _or_null(_number(0, whole=True)),
+        'cost_usd': _or_null(_MONEY),
         'tokens': _or_null(_mapping),
-        'duration_s': _or_null(_number()),
+        'duration_s': _or_null(_number(0)),
         'caller': _object({}, {'tool': _TEXT, 'version': _TEXT}),
     },
 )
@@ -470,11 +470,11 @@ _OWNER_WAIT = _object(
         'schema': _one_of(OWNER_WAIT_SCHEMA),
         'id': _TEXT,
         'kind': _one_of(*OWNER_WAIT_KINDS),
-        'raised_at': _TEXT,
+        'raised_at': _INSTANT,
         'subject': _TEXT,
         'status': _one_of('open', 'answered'),
     },
-    {'detail': _TEXT, 'answered_at': _or_null(_TEXT), 'answer': _or_null(_TEXT)},
+    {'detail': _TEXT, 'answered_at': _or_null(_INSTANT), 'answer': _or_null(_TEXT)},
 )
 # What `verify` reads of a recorded response.
 _RECORDED = _object(
@@ -587,6 +587,18 @@ def unusable_values(table: dict) -> list[str]:
                 utc_day(text)
         except ValueError:
             problems.append(f'{place}: no day of the calendar')
+    return problems
+
+
+def unusable_instants(line: dict) -> list[str]:
+    """The instants of a valid line that fall on no day of the calendar."""
+    problems = []
+    for key in ('recorded_at', 'raised_at', 'answered_at'):
+        try:
+            if line.get(key) is not None:
+                parse_now(line[key])
+        except ValueError:
+            problems.append(f'{key}: no day of the calendar')
     return problems
 
 
@@ -1327,7 +1339,7 @@ def owner_wait_record(given: dict, now: datetime) -> dict:
 def _completed(given: dict, filled: dict, problems_of: Callable[[object], list[str]]) -> dict:
     line = {**given, **filled}
     problems = [f'{key}: filled by the command' for key in filled if key in given]
-    problems += problems_of(line)
+    problems += problems_of(line) or unusable_instants(line)
     if problems:
         raise ValueError('; '.join(problems))
     return line
