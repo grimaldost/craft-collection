@@ -133,6 +133,42 @@ tagged.
   message, from a record outside the cap on events. It also prints the `maybe answered`
   hints: a statement that reads like the answer to an ask the message left out, which changes
   nothing. A character the console cannot encode is escaped.
+- **The series guard refuses a leading `cd` out of the start folder** (T431a). In the Bash
+  tool a `cd` outside parentheses can become the session's folder. A call named `Bash` that
+  opens with a `cd` out of the folder the session started in is now denied, and the reason
+  names the two forms that work: `git -C <folder> ...` and `( cd <folder> && <command> )`.
+  Each opening `cd` is read in turn, and folders are compared by whole names, as written and
+  after links are resolved. A `cd` inside the start folder or the session's current folder
+  passes, and so do `cd` alone, a target the text does not give, and a `cd` that runs in a
+  subshell, a pipeline or the background, `run_in_background` calls included. PowerShell and
+  calls from another harness are not judged. The switch is the guard's own:
+  `SESSION_WORKFLOW_SERIES_GUARD=0` turns both rules off, and `=observe` logs
+  `observe-deny`. A refusal logs one line with `rule` set to `leading-cd` and no path. The
+  series rule and its log lines are unchanged; four of its tests, which open with a `cd` to
+  another repository, now start in a folder that holds both. Nothing was taken out.
+- **The series guard watches for a leading `cd` out of the start folder** (T431a). In the
+  Bash tool a `cd` outside parentheses can become the session's folder. A call named `Bash`
+  that opens with a `cd` out of the folder the session started in is now logged as
+  `observe-deny`, with `rule` set to `leading-cd` and no path, and nothing is printed.
+  `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the rule refuse the call and name the two
+  forms that work: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`; `=0` turns it
+  off, and any other value observes. It observes by default because, replayed over 253
+  recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those (29%) had
+  moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
+  `=observe` keeps both from refusing.
+  - Each opening `cd` is read in turn, and folders are compared by whole names, as written
+    and after links are resolved, a network path only as written. A `cd` inside the start
+    folder or the session's current folder passes, and so do `cd` alone, a target the text
+    does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
+    `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
+    PowerShell and calls from another harness are not judged.
+  - A call made inside a subagent passes and is not logged. All 3,993 foreground subagent
+    calls replayed that opened with a `cd` elsewhere left the folder unchanged. The field that
+    tells them apart, `agent_id`, is read from the hooks documentation; it was not seen in a
+    captured payload.
+  - The series rule, its default and its log lines are unchanged; four of its tests, which
+    open with a `cd` to another repository, now start in a folder that holds both. Nothing was
+    taken out.
 
 ### Changed
 

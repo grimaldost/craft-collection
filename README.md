@@ -111,11 +111,12 @@ it ships in observe mode, or it does not ship.** A hook behind a variable nobody
 sets has never run, which reads as enforcement in the manifest and is absent in
 the session. Observe mode is for a heuristic trigger (one that guesses, like the
 pending-asks gate's ask detector): by default it records what it would have done
-and prints nothing, `=on` turns it on, and `=0` turns it off. An exact trigger (a
+and prints nothing, `=on` turns it on (`=deny` for the series guard's leading-`cd` rule), and
+`=0` turns it off. An exact trigger (a
 command at program position, a resolved path, a tool name) ships on once its
 end-to-end test passes.
 
-Opt-outs (and `=on` for an observe-mode hook) go in the `env` block of `~/.claude/settings.json` (every project) or
+Opt-outs (and `=on` or `=deny` for an observe-mode hook) go in the `env` block of `~/.claude/settings.json` (every project) or
 `<repo>/.claude/settings.json` (one), e.g.
 `{ "env": { "SESSION_WORKFLOW_ANCHOR_HOOKS": "0" } }`.
 
@@ -130,7 +131,7 @@ Opt-outs (and `=on` for an observe-mode hook) go in the `env` block of `~/.claud
 | session-workflow | Pending-asks gate: keeps the open asks and starts a new round on an owner-typed prompt (UserPromptSubmit) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off |
 | session-workflow | Pending-asks gate: records the open asks the final message left out, until an `Answered` or `Withdrawn` line closes each; with `=on`, names them as additionalContext (Stop) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off, the same switch |
 | session-workflow | Series guard: records the repository of a PR a `gh pr create` printed (PostToolUse on Bash/PowerShell) | on | `SESSION_WORKFLOW_SERIES_GUARD=0`; `=observe` logs without denying |
-| session-workflow | Series guard: denies a second `gh pr create` in one repository and session unless it carries `KEEL_SERIES=<series file or spec>` or `KEEL_SERIES=none:<reason>` (PreToolUse on Bash/PowerShell) | on | `SESSION_WORKFLOW_SERIES_GUARD=0`, the same switch |
+| session-workflow | Series guard: denies a second `gh pr create` in one repository and session unless it carries `KEEL_SERIES=<series file or spec>` or `KEEL_SERIES=none:<reason>`; a Bash command that opens with a `cd` out of the session's start folder is only logged, because most of the calls it matched had not moved the folder (PreToolUse on Bash/PowerShell) | on; the `cd` rule observes | `SESSION_WORKFLOW_SERIES_GUARD=0`, the same switch, for both rules; `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the `cd` rule refuse, `=0` turns it off alone |
 | session-workflow | Governance-change notice: records the hash of the governed `CLAUDE.md` once per session, so a compact or resume keeps the old baseline (SessionStart) | on | `SESSION_WORKFLOW_GOVERNANCE_NOTICE=0` |
 | session-workflow | Governance-change notice: one line of context naming the changed governed `CLAUDE.md` and to re-read it, once per change, on owner-typed and synthetic prompts (UserPromptSubmit) | on | `SESSION_WORKFLOW_GOVERNANCE_NOTICE=0`, the same switch |
 | session-workflow | Owner-acts gate: records the latest owner-typed prompt per session (UserPromptSubmit) | on | `SESSION_WORKFLOW_OWNER_ACTS_GATE=0`; `=observe` logs without denying |

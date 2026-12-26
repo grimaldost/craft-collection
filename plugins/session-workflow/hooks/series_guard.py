@@ -1,7 +1,10 @@
-"""Series guard: a second `gh pr create` in one repository and session names its series.
+"""Series guard: a second `gh pr create` in one repository and session names its series,
+and a Bash command that opens with a `cd` out of the session's start folder is logged, or
+denied on request.
 
     python series_guard.py --post-tool-use   # PostToolUse on Bash|PowerShell: record a created PR
-    python series_guard.py --pre-tool-use    # PreToolUse on Bash|PowerShell: deny an undeclared second
+    python series_guard.py --pre-tool-use    # PreToolUse on Bash|PowerShell: deny an undeclared
+                                             # second; judge a leading cd that leaves
 
 Why. The owner's rule is that a series of two or more PR-sized changes goes through
 keel's Definition of Ready and runs with convoy's gate as the judge of each change.
@@ -35,6 +38,30 @@ relative path resolves against the working directory derived above) or
 create ...`. Every decision on a create appends one line, with no command text, to
 `series-guard/log.ndjson` in the plugin's data directory (`CLAUDE_PLUGIN_DATA`).
 
+The leading `cd`. In the Bash tool a `cd` outside parentheses can become the folder of the
+session's later commands. The PreToolUse arm reads each `cd` that opens a call named `Bash`, in
+turn, and stops at the first that leaves the start folder: the first `cwd` of the
+session's transcript, else the payload's `cwd`. It logs that call, and denies it only when
+`SESSION_WORKFLOW_LEADING_CD_GUARD=deny`; the reason then names the forms that work,
+`git -C "<folder>" ...` and `( cd "<folder>" && <command> )`. A relative target resolves against
+the folder the previous `cd` reached, first the payload's `cwd`. A target inside the payload's
+`cwd` passes too, so a session the harness moved is not judged in its new folder. Folders are
+compared by whole names, as written and after links are resolved (a network path only as
+written), and inside by either reading passes. These pass as well: a target the text does not give (`cd -`, a variable other than
+HOME, a substitution, a pattern), `cd` alone, and a `cd` that runs in a subshell and so moves
+nothing (parentheses, a pipeline, `cd <folder> &`, a call with `run_in_background`).
+A call made inside a subagent, whose payload has an `agent_id`, passes and is not logged: a
+`cd` there does not outlive its call. Accepted misses: a `cd` after any other command
+(`set -e; cd <elsewhere>`), and a link inside the start folder that leads out. Known false
+match: a longer list in the background (`cd <elsewhere> && server &`). Each match
+appends one line to the same log, with `rule` set to `leading-cd` and no path; its session and
+time find the call in the transcript, where the next `cwd` says whether the folder moved. A
+command with no leading `cd` costs one regular expression; the transcript is read only when a
+leading `cd` leaves the payload's `cwd`.
+
+Why it observes. Replayed over recorded sessions, most of the calls it matched had not moved
+the folder: a match does not yet predict the harm well enough to refuse the call.
+
 Calls from another harness. Both arms read the call through `tool_call.read_call`, which
 keeps the reading by Claude Code's names (`Bash` in bash, `PowerShell` in PowerShell) and reads
 any other tool name by its `tool_profile`: a `shell` profile is a shell call, read in the
@@ -43,16 +70,20 @@ neither bash nor PowerShell, unknown or not named. With two dialects the guard r
 command once in each and denies only when the reading in each dialect denies, and the
 PostToolUse arm records a URL only when the reading in each dialect finds the create: the
 series rule is not one of the owner's governed acts, so a reading that lets a create pass
-decides. Without `tool_call.py` beside this file the guard reads Claude Code's names as before.
+decides. The leading `cd` is judged only in a call named `Bash`: whether a `cd` outlives the
+call on another harness is not measured. Without `tool_call.py` beside this file the guard
+reads Claude Code's names as before.
 
 Boundary. The hooks see the session that loads the plugin: a subagent's calls carry
 its parent's `session_id` and count with it, a separate `claude -p` process counts on
 its own, and workers under convoy's config isolation load no plugin hooks.
 
-Gate: `SESSION_WORKFLOW_SERIES_GUARD`. Unset or any other value: on. `observe`: log
-the would-be deny and print nothing. `0`: off, nothing is read or written. Every
-path exits 0, and an unreadable payload prints nothing: a hook must not break a
-session.
+Gates. `SESSION_WORKFLOW_SERIES_GUARD`, the script's own: unset or any other value, on;
+`observe`, log the would-be deny and print nothing, for both rules; `0`, off, nothing is read
+or written by either rule. `SESSION_WORKFLOW_LEADING_CD_GUARD`, for the leading `cd` alone:
+unset, `observe` or any other value, log `observe-deny` and print nothing; `deny`, refuse;
+`0`, off. Every path exits 0, and an unreadable payload prints nothing: a hook must not break
+a session.
 """
 
 from __future__ import annotations
@@ -78,6 +109,7 @@ except Exception:  # without the shared reader, Claude Code's names are read as 
     read_call = None
 
 GATE = 'SESSION_WORKFLOW_SERIES_GUARD'
+LEADING_CD_GATE = 'SESSION_WORKFLOW_LEADING_CD_GUARD'
 STATE_SUBDIR = 'series-guard'
 LOG_NAME = 'log.ndjson'
 SHELL_TOOLS = {'Bash': 'bash', 'PowerShell': 'powershell'}
@@ -91,6 +123,10 @@ _SCP_URL = re.compile(r'^(?:[^@/\s]+@)?([A-Za-z0-9.-]{2,}):(?!//)(.+)$')
 _MSYS_DRIVE = re.compile(r'^/([A-Za-z])(?=/|$)')
 _HOME_VARS = re.compile(r'^(\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME)(?=[/\\]|$)', re.I)
 _HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w.-]*))""")
+# A first word `cd`, after blank lines and comments: the test every Bash call pays for.
+_LEADING_CD = re.compile(r"""(?:\s|\\\r?\n|#[^\n]*\n)*\\?(["']?)cd\1(?=[\s;&|]|$)""")
+_PATTERN = re.compile(r'[*?\[]')
+_MSYS_TMP = re.compile(r'^/tmp(?=/|$)')
 _SEPARATORS = ('&&', '||', ';', '|', '&', '\n', '(', ')')
 _OPENING_SEPS = ('&&', ';', '\n')
 # After these words the next word is again at program position (bash and PowerShell).
@@ -112,6 +148,17 @@ def mode() -> str:
     if os.environ.get(GATE) == 'observe':
         return 'observe'
     return 'on'
+
+
+def leading_cd_mode(series_mode: str) -> str:
+    """off | observe | deny, for the leading-cd rule. Unset or unknown is observe, and it
+    denies only while the script's own gate is on."""
+    own = os.environ.get(LEADING_CD_GATE)
+    if own == '0' or series_mode == 'off':
+        return 'off'
+    if own == 'deny' and series_mode == 'on':
+        return 'deny'
+    return 'observe'
 
 
 def _state_dir() -> Path:
@@ -532,6 +579,114 @@ def find_creates(
     return found
 
 
+# ---------------------------------------------------------------- leading cd
+
+
+def start_cwd(transcript_path: object) -> Path | None:
+    """The folder the session started in: the first `cwd` in its transcript, or None.
+
+    `start_cwd` of compaction-survival's `anchor_inject.py` is the same reading; it is repeated
+    here so that a hook run before every shell call does not import that script."""
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return None
+    try:
+        with open(transcript_path, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                cwd = record.get('cwd') if isinstance(record, dict) else None
+                if isinstance(cwd, str) and cwd:
+                    return Path(cwd)
+    except OSError:
+        return None
+    return None
+
+
+def _same_folder(one: Path, other: Path) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def _within(folder: Path, root: Path) -> bool:
+    """Whether `folder` is `root` or inside it, as written or after links are resolved. The
+    second reading asks the system which folders are one, so its rule for case holds; a
+    network path gets the first alone, since a server that does not answer can outlast the
+    hook's time limit."""
+    if folder.is_relative_to(os.path.normpath(root)):
+        return True
+    if str(folder).startswith('\\\\'):
+        return False
+    real = Path(os.path.realpath(folder))
+    return any(_same_folder(parent, root) for parent in (real, *real.parents))
+
+
+def _bash_cd_folder(arg: str | None, base: Path | None) -> Path | None:
+    """The folder a Bash `cd` reaches from `base`, or None when the text does not give it."""
+    if arg == '':
+        return base
+    if arg is None:
+        return resolve_dir(None, base)
+    if _PATTERN.search(arg):
+        return None
+    if os.name == 'nt':  # Git Bash: `/c` is a drive's root, `/tmp` the user's temporary folder
+        temp = os.environ.get('TEMP')
+        if re.fullmatch(r'/[A-Za-z]', arg):
+            arg += '/'
+        elif temp:
+            arg = _MSYS_TMP.sub(lambda _: temp, arg)
+    return resolve_dir(arg, base)
+
+
+def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
+    """(the folder reached, the start folder) of the first leading `cd` of a Bash call that
+    leaves the start folder, or None when none does or the call is a subagent's."""
+    tool_input = payload.get('tool_input')
+    if payload.get('tool_name') != 'Bash' or not isinstance(tool_input, dict):
+        return None
+    command = tool_input.get('command')
+    if not isinstance(command, str) or tool_input.get('run_in_background') is True:
+        return None
+    agent = payload.get('agent_id')
+    if isinstance(agent, str) and agent:
+        return None  # a `cd` made inside a subagent does not outlive its call
+    cwd = _cwd(payload)
+    start: Path | None = None
+    here = before = cwd  # the folder reached, and the one the last `cd` left from
+    operator = ''
+    if not _LEADING_CD.match(command):
+        return None  # the cheap exit: nearly every Bash call ends here
+    for st in statements(command, 'bash'):
+        if not st.words and st.sep == '\n':
+            continue
+        if st.texts()[:1] != ['cd'] or st.sep not in (*_OPENING_SEPS, '||', ''):
+            return None
+        base = before if operator == '||' else here  # after `||` the last `cd` did not move
+        before, operator = base, st.sep
+        arg = _cd_target(st)[1]
+        here = _bash_cd_folder(arg, base)
+        if here is None or arg is None or (cwd is not None and _within(here, cwd)):
+            continue
+        start = start or start_cwd(payload.get('transcript_path')) or cwd
+        if start is not None and not _within(here, start):
+            return here, start
+    return None
+
+
+def leading_cd_reason(folder: Path, start: Path) -> str:
+    return (
+        f'Series guard: this command opens with a `cd` to "{folder.as_posix()}", outside '
+        f'"{start.as_posix()}", the folder this session started in. In the Bash tool a `cd` '
+        'outside parentheses can become the folder of every later command, so the call was '
+        'refused and nothing in it ran. Use `git -C "<folder>" ...` for a git command, or put '
+        'the whole command in parentheses: `( cd "<folder>" && <command> )`, with the closing '
+        'parenthesis on its own line when the command ends in a heredoc or a comment.'
+    )
+
+
 # ------------------------------------------------------------- repository key
 
 
@@ -718,7 +873,9 @@ def deny_reason(key: str, prs: list[str], why: str) -> str:
 
 
 def handle_pre_tool_use(payload: dict) -> dict | None:
-    """Deny a create in a repository this session already holds a recorded PR in.
+    """Judge a leading `cd` that leaves the start folder, then deny a create in a repository
+    this session already holds a recorded PR in. Unless the first rule denies, it logs its
+    line and the second still runs.
 
     A command read in one dialect, as every Claude Code call is, writes each log line as it is
     produced. A command read in two dialects is denied only when the reading in each dialect
@@ -728,6 +885,22 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     if current == 'off':
         return None
     session_id = payload.get('session_id')
+    leading, leaving = leading_cd_mode(current), None
+    if leading != 'off':
+        with contextlib.suppress(Exception):  # an unreadable folder leaves the series rule
+            leaving = leaving_cd(payload)
+    if leaving is not None:
+        log(
+            {
+                'session': str(session_id or ''),
+                'event': 'PreToolUse',
+                'tool': 'Bash',
+                'rule': 'leading-cd',
+                'decision': 'deny' if leading == 'deny' else 'observe-deny',
+            }
+        )
+        if leading == 'deny':
+            return _deny(leading_cd_reason(*leaving))
     found = _command(payload)
     if not session_id or found is None:
         return None
@@ -751,11 +924,15 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
         log(line)
     if not reasons or current != 'on':
         return None
+    return _deny('\n'.join(reasons))
+
+
+def _deny(reason: str) -> dict:
     return {
         'hookSpecificOutput': {
             'hookEventName': 'PreToolUse',
             'permissionDecision': 'deny',
-            'permissionDecisionReason': '\n'.join(reasons),
+            'permissionDecisionReason': reason,
         }
     }
 
