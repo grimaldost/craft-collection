@@ -86,7 +86,8 @@ _CELL_BREAK = re.compile(r'(?<!\\)\|')
 _SAME = re.compile(r'same\b', re.IGNORECASE)
 # `unchanged`, or `carried - watch`: the status is the one after it, else the last one set.
 _REPEATS = re.compile(r'(?:unchanged|carried)\b[^\w`*]*', re.IGNORECASE)
-_STATUSES = (*_OPEN_STATUSES, 'shipped', 'declined', 'superseded', 'routed')
+# `promoted` is left out: it can also mean a watch row raised to a proposal.
+_STATUSES = (*_OPEN_STATUSES, 'shipped', 'declined', 'superseded', 'routed', 'closed')
 _DATED = re.compile(r'(?:\d{4}-)?\d\d-\d\d\b')  # how a doc is named after a status
 _CELL_LIMIT = 160  # the most characters a cut cell of `--table` holds
 _CUT_MARK = ' ...'

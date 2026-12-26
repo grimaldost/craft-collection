@@ -1050,6 +1050,20 @@ def test_a_status_with_no_known_word_leaves_an_open_row_open_and_is_counted():
                     assert _counted(corpus) == {'2026-02-01-triage-b': 1}, case
 
 
+def test_closed_closes_an_open_row_and_promoted_does_not():
+    # `promoted` can also mean a watch row raised to a proposal.
+    for name in ('keel', 'other-tool'):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(
+                Path(d),
+                name,
+                a=_rows('| E1 | p | here | proposed |', '| E2 | q | here | watch |'),
+                b=_rows('| E1 | p | here | closed with E9 |', '| E2 | q | here | promoted |'),
+            )
+            assert ta.open_rows(corpus) == [('E2', 'watch', '2026-01-01-triage-a')], name
+            assert _counted(corpus) == {'2026-02-01-triage-b': 1}, name
+
+
 def test_an_addendum_below_a_backlog_table_has_the_last_word():
     for name in ('keel', 'other-tool'):
         with tempfile.TemporaryDirectory() as d:
@@ -1279,6 +1293,7 @@ if __name__ == '__main__':
     test_a_row_minted_in_a_table_that_names_its_setter_is_a_new_row()
     test_a_backlog_line_with_the_promotion_of_no_known_row_moves_none_and_is_counted()
     test_a_status_with_no_known_word_leaves_an_open_row_open_and_is_counted()
+    test_closed_closes_an_open_row_and_promoted_does_not()
     test_an_addendum_below_a_backlog_table_has_the_last_word()
     test_a_backlog_line_above_the_first_statement_of_its_row_waits_for_it()
     test_an_open_status_beside_a_closing_table_is_counted_where_it_is_not_followed()

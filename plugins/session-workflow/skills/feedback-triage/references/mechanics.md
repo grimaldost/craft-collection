@@ -80,9 +80,9 @@ row had before this doc, so a pasted line left as printed never undoes a row tha
 another table of the doc moves. Rows are read in document order, so an addendum has
 the last word.
 
-An open row whose new status opens with no word of the status vocabulary
-(`partially shipped`, `passed`) stays open with its earlier status, and the line is
-counted.
+`shipped`, `declined`, `superseded`, `routed` and `closed` close a row. An open row
+whose new status opens with none of these and with no open status (`partially shipped`,
+`passed`, `promoted`) stays open with its earlier status, and the line is counted.
 
 What changes nothing though it may mean to is counted on stderr, by doc: several ids
 in one cell, a status that does not open with a letter, an open status in a table that

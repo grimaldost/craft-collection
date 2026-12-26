@@ -70,11 +70,12 @@ tagged.
   status of the row. A row with cells after its status, or none before it, is a backlog
   line: it moves the row it carries, found by its promotion, by its `set by` document or,
   when it states no promotion, by being the only open row of its id, and only when its
-  status is another. `unchanged` and `carried` keep the last status. An open row whose new
-  status opens with no word of the vocabulary (`partially shipped`) stays open with its
-  earlier status, and the line is counted on stderr. Ids and statuses are read through
-  backticks and bold. `references/mechanics.md` describes the reading, with the condition under which an
-  id alone names a row.
+  status is another. `unchanged` and `carried` keep the last status. `shipped`,
+  `declined`, `superseded`, `routed` and `closed` close a row; an open row whose new status
+  opens with none of these and with no open status (`partially shipped`, `promoted`) stays
+  open with its earlier status, and the line is counted on stderr. Ids and statuses are
+  read through backticks and bold. `references/mechanics.md` describes the reading, with
+  the condition under which an id alone names a row.
 - **A status cell with an escaped pipe is read whole.** It was read as the text after
   that pipe.
 - **The reviewer brief asks what could not be checked and hides a recommendation**
