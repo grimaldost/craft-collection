@@ -4,6 +4,9 @@ A copy of the outputs, with folder paths removed. The repository checks are gree
 of new behaviour is red there. The lines on the branch, on `[Unreleased]` and on the unmoved version only say that the branch
 is empty; the others are the behaviour that is missing.
 
+PR09, PR10 and PR11 have no judge here: they start from a later base. What they rest on, the acceptance tests of sections
+9 to 11, was run on this base too; the counts are in the spec, "Acceptance tests of the held sections".
+
 ## repo-suite-and-gates: exit 0
 
 ```

@@ -4,13 +4,13 @@
 - **Kit:** 0.27.1
 - **Status:** ready
 - **Audience:** the implementing agents of the series `feedback-rows-2026-12-25` and their reviewers
-- **Rows:** T544a (repository); T306a, T374a, T311a, T410a, T376a, T376e, T316a, T304b, T379a, T379b, T441a (session-workflow); T395a, T331a, T109a, T95a, T71b, T296a (humblepowers); T556a (experiment-discipline). Added by the amendment: T323a, T378a, T422a, T547a, T431a, T301a, T433a (session-workflow); T530a (repository)
-- **Output artifact(s):** nine changes now and three held ones, which reach `main` in five pull requests, and PR12 alone (see Amendment, "Release pull requests"); no change moves a version itself; those that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01, PR08 and PR12 touch no plugin and have none
+- **Rows:** T544a (repository); T306a, T374a, T311a, T410a, T376a, T376e, T316a, T304b, T379a, T379b, T441a (session-workflow); T395a, T331a, T109a, T95a, T71b, T296a (humblepowers); T556a (experiment-discipline). Added by the amendment: T323a, T378a, T422a, T547a, T431a, T301a, T433a (session-workflow); T530a (repository). Added on 2026-12-26: T432a, T418b, T545a, T421a (session-workflow)
+- **Output artifact(s):** nine changes now and three held ones, which reach `main` in five pull requests, PR12 alone, and one for engineering-discipline (see Amendment, "Release pull requests"); no change moves a version itself; those that touch a plugin carry a CHANGELOG entry under `## [Unreleased]`, and PR01, PR08 and PR12 touch no plugin and have none
 
 ## Context
 
 The craft-collection triage of 2026-12-25 marks 24 rows as certain: corrections with any count, and
-additions with three or more reports. Nineteen are built here. Five are not: T432a and T418b
+additions with three or more reports. Nineteen are built here. Five were not, until the Amendment took them in: T432a and T418b
 (`anchor_inject.py`), T545a (`owner_acts_gate.py`) and T421a (`feedback_nudge.py`) change files that the
 opencode port owns this week, and T547a changes the output style, whose text another change holds.
 
@@ -44,7 +44,7 @@ and no other.
 
 ## Non-goals
 
-- The five rows named in Context, and every row the triage marks design or deferred.
+- Every row the triage marks design or deferred. The five rows named in Context were a non-goal until the Amendment took them in.
 - Any tag or merge. A version moves only in the release commits that the Amendment names.
 - Skill descriptions: an edit there moves a measured trigger baseline. One exception, §7: `feedback-triage` is
   manual-only, so its description is not in the model's listing and has no baseline to move.
@@ -602,11 +602,11 @@ together on a local integration branch.
 
 - Each PR is green under `convoy gate` with its phase, which runs the tests the change touches and the held-out
   judge, run by the build session and not by the implementer, and a reviewer who did not write it has run its checks and one adversarial mutation.
-- The whole suite and the repository gates pass in the CI of each of the five pull requests, on its final head, whose only commit after the judged ones and
+- The whole suite and the repository gates pass in the CI of each of the seven pull requests, on its final head, whose only commit after the judged ones and
   their merges is the release commit.
 - The nine branches merge together in a scratch integration branch, and there the tests that any of them
   touches, `gen_agents_md.py --check` and `validate_plugins.py` pass.
-- Every CI job of the five pull requests is green on their final head, `release-discipline` and `gate` included.
+- Every CI job of the seven pull requests is green on their final head, `release-discipline` and `gate` included.
 - They stay open. The merges and the tags belong to the supervising session and wait for the owner's yes.
 - Generated / mirrored / snapshot artifacts downstream of touched surfaces: `AGENTS.md` (generated from
   descriptions; PR07 and PR09 change one each and PR12 the preamble, and each regenerates it;
@@ -623,11 +623,11 @@ carries the first part of that design, and T547a, which edits the same text. §1
 the owner, which came the same day, after the last review: PR12 is built in this series too.
 
 - **Edits sections:** §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
-  command's. PR05 already says so.
+  command's (PR05 already says so), and where T109a told the reader to run generated output on its real target with no condition: now only a run the user asked for, on the real target if it can be undone, else on a copy or as a dry run.
 - **Also changed:** the goal, the non-goal on descriptions, the module map, the rules for every section, the
   manifest, and the Definition of Done, where the whole suite moved from the local gate to CI. PR01 and PR06 had
   also passed it locally by then.
-- **Added:** §7 to §12, and the two parts below. On 2026-12-26 §9, §10 and §11 took the points of their independent reviews. Four rows the port held on these files (T432a, T418b, T545a, T421a), and two forms of an install that `uv_enforce` missed, are built with them from their own briefs, with no section here.
+- **Added:** §7 to §12, and the two parts below. On 2026-12-26 §9, §10 and §11 took the points of their independent reviews. Four rows the port held on these files (T432a, T418b, T545a, T421a) are built with them from their own briefs, with no section here, and stop being a non-goal. Two forms of an install that `uv_enforce` missed are built the same way and leave in a pull request of their own, engineering-discipline 0.7.1, after the 0.7.0 now in preparation.
 - **Release pull requests.** A change that touches a plugin cannot be green in CI without a new version, and
   CONTRIBUTING asks for one release pull request per plugin; the release check also reads one version from a title.
   So PR02, PR03, PR04 and PR07 join in one pull request that ends with a commit that sets session-workflow 0.34.0
@@ -642,12 +642,12 @@ the owner, which came the same day, after the last review: PR12 is built in this
 ### Acceptance tests of the held sections
 
 They are written and kept with the series, outside the repository, until the changes are built: 70 tests for
-§9, 17 for §10 (19 since it observes by default) and 19 for §11. Run on `1be3d81` on 2026-12-25, 83 of the 106 fail, each on the behaviour asked for
-(57, 9 and 17), and 23 pass and hold what must stay (13, 8 and 2). A throwaway implementation passed them all.
+§9, 19 for §10 (17 until it observed by default) and 19 for §11. The present files, run on `1be3d81` on 2026-12-26: 85 of the 108 fail, each on the behaviour asked for
+(57, 11 and 17), and 23 pass and hold what must stay (13, 8 and 2). A throwaway implementation passed the first version of them all.
 
 ### Open points of the held sections
 
-The owner's answers settle the direction of the three sections. The text above takes the recommendation in each point below. Points 1, 2, 9, 10 and 11 are settled: on 2026-12-25 the owner read the two readings of §9 and the three choices of §10, each with its alternative and its recommendation, and answered that the work should go on as recommended (paraphrased). The others are defaults the implementer follows.
+The owner's answers settle the direction of the three sections. The text above takes the recommendation in each point below. Points 1, 2 and 10 are settled: on 2026-12-25 the owner read the two readings of §9 and the three choices of §10, each with its alternative and its recommendation, and answered that the work should go on as recommended (paraphrased). Points 9 and 11 were part of that answer, then changed after a measurement, and wait for the owner's review. The others are defaults the implementer follows.
 
 For §9:
 
@@ -662,7 +662,7 @@ For §10:
 6. **Links.** Recommendation: a target passes when it is inside the folder either as written or after links are resolved. The cost: a link inside the start folder that leads out passes.
 7. **PowerShell.** Parentheses do not contain a `Set-Location` there, so the second form would be wrong advice. Recommendation: pass it, and decide on a report.
 8. **Calls from another harness.** Whether a `cd` outlives the call there is not measured. Recommendation: refuse only calls named `Bash`.
-9. **Subagents (settled by the owner; the condition was then met).** The answer was the same rule for every call until a payload field tells them apart. The hooks documentation lists that field, `agent_id`, and all 3,993 replayed subagent calls that opened with a `cd` elsewhere left the folder unchanged, so they pass. The field was not seen in a captured payload.
+9. **Subagents (settled by the owner; the condition was then met; for the owner's review).** The answer was the same rule for every call until a payload field tells them apart. The hooks documentation lists that field, `agent_id`, and all 3,993 replayed subagent calls that opened with a `cd` elsewhere left the folder unchanged, so they pass. The field was not seen in a captured payload.
 10. **A temporary folder outside the start folder (settled by the owner).** One row exempted it, the first question to the owner did not mention it, and the payload does not name it. Recommendation: refuse it; the subshell works.
 11. **The switch (settled by the owner, then changed; for the owner's review).** The answer was to share the guard's. In a replay of 31,335 main-session calls the rule would refuse 3,480, and 999 of those had moved the folder, so it observes first and needs a mode of its own; the guard's `0` still turns off both.
 
@@ -684,7 +684,7 @@ For §11:
 - **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r7.md`; the earlier rounds are saved beside it
 - **Date:** 2026-12-25
 - **Reviewed against:** `1be3d81`
-- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, the state of section 12 changed from held to released, and an independent reading of the open pull request corrected four statements: the owner's words became a paraphrase, the third hook that reads shell text is named, the branches are nine, and the title check cites its run.
+- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, the state of section 12 changed from held to released, and an independent reading of the open pull request corrected four statements: the owner's words became a paraphrase, the third hook that reads shell text is named, the branches are nine, and the title check cites its run. **Rules also changed after round 7, and no pre-mortem round read those changes:** T109a in section 5 (run generated output only where the user asked for it), the closing and recording rules of the gate in section 9, the default, the switch and the pass for subagents in section 10, and the refusals and the whole-unit move of `--set-cursor` in section 11. They came from the independent reviewers of the built changes, one for each section, who read the text beside the code, and from replays of the hooks over recorded sessions.
 - **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one and the names of private feedback documents by a description; nothing else in them was edited.
 
 ### Series review
@@ -746,7 +746,7 @@ For §11:
 | FM-47 | PR ↔ section manifest | `docs/specs/2026-12-25-feedback-rows.md:594` | yes |
 | FM-48 | §9 | `docs/specs/2026-12-25-feedback-rows.md:479` | yes |
 | FM-49 | §9 | `docs/specs/2026-12-25-feedback-rows.md:481` | yes |
-| FM-50 | Definition of Done | `docs/specs/2026-12-25-feedback-rows.md:604` | yes |
+| FM-50 | Definition of Done | `docs/specs/2026-12-25-feedback-rows.md:605` | yes |
 | FM-51 | §8 | `docs/specs/2026-12-25-feedback-rows.md:397` | yes |
 | FM-52 | §8 | `docs/specs/2026-12-25-feedback-rows.md:353` | yes |
 | FM-53 | §9 | `docs/specs/2026-12-25-feedback-rows.md:470` | yes |
