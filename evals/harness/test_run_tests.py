@@ -16,17 +16,29 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 RUNNER = Path(__file__).resolve().parents[2] / 'scripts' / 'run_tests.py'
 
 
-def _run_suite(root: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+# What the runner puts before every line it echoes from a failing module.
+_ECHO = '    '
+
+
+def _suite_env(**extra: str) -> dict[str, str]:
+    """This environment with color off, whatever the caller's shell asks for: a colored
+    traceback carries escape codes even through a pipe, and no line would match."""
+    env = {k: v for k, v in os.environ.items() if k not in ('FORCE_COLOR', 'PYTHON_COLORS')}
+    return {**env, 'NO_COLOR': '1', **extra}
+
+
+def _run_suite(root: Path, **extra_env: str) -> subprocess.CompletedProcess:
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
         [sys.executable, str(RUNNER), str(root)],
         capture_output=True,
         text=True,
         timeout=120,
-        env=env,
+        env=_suite_env(**extra_env),
     )
 
 
@@ -47,8 +59,10 @@ def test_silent_exit0_module_fails_the_suite():
     assert 'FAIL' in proc.stdout and 'test_silent.py' in proc.stdout
     assert 'sentinel' in proc.stdout  # the reason is named, not just a bare FAIL
     lines = proc.stdout.splitlines()
-    assert 'note on stdout' in lines, proc.stdout + proc.stderr
-    assert 'note on stderr' in lines, proc.stdout + proc.stderr
+    fail = next(i for i, ln in enumerate(lines) if ln.startswith('FAIL '))
+    assert 'sentinel' in lines[fail + 1], proc.stdout  # the reason stays right under the verdict
+    assert f'{_ECHO}note on stdout' in lines, proc.stdout + proc.stderr
+    assert f'{_ECHO}note on stderr' in lines, proc.stdout + proc.stderr
 
 
 def test_ok_and_skip_sentinels_pass():
@@ -154,7 +168,7 @@ def _read_while_the_next_module_runs(first_body: str, awaited: str) -> None:
     """Run a suite of `first_body` and a module that waits for the reader; create the
     marker only once a line starting with `awaited` has come through the pipe."""
     # PYTHONUNBUFFERED would flush on the runner's behalf and hide a missing flush.
-    env = {k: v for k, v in os.environ.items() if k != 'PYTHONUNBUFFERED'}
+    env = {k: v for k, v in _suite_env().items() if k != 'PYTHONUNBUFFERED'}
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _fixture(root, 'test_a_first.py', first_body)
@@ -182,7 +196,8 @@ def test_a_verdict_is_readable_while_the_next_module_runs():
 
 
 def test_a_failure_reason_is_readable_while_the_next_module_runs():
-    _read_while_the_next_module_runs("raise AssertionError('early reason')\n", 'AssertionError: ')
+    body = "raise AssertionError('early reason')\n"
+    _read_while_the_next_module_runs(body, f'{_ECHO}AssertionError: ')
 
 
 def test_a_failing_module_reason_is_on_stdout_under_its_own_fail_line():
@@ -196,10 +211,35 @@ def test_a_failing_module_reason_is_on_stdout_under_its_own_fail_line():
     fail = next(i for i, ln in enumerate(lines) if ln.startswith('FAIL '))
     verdict = next(i for i, ln in enumerate(lines) if ln.startswith('PASS '))
     block = lines[fail + 1 : verdict]
-    assert 'said on stdout' in block, proc.stdout + proc.stderr
-    assert 'AssertionError: the reason it failed' in block, proc.stdout + proc.stderr
-    # stdout first, then stderr
-    assert block.index('said on stdout') < block.index('AssertionError: the reason it failed')
+    said, reason = f'{_ECHO}said on stdout', f'{_ECHO}AssertionError: the reason it failed'
+    assert said in block, proc.stdout + proc.stderr
+    assert reason in block, proc.stdout + proc.stderr
+    assert block.index(said) < block.index(reason)  # stdout first, then stderr
+
+
+def test_the_callers_color_settings_do_not_reach_the_suite_under_test():
+    with mock.patch.dict(os.environ, {'FORCE_COLOR': '1', 'PYTHON_COLORS': '1'}):
+        test_a_failing_module_reason_is_on_stdout_under_its_own_fail_line()
+
+
+def test_echoed_output_cannot_be_read_as_a_verdict_of_the_runner():
+    """A failing module may print another suite's report, as this one's own asserts do. The
+    form feed starts a new line for `str.splitlines`, so what follows it is indented too."""
+    report = 'PASS plugins/x/test_ghost.py\nFAIL plugins/x/test_ghost.py\n---\n7/9 passed\n'
+    report += 'cut\x0cPASS plugins/x/test_ghost.py\n'
+    body = f'import sys\nsys.stdout.write({report!r})\nsys.stderr.write({report!r})\nsys.exit(1)\n'
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _fixture(root, 'test_a_nested.py', body)
+        _fixture(root, 'test_b_good.py', "print('ok: good')\n")
+        proc = _run_suite(root)
+    lines = proc.stdout.splitlines()
+    assert sum('test_ghost.py' in ln for ln in lines) == 6, proc.stdout + proc.stderr
+    flush_left = [ln for ln in lines if ln and not ln.startswith(_ECHO)]
+    fail, verdict, rule, total = flush_left
+    assert fail.startswith('FAIL ') and 'test_a_nested.py' in fail, flush_left
+    assert verdict.startswith('PASS ') and 'test_b_good.py' in verdict, flush_left
+    assert (rule, total) == ('---', '1/2 passed'), flush_left
 
 
 def test_output_cut_mid_line_does_not_swallow_the_next_line():
@@ -215,8 +255,8 @@ def test_output_cut_mid_line_does_not_swallow_the_next_line():
         _fixture(root, 'test_b_good.py', "print('ok: good')\n")
         proc = _run_suite(root)
     lines = proc.stdout.splitlines()
-    assert 'half a line out' in lines, proc.stdout + proc.stderr
-    assert 'half a line err' in lines, proc.stdout + proc.stderr
+    assert f'{_ECHO}half a line out' in lines, proc.stdout + proc.stderr
+    assert f'{_ECHO}half a line err' in lines, proc.stdout + proc.stderr
     assert any(ln.startswith('PASS ') and 'test_b_good.py' in ln for ln in lines), lines
 
 
@@ -233,11 +273,11 @@ def test_a_character_stdout_cannot_encode_does_not_lose_the_later_verdicts():
         root = Path(td)
         _fixture(root, 'test_a_accent.py', body)
         _fixture(root, 'test_b_good.py', "print('ok: good')\n")
-        proc = _run_suite(root, env={**os.environ, 'PYTHONIOENCODING': 'ascii'})
+        proc = _run_suite(root, PYTHONIOENCODING='ascii')
     assert '1/2 passed' in proc.stdout, proc.stdout + proc.stderr
     lines = proc.stdout.splitlines()
     assert any(ln.startswith('PASS ') and 'test_b_good.py' in ln for ln in lines), lines
-    assert '\\xe9' in lines, lines
+    assert f'{_ECHO}\\xe9' in lines, lines
 
 
 if __name__ == '__main__':
@@ -249,6 +289,8 @@ if __name__ == '__main__':
     test_a_verdict_is_readable_while_the_next_module_runs()
     test_a_failure_reason_is_readable_while_the_next_module_runs()
     test_a_failing_module_reason_is_on_stdout_under_its_own_fail_line()
+    test_the_callers_color_settings_do_not_reach_the_suite_under_test()
+    test_echoed_output_cannot_be_read_as_a_verdict_of_the_runner()
     test_output_cut_mid_line_does_not_swallow_the_next_line()
     test_a_character_stdout_cannot_encode_does_not_lose_the_later_verdicts()
     print('ok: run_tests gate checks passed')

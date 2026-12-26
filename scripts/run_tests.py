@@ -24,6 +24,7 @@ import locale
 import os
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -108,11 +109,14 @@ def main(argv: list[str] | None = None) -> int:
                     "  exit 0 without an 'ok:'/'skip:' sentinel on stdout — "
                     'the module ran zero tests (vacuous pass)'
                 )
-            # Both on stdout, so the reason stays under its own FAIL line. A block that
-            # ends mid-line is closed, so it cannot swallow the line that follows.
+            # Both on stdout, so the reason stays under its own FAIL line. Indented: a module
+            # may print another suite's report, and only this runner's verdicts start at
+            # column zero. A block that ends mid-line is closed, so it cannot swallow the
+            # line that follows.
             for block in (proc.stdout, proc.stderr):
                 if block:
-                    sys.stdout.write(block if block.endswith('\n') else f'{block}\n')
+                    echo = textwrap.indent(block, '    ')
+                    sys.stdout.write(echo if echo.endswith('\n') else f'{echo}\n')
             sys.stdout.flush()
             failed.append(str(rel))
     print('---')
