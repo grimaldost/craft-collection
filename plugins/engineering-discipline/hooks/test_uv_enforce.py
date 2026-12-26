@@ -408,6 +408,7 @@ def test_a_written_file_run_in_the_same_call_is_scanned():
         _script('cd w && ls && cd .. && bash out.sh'),
         # Other ways to write it.
         _script('bash out.sh', write='cat >> out.sh <<EOF'),
+        _script("cat >> out.sh <<'EOF'\necho done\nEOF\nbash out.sh"),
         _script('bash b.sh', write='tee -a a.sh b.sh > /dev/null <<EOF'),
         _script('bash out.sh', write='cat > out.sh <<-EOF', body='\tpip install x', end='\tEOF'),
         # Options before the file.
@@ -460,8 +461,10 @@ def test_a_written_file_that_nothing_runs_is_still_data():
         _script('ls $(pwd) ./out.sh'),
         _script('python tool.py ./out.sh'),
         _script('case $f in\n  a) ls ;;\n  ./out.sh) echo it ;;\nesac'),
+        _script('case $f in\n  ./out.sh) echo it ;;\nesac'),
         _script('scp out.sh host: && ssh host bash out.sh'),
         _script("ssh host 'bash -s' < out.sh"),
+        _script('cat b.sh | bash -s out.sh'),
         _script('docker run --rm -v .:/w img bash out.sh'),
         _script('echo done > ./out.sh.log'),
         _script('# then: bash out.sh'),
