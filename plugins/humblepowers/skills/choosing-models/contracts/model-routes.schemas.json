@@ -1,0 +1,1396 @@
+{
+  "schemas": [
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "model-routes.request/1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measure",
+        "context"
+      ],
+      "properties": {
+        "schema": {
+          "const": "model-routes.request/1"
+        },
+        "measure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "class",
+            "effort",
+            "reversible",
+            "public",
+            "judge",
+            "attempt"
+          ],
+          "properties": {
+            "role": {
+              "enum": [
+                "implement",
+                "fix",
+                "mechanical",
+                "review",
+                "explore",
+                "plan",
+                "write_public"
+              ]
+            },
+            "class": {
+              "enum": [
+                "enumerated",
+                "bounded",
+                "open"
+              ]
+            },
+            "answers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "open_decision",
+                "itemised"
+              ],
+              "properties": {
+                "open_decision": {
+                  "type": "boolean"
+                },
+                "itemised": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "effort": {
+              "enum": [
+                "economy",
+                "standard",
+                "careful"
+              ]
+            },
+            "reversible": {
+              "type": "boolean"
+            },
+            "public": {
+              "type": "boolean"
+            },
+            "judge": {
+              "enum": [
+                "independent_gate",
+                "agent_review",
+                "none"
+              ]
+            },
+            "attempt": {
+              "enum": [
+                "first",
+                "repair",
+                "escalation"
+              ]
+            },
+            "failed_route": {
+              "type": "string"
+            },
+            "failed_class": {
+              "enum": [
+                "enumerated",
+                "bounded",
+                "open"
+              ]
+            },
+            "failed_model_key": {
+              "type": "string"
+            },
+            "second_reader": {
+              "type": "boolean"
+            }
+          },
+          "if": {
+            "properties": {
+              "attempt": {
+                "const": "escalation"
+              }
+            },
+            "required": [
+              "attempt"
+            ]
+          },
+          "then": {
+            "required": [
+              "failed_route",
+              "failed_class"
+            ]
+          }
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "environment",
+            "harnesses"
+          ],
+          "properties": {
+            "environment": {
+              "type": "string",
+              "minLength": 1
+            },
+            "harnesses": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "launch": {
+              "enum": [
+                "subagent",
+                "main_session"
+              ]
+            },
+            "data": {
+              "enum": [
+                "public",
+                "private"
+              ]
+            },
+            "exclude_families": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "avoid_families": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "subscription_headroom": {
+              "type": "boolean"
+            },
+            "max_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "spent_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "spent_today_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "task_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:/#-]{1,80}$"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "model-routes.response/1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "resolved_at",
+        "request",
+        "candidates",
+        "waiting",
+        "effective_class",
+        "class_basis",
+        "excluded",
+        "warnings",
+        "empty_reason",
+        "provenance",
+        "prediction_id"
+      ],
+      "properties": {
+        "schema": {
+          "const": "model-routes.response/1"
+        },
+        "resolved_at": {
+          "type": "string"
+        },
+        "request": {
+          "type": "object"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "route",
+              "reason"
+            ],
+            "properties": {
+              "route": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "subscription_exhausted"
+                ]
+              }
+            }
+          }
+        },
+        "effective_class": {
+          "enum": [
+            "enumerated",
+            "bounded",
+            "open",
+            null
+          ]
+        },
+        "class_basis": {
+          "enum": [
+            "measure",
+            "review_stakes",
+            "floor",
+            "escalation",
+            null
+          ]
+        },
+        "excluded": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reach",
+            "expired",
+            "stale",
+            "data",
+            "role_class",
+            "effort",
+            "families",
+            "ceiling"
+          ],
+          "properties": {
+            "reach": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expired": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "stale": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "data": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "role_class": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "effort": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "families": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ceiling": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "data_assumed_private",
+                  "no_judge",
+                  "registry_stale",
+                  "cost_unknown",
+                  "effort_substituted",
+                  "headroom_assumed",
+                  "daily_spend_unknown",
+                  "factory_table",
+                  "class_raised",
+                  "subscription_waiting",
+                  "defaults_review_due",
+                  "failed_route_unknown"
+                ]
+              },
+              "detail": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "empty_reason": {
+          "enum": [
+            null,
+            "no_route_in_reach",
+            "no_route_for_data",
+            "no_route_for_role_class",
+            "no_route_for_effort",
+            "only_excluded_families",
+            "above_ceiling",
+            "incomplete_measure",
+            "unknown_file_version",
+            "invalid_file",
+            "subscription_exhausted",
+            "registry_stale",
+            "escalation_exhausted"
+          ]
+        },
+        "empty_detail": {
+          "type": "object"
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry",
+            "source_commit",
+            "rules",
+            "file_schema",
+            "policy_digest"
+          ],
+          "properties": {
+            "registry": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source_commit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rules": {
+              "type": "string"
+            },
+            "file_schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "policy_digest": {
+              "type": "string"
+            }
+          }
+        },
+        "prediction_id": {
+          "type": "string",
+          "pattern": "^p-[0-9a-z-]{6,40}$"
+        }
+      },
+      "$defs": {
+        "candidate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "route",
+            "harness",
+            "model",
+            "launch_model",
+            "model_key",
+            "family",
+            "effort",
+            "status",
+            "basis",
+            "class",
+            "currency",
+            "expected_cost_usd",
+            "cost_basis",
+            "first_attempt_only",
+            "reason",
+            "escalation"
+          ],
+          "properties": {
+            "route": {
+              "type": "string"
+            },
+            "harness": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "endpoint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "launch_model": {
+              "type": "string"
+            },
+            "model_key": {
+              "type": "string"
+            },
+            "family": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "provisional",
+                "inherited",
+                "qualified"
+              ]
+            },
+            "basis": {
+              "enum": [
+                "operating_default",
+                "smoke",
+                "qualification"
+              ]
+            },
+            "class": {
+              "enum": [
+                "enumerated",
+                "bounded",
+                "open"
+              ]
+            },
+            "currency": {
+              "enum": [
+                "subscription",
+                "usd"
+              ]
+            },
+            "expected_cost_usd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cost_basis": {
+              "enum": [
+                "measured",
+                "unknown",
+                "subscription"
+              ]
+            },
+            "first_attempt_only": {
+              "type": "boolean"
+            },
+            "avoided": {
+              "type": "boolean"
+            },
+            "second_reader": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "escalation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "route"
+              ],
+              "properties": {
+                "route": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "inherited",
+                    "qualified"
+                  ]
+                },
+                "class": {
+                  "enum": [
+                    "bounded",
+                    "open"
+                  ]
+                },
+                "currency": {
+                  "enum": [
+                    "subscription",
+                    "usd"
+                  ]
+                },
+                "empty_reason": {
+                  "enum": [
+                    "open_class",
+                    "already_escalated",
+                    "no_route_for_role_class",
+                    "no_route_for_effort",
+                    "only_excluded_families",
+                    "above_ceiling",
+                    "subscription_exhausted"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "model-routes.file/1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "registry",
+        "source_commit",
+        "environment",
+        "rules",
+        "policy",
+        "routes"
+      ],
+      "properties": {
+        "schema": {
+          "const": "model-routes.file/1"
+        },
+        "generated": {
+          "const": true
+        },
+        "registry": {
+          "type": "string"
+        },
+        "source_commit": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "string"
+        },
+        "defaults_review_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "harness",
+              "provider",
+              "endpoint",
+              "model",
+              "launch_model",
+              "model_key",
+              "family",
+              "effort",
+              "intent",
+              "currency",
+              "data",
+              "main_session_only",
+              "reach",
+              "grants",
+              "cost"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "harness": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "endpoint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "launch_model": {
+                "type": "string"
+              },
+              "model_key": {
+                "type": "string"
+              },
+              "family": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "intent": {
+                "enum": [
+                  "economy",
+                  "standard",
+                  "careful"
+                ]
+              },
+              "currency": {
+                "enum": [
+                  "subscription",
+                  "usd"
+                ]
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "public",
+                    "private"
+                  ]
+                }
+              },
+              "main_session_only": {
+                "type": "boolean"
+              },
+              "reach": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "checked",
+                  "expires"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "reachable",
+                      "unreachable"
+                    ]
+                  },
+                  "checked": {
+                    "type": "string"
+                  },
+                  "expires": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "roles",
+                    "class",
+                    "status",
+                    "basis",
+                    "expires"
+                  ],
+                  "properties": {
+                    "roles": {
+                      "enum": [
+                        "*",
+                        "code_change",
+                        "review",
+                        "explore",
+                        "plan",
+                        "write_public"
+                      ]
+                    },
+                    "class": {
+                      "enum": [
+                        "enumerated",
+                        "bounded",
+                        "open"
+                      ]
+                    },
+                    "status": {
+                      "enum": [
+                        "candidate",
+                        "provisional",
+                        "inherited",
+                        "qualified",
+                        "failed",
+                        "retired"
+                      ]
+                    },
+                    "basis": {
+                      "enum": [
+                        "operating_default",
+                        "smoke",
+                        "qualification",
+                        null
+                      ]
+                    },
+                    "tasks": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "passed": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "record": {
+                      "type": "string"
+                    },
+                    "tested": {
+                      "type": "string"
+                    },
+                    "expires": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              },
+              "cost": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "list_usd_per_mtok",
+                  "measured"
+                ],
+                "properties": {
+                  "list_usd_per_mtok": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "input",
+                      "output",
+                      "as_of"
+                    ],
+                    "properties": {
+                      "input": {
+                        "type": "number"
+                      },
+                      "output": {
+                        "type": "number"
+                      },
+                      "as_of": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "measured": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "role_group",
+                        "class",
+                        "usd_per_accepted_task",
+                        "accepted_tasks",
+                        "source"
+                      ],
+                      "properties": {
+                        "role_group": {
+                          "enum": [
+                            "code_change",
+                            "review",
+                            "explore",
+                            "plan",
+                            "write_public"
+                          ]
+                        },
+                        "class": {
+                          "enum": [
+                            "enumerated",
+                            "bounded",
+                            "open"
+                          ]
+                        },
+                        "usd_per_accepted_task": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "accepted_tasks": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "source": {
+                          "enum": [
+                            "production",
+                            "qualification"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "$defs": {
+        "class": {
+          "enum": [
+            "enumerated",
+            "bounded",
+            "open"
+          ]
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ceilings": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "per_task_usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "per_day_usd": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "order": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "subscription_first": {
+                  "type": "boolean"
+                },
+                "unknown_cost": {
+                  "enum": [
+                    "warn",
+                    "exclude"
+                  ]
+                }
+              }
+            },
+            "headroom": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "assume_when_absent": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "families": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "exclude": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "avoid": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "stale_file": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "after_days": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "mode": {
+                  "enum": [
+                    "defaults_only",
+                    "warn",
+                    "refuse"
+                  ]
+                }
+              }
+            },
+            "evidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "validity_days": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "defaults": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "review_days": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "qualification": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tasks_per_class": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "pass_min": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "floor": {
+                  "type": "number"
+                },
+                "confidence": {
+                  "type": "number"
+                }
+              }
+            },
+            "gate_exception": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "order": {
+                  "enum": [
+                    "after",
+                    "first"
+                  ]
+                }
+              }
+            },
+            "escalation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                }
+              }
+            },
+            "effort": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fallback": {
+                  "enum": [
+                    "report",
+                    "nearest"
+                  ]
+                }
+              }
+            },
+            "class_floor": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "implement": {
+                  "$ref": "#/$defs/class"
+                },
+                "fix": {
+                  "$ref": "#/$defs/class"
+                },
+                "mechanical": {
+                  "$ref": "#/$defs/class"
+                },
+                "review": {
+                  "$ref": "#/$defs/class"
+                },
+                "explore": {
+                  "$ref": "#/$defs/class"
+                },
+                "plan": {
+                  "$ref": "#/$defs/class"
+                },
+                "write_public": {
+                  "$ref": "#/$defs/class"
+                },
+                "repair": {
+                  "$ref": "#/$defs/class"
+                }
+              }
+            },
+            "review": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "second_reader": {
+                  "enum": [
+                    "on_request",
+                    "never"
+                  ]
+                }
+              }
+            },
+            "verify": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_list_age_days": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "hook": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "off",
+                    "observe",
+                    "deny"
+                  ]
+                },
+                "exempt_agent_types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "model-routes.outcome/1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "kind",
+        "prediction_id",
+        "recorded_at",
+        "environment"
+      ],
+      "properties": {
+        "schema": {
+          "const": "model-routes.outcome/1"
+        },
+        "kind": {
+          "enum": [
+            "resolution",
+            "outcome"
+          ]
+        },
+        "prediction_id": {
+          "type": "string"
+        },
+        "recorded_at": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "task_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request": {
+          "type": "object"
+        },
+        "role_group": {
+          "enum": [
+            "code_change",
+            "review",
+            "explore",
+            "plan",
+            "write_public",
+            null
+          ]
+        },
+        "effective_class": {
+          "enum": [
+            "enumerated",
+            "bounded",
+            "open",
+            null
+          ]
+        },
+        "class_basis": {
+          "enum": [
+            "measure",
+            "review_stakes",
+            "floor",
+            "escalation",
+            null
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "route",
+              "class",
+              "basis",
+              "first_attempt_only"
+            ],
+            "properties": {
+              "route": {
+                "type": "string"
+              },
+              "class": {
+                "enum": [
+                  "enumerated",
+                  "bounded",
+                  "open"
+                ]
+              },
+              "basis": {
+                "enum": [
+                  "operating_default",
+                  "smoke",
+                  "qualification"
+                ]
+              },
+              "first_attempt_only": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "empty_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "route_run": {
+          "type": "string"
+        },
+        "model_served": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort_served": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempt": {
+          "enum": [
+            "first",
+            "repair",
+            "escalation"
+          ]
+        },
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verdict",
+            "failure_class"
+          ],
+          "properties": {
+            "verdict": {
+              "enum": [
+                "pass",
+                "fail",
+                "none"
+              ]
+            },
+            "failure_class": {
+              "enum": [
+                null,
+                "content",
+                "model_limit",
+                "infrastructure"
+              ]
+            }
+          }
+        },
+        "repair_rounds": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tokens": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "duration_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "caller": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "resolution"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "request",
+              "role_group",
+              "effective_class",
+              "class_basis",
+              "candidates",
+              "empty_reason"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "outcome"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "route_run",
+              "attempt",
+              "gate"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "model-routes.owner-wait/1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "id",
+        "kind",
+        "raised_at",
+        "subject",
+        "status"
+      ],
+      "properties": {
+        "schema": {
+          "const": "model-routes.owner-wait/1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "phase_stop",
+            "pilot_result",
+            "paid_round",
+            "default_route_below_floor",
+            "open_class_failure",
+            "routes_file_regeneration",
+            "defaults_review",
+            "hook_activation",
+            "harness_loss",
+            "credential_path_review",
+            "data_policy_change",
+            "ceiling_change",
+            "governance_file_edit",
+            "policy_default",
+            "qualification_choice"
+          ]
+        },
+        "raised_at": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "answered"
+          ]
+        },
+        "answered_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  ]
+}
