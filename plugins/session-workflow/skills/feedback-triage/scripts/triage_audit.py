@@ -89,8 +89,6 @@ _SAME = re.compile(r'same\b', re.IGNORECASE)
 # `unchanged`, or `carried - watch`: the status is the one after it, else the last one set.
 _REPEATS = re.compile(r'(?:unchanged|carried)\b[^\w`*]*', re.IGNORECASE)
 _STATUSES = (*_OPEN_STATUSES, 'shipped', 'declined', 'superseded', 'routed', 'closed')
-# A `superseded` status that names the row that took over.
-_SUCCESSOR = re.compile(r'\b(?:T|E|Q|SW|W)\d')
 _CELL_LIMIT = 160  # the most characters a cut cell of `--table` holds
 _CUT_MARK = ' ...'
 _USAGE = (
@@ -242,9 +240,9 @@ def rows_in(doc: Path) -> list[Row | tuple[str, ...]]:
                     file=sys.stderr,
                 )
             continue
-        if refused:
-            continue
         cells = _cells(line)
+        if refused or not cells:  # a line that is only `|` has none
+            continue
         # Rows are written one cell short with the status still last.
         last = names is None or worded == [len(names) - 1]
         at = len(cells) - 1 if last else worded[0] if worded else None
@@ -308,12 +306,13 @@ _Key = tuple[str, str]
 def _tied(row: Row, own: _Key, lineages: dict[_Key, OpenRow]) -> list[_Key]:
     """The known rows a backlog line names by more than its id: the one of its own key,
     else the ones with its promotion (whole, or as `--table` cuts it), else the ones
-    last set by the doc that a cell after its status names, whole or by its date."""
+    last set by the doc that a cell after its status names, whole or by its full date."""
     if own in lineages:
         return [own]
     known = [(key, lineages[key]) for key in lineages if key[0] == row.row_id]
     told = [key for key, r in known if row.promotion in (r.promotion, _cut(r.promotion))]
-    setters = tuple(cell for cell in map(_plain, row.setters) if cell)
+    cells = map(_plain, row.setters)
+    setters = tuple(cell for cell in cells if re.match(r'\d{4}-\d\d-\d\d\b', cell))
     named = [key for key, r in known if r.doc.startswith(setters)]
     return [key for key in told if key in named] or told or named
 
@@ -374,6 +373,7 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
     A row's home is what the statement that set its status says; where that one
     states none, the newest earlier statement of the row that does; else `-`."""
     unique_from = _UNIQUE_IDS_FROM.get(feedback_dir.resolve().name, {})
+    successor = re.compile(rf'\b(?:{"|".join(unique_from)})\d+[a-z]?\b')
     lineages: dict[_Key, OpenRow] = {}
     unread: list[tuple[int, str, tuple[str, ...]]] = []  # (when, doc, ids)
     read: dict[str, int] = {}  # when a statement of each id was last read
@@ -389,12 +389,12 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
     for doc in sorted(p for p in feedback_dir.glob('*.md') if _is_triage_doc(p)):
         before = dict(lineages)
         # Document order, so an addendum has the last word; but an outcome table on top of
-        # a doc speaks of the rows below it, so its lines wait for them.
+        # a doc speaks of the new rows below it, so its lines wait for them.
         lines = list(enumerate(rows_in(doc)))
         minted = {
             row.row_id: at
             for at, row in reversed(lines)
-            if isinstance(row, Row) and not row.restates
+            if isinstance(row, Row) and not row.restates and key_of(row) not in lineages
         }
         placed = []
         for at, row in lines:
@@ -426,7 +426,7 @@ def _read_open_rows(feedback_dir: Path) -> tuple[list[OpenRow], dict[str, list[t
                 or (
                     is_unique(row)
                     and status.startswith('superseded')
-                    and not _SUCCESSOR.search(row.status)
+                    and not successor.search(row.status)
                 )
             ):
                 continue
@@ -558,9 +558,16 @@ def routed_rows(text: str) -> list[str]:
     block: list[str] | None = None  # a ROUTE OUT cluster: every line to the next heading
     item: list[str] | None = None  # a Routed-out bullet and its indented continuation
     header: str | None = None
+    statuses: list[int] = []  # the status columns of the table being read
+    above = ''
     in_routed = in_fence = False
     for line in text.splitlines():
         stripped = line.strip()
+        if not stripped.startswith('|'):
+            statuses = []
+        elif not statuses and _TABLE_RULE.match(stripped):
+            statuses = [i for i, name in enumerate(_cells(above)) if 'status' in name.lower()]
+        above = stripped
         fence = bool(_FENCE.match(line))
         in_fence = in_fence != fence
         if in_fence or fence:
@@ -578,12 +585,13 @@ def routed_rows(text: str) -> list[str]:
         if block is not None:
             block.append(stripped)
         cells = [_plain(cell) for cell in _cells(stripped)] if stripped.startswith('|') else []
-        # Whatever its header: a routed row that is missed is a report nobody writes.
+        # The status, and the last cell whatever its header: a routed row that is missed is
+        # a report nobody writes.
         if (
             block is None
             and cells
             and _ROW_ID.fullmatch(cells[0])
-            and any(_ROUTED_STATUS.match(cell) for cell in cells[1:])
+            and any(_ROUTED_STATUS.match(cells[i]) for i in (*statuses, -1) if i < len(cells))
         ):
             rows.append([stripped])
             continue

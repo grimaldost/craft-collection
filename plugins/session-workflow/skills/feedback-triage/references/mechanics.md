@@ -68,7 +68,8 @@ of evidence can cite a row id without moving the row. A table of decisions with 
 The promotion comes before the status, and one column states the status. A table with a
 `promotion` or a second status column (`status` and `new status`) after the status is
 refused: stderr names the doc, and the rows of that table neither open nor close
-anything. Put the columns in that order, or keep the new status alone, and run again.
+anything. A status that comes first is refused only when a later column is named
+`promotion`. Put the columns in that order, or keep the new status alone, and run again.
 
 Where an id names one row for good, a later statement of the id moves that row however
 it is worded: `T` from 67 on in craft-collection's folder, and `E`, `Q`, `SW` and `W`
@@ -78,13 +79,14 @@ reworded row is a second row.
 
 A backlog line, one with cells after its status or none before it, is matched to the
 row it carries by its promotion (whole, or as `--table` cuts it), then by the doc its
-`set by` names, then, when it states no promotion, by being the only open row of that
+`set by` names, whole or by its full date (`2026-10-06`), then, when it states no promotion, by being the only open row of that
 id. It changes that row when its status is another; a bare `unchanged` or `carried`, or
 the beginning of the status already there changes nothing, and neither does the status
 the row had before this doc: a pasted line left as printed never undoes a row that
-another table of the doc moves, and stderr does not name it. Rows are read in document
-order, so an addendum has the last word. The one exception is a backlog line tied to no known row by its promotion
-or its `set by`, above a table that states a new row of the same id: it waits for that
+another table of the doc moves, and stderr does not name it; to reopen a row in the
+doc that closed it, qualify its status (`proposed - reopened`). Rows are read in
+document order, so an addendum has the last word. The one exception is a backlog line
+tied to no known row by its promotion or its `set by`, above a table that states a new row of the same id: it waits for that
 row, since an outcome table on top of a doc speaks of the rows below it.
 
 `shipped`, `declined`, `superseded`, `routed` and `closed` close a row. An open row

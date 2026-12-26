@@ -183,8 +183,8 @@ tagged.
   an optional lower-case letter, where only `T<n>` rows were read. A feedback folder now
   lists more open rows than before. keel's `E`, `Q`, `SW` and `W` rows are keyed by id, as
   craft-collection's `T` rows from 67 are; every other pair is still keyed by id and
-  description. A `superseded` status closes an id-keyed row only when it names a `T`, `E`,
-  `Q`, `SW` or `W` id, and `waiting` is an open status. Rows sort by prefix, number and
+  description. A `superseded` status closes an id-keyed row only when it names an id that
+  is keyed by id in that folder, and `waiting` is an open status. Rows sort by prefix, number and
   letter. The skill's status vocabulary lists `waiting`. A row of any prefix whose status
   opens "routed" is a routed row, so `coverage` run again on an older document can report route-outs it did not read before.
 - **A status is read under the table's `status` header** (T410a), where the last cell was
