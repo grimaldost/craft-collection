@@ -1887,25 +1887,26 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
         assert remote == [], remote
 
 
+def _setx_flood(scale: int) -> tuple[str, int]:
+    """1,800 `setx` acts and a long tail, 96 KB, each part `scale` times; and how many acts."""
+    acts = 1800 * scale
+    setx = ''.join(f'setx A{k} 1;' for k in range(acts))
+    return setx + '\n' + '! ' * (37000 * scale) + 'git config --global user.name foo', acts
+
+
 def test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone():
     """18,000 `setx` acts and a long tail (981 KB): the 0.31.0 hook denied in 7.5 to 9.8 s and
     68e650c passed 10 s in 12 of 12 runs, as the new reader's 1.3 to 1.8 s came on top
     (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
     now decides first, so the new reader does not run here.
 
-    Held by state, not by time: the deny holds each act that the 0.31.0 reader found, that
-    reader read the whole command once, and the new reader was never called. One pass of the
-    0.31.0 reader takes most of the hook's 10 s on such a flood, so a second pass could time the
-    hook out, and a hook that times out decides nothing. Which reader runs, and how often, does
-    not depend on how many acts there are, so the flood is a tenth of that one. No budget or
-    ceiling is set, so a slow 0.31.0 reader cannot be what kept the new reader from running."""
-    acts = 1800
-    command = (
-        ''.join(f'setx A{k} 1;' for k in range(acts))
-        + '\n'
-        + '! ' * 37000
-        + 'git config --global user.name foo'
-    )
+    Held by state, not by time: the log holds a deny for each act that the 0.31.0 reader found
+    and the reason names the first and the last, that reader read the whole command once, and
+    the new reader was never called. A second pass of the 0.31.0 reader is work that cannot
+    change the verdict. Which reader runs, and how often, does not depend on how many acts there
+    are, so the flood is a tenth of that one. No budget or ceiling is set, so a slow 0.31.0
+    reader cannot be what kept the new reader from running."""
+    command, acts = _setx_flood(1)
     counting = _CountingReader([])
     frozen = gate._frozen_reader()
     passes: list[str] = []
@@ -1921,11 +1922,60 @@ def test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone():
         _frozen_reader(types.SimpleNamespace(shell_acts=noted)),
         _new_reader(counting),
     ):
-        _denied(_hook(box, command))
+        reason = _denied(_hook(box, command))
         log = box.log()
     assert counting.calls == [], len(counting.calls)
     assert passes == [command], [len(text) for text in passes]
     assert _decisions(log).count((3, 'deny')) == acts, len(log)
+    assert 'setx A0;' in reason and f'setx A{acts - 1})' in reason, len(reason)
+
+
+def test_a_flood_of_981_kb_is_denied_by_the_hook_run_as_a_process():
+    """The whole flood goes in on the hook's stdin and the deny comes back on its stdout. A
+    payload that is not read to its end is not JSON, and the hook then lets the act run with no
+    output: a bounded read of stdin shows only on a command longer than the bound."""
+    command, acts = _setx_flood(10)
+    tmp, box = _sandbox()
+    with tmp:
+        proc = box.bash(command)
+        assert proc.stdout, 'the hook let the command run with no output'
+        reason = _denied(proc)
+    assert 'setx A0;' in reason and f'setx A{acts - 1})' in reason, len(reason)
+
+
+def test_many_denied_acts_are_decided_in_work_linear_in_their_number():
+    """Deciding, logging and naming each act takes a fixed work per act, whoever read it.
+
+    The 0.31.0 reader is replaced by one that returns n acts at once, then 2n, and the work of
+    the whole hook is counted: the loop iterations and the comparisons of two acts, which a list
+    search (`act in denied`) makes in C, out of the loop count's sight. Each at most doubles
+    (`_work_is_linear` says why two). The names have one length, since a name is read by
+    character: `V999` and `V1999` would not cost the same."""
+
+    def work_of(n: int) -> tuple[int, int]:
+        acts = [gate.Act(3, 'shell', f'V{k:04}', f'setx V{k:04}') for k in range(n)]
+        real, compared = gate.Act.__eq__, 0
+
+        def counted(one, other):
+            nonlocal compared
+            compared += 1
+            return real(one, other)
+
+        tmp, box = _sandbox(inproc=True)
+        with tmp, _frozen_reader(_FakeReader(acts)):
+            box.prompt(GO_ON)
+            gate.Act.__eq__ = counted
+            try:
+                with _counting_work(most=math.inf) as work:
+                    reason = _denied(_hook(box, 'echo ok'))
+            finally:
+                gate.Act.__eq__ = real
+        assert f'setx V{n - 1:04})' in reason, len(reason)
+        return work.total, compared
+
+    half, whole = work_of(1000), work_of(2000)
+    assert whole[0] >= 2000, whole
+    assert all(b <= 2 * a for a, b in zip(half, whole, strict=True)), (half, whole)
 
 
 # Loop iterations of Python code that one deadline check of the new reader may cover. A pass
@@ -1965,7 +2015,7 @@ class _Work:
     def __init__(self, most: float) -> None:
         self.most = most  # the loop iterations between two checks that stop the reader
         self.checks = 0
-        self.total = 0  # loop iterations in the whole block
+        self.total = 0  # loop iterations in the block, `_ONE_UNIT_PASSES` left out
         self.since = 0  # loop iterations since the last check
         self.largest = 0  # the most loop iterations between two checks (start and end count)
         self.cpu = [time.thread_time()]
@@ -2059,9 +2109,9 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
 class _Searches:
     """A stand-in for one of the gate's compiled patterns that notes, for each `search` and each
     `finditer` (a scan of the span to its end), the span it reads and the number of deadline
-    checks made before it (`_Work.checks`). `match` and `fullmatch` try one start and are passed
-    on without a note. The stand-in has no other method (`findall`, `sub`, `split`), so a search
-    made through one raises AttributeError and is not missed in silence."""
+    checks made before it (`_Work.checks`). `match` and `fullmatch` are passed on without a note,
+    so one that reads to the end of the text at each call goes unseen. The stand-in has no other
+    method (`findall`, `sub`, `split`), so a search made through one raises AttributeError."""
 
     def __init__(self, pattern: re.Pattern, work: _Work) -> None:
         self.pattern = pattern
@@ -2163,18 +2213,21 @@ class _WordCopies:
         self.word, self.length = word, len(word)
 
 
-def _characters_read(searches: _Searches, command: str) -> int:
-    """The most characters the noted searches of one part of `command` (a word) can read.
+def _characters_read(searches: _Searches) -> int:
+    """The most characters the noted searches can read, with one exception (`_SETENV`).
 
     A search tries a match at each character of its span, and an attempt reads no further than
     the pattern's longest match: a pattern of bounded width reads at most span times width, and
     one with an open repeat (`[^x]*?name`) up to the span again from each character. The width
     is the one `re`'s own parser computes; it leaves out what a lookaround reads, one character
-    in the patterns the reader searches a word with. A search of the whole command is left out:
-    `_SETENV`'s width has no bound (`\\s*`), but an attempt ends at once where no `[` stands."""
-    width = re_parser.parse(searches.pattern.pattern, searches.pattern.flags).getwidth()[1]
-    spans = [span for span, _ in searches.calls if span < len(command)]
-    return sum(span * min(width, span) for span in spans)
+    in the patterns the reader searches a word with. `_SETENV`, searched over the whole command,
+    is counted at one character per start: its width has no bound (`\\s*`), but an attempt goes on
+    only from a `[`."""
+    pattern = searches.pattern
+    width = re_parser.parse(pattern.pattern, pattern.flags).getwidth()[1]
+    if pattern is gate._SETENV:
+        width = 1
+    return sum(span * min(width, span) for span, _ in searches.calls)
 
 
 def _denied_with_work(command: str) -> dict[str, int]:
@@ -2182,7 +2235,7 @@ def _denied_with_work(command: str) -> dict[str, int]:
 
     The 0.31.0 reader is replaced by one that finds nothing, so the hook's own entry (`main`)
     must call the new reader, and the deny is that reader's. The work is counted inside that
-    call: loop iterations (`_Work`), characters searched in a word (`_characters_read`) and
+    call: loop iterations (`_Work`), characters searched (`_characters_read`) and
     characters written into words (`_WordCopies`). Budget and ceiling are infinite, so no clock
     can cut the reading short and lower a count. Each reader is called once."""
     counts: list[dict[str, int]] = []
@@ -2202,7 +2255,7 @@ def _denied_with_work(command: str) -> dict[str, int]:
         counts.append(
             {
                 'loop iterations': work.total,
-                'characters searched': sum(_characters_read(s, text) for s in searches.values()),
+                'characters searched': sum(_characters_read(s) for s in searches.values()),
                 'characters written': copies.copied,
             }
         )
@@ -2230,7 +2283,9 @@ def _work_is_linear(build, size: int) -> None:
     The bound of two is not tuned: a pass that does a fixed work per item, `a * n`, and a fixed
     work `b` for the rest of the command does `2 * a * n + b` on twice the items, which is not
     above `2 * (a * n + b)`. A pass over the whole input for each item does four times the work.
-    Each count is also at least `size`, so a spy that no longer sees the pass fails the test."""
+    Each count is also at least `size`. That floor catches a blind spy only for the characters
+    written: `scan`'s own loop reaches it for the loop iterations, and one search of the whole
+    command for the characters searched, whatever else goes unseen."""
     half, whole = (_denied_with_work(build(n)) for n in (size // 2, size))
     assert min(whole.values()) >= size, whole
     grown = {name: (half[name], n) for name, n in whole.items() if n > 2 * half[name]}
@@ -2641,6 +2696,8 @@ if __name__ == '__main__':
     test_the_shell_write_arm_compares_unc_and_device_paths_as_text()
     test_the_0_31_0_reader_compares_unc_and_device_paths_as_text()
     test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone()
+    test_a_flood_of_981_kb_is_denied_by_the_hook_run_as_a_process()
+    test_many_denied_acts_are_decided_in_work_linear_in_their_number()
     test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
