@@ -152,7 +152,7 @@ def test_the_ranking_reads_old_and_new_entries_as_one_count():
 
 def test_a_live_track_is_never_offered_for_folding():
     with rig() as r:
-        r.write(TRACKS, pad=7_400)
+        r.write(TRACKS, pad=8_000)
         text = r.size_warning()
         assert 'in review' not in text and 'drafting' not in text, text
         assert 'Fold candidates: none in the Cursor' in text, text

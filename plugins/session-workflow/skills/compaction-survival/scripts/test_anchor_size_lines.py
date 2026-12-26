@@ -131,6 +131,30 @@ def test_text_above_the_first_heading_has_a_line_unless_it_is_the_frontmatter_al
     assert '(preamble): 15' in head_fit('---\nnever: shut'), 'a block left open hides nothing'
 
 
+def test_a_blank_first_line_costs_neither_the_warning_nor_a_line():
+    for blank in ('\n', '\f\n', '  \n\n'):
+        head = blank + _head(ONE_TRACK, 7_600)[len(FRONT) :] + 'x' * 100
+        lines = head_fit(head)
+        assert lines[1] == 'Mission: 913', (blank, lines[:3])
+        assert 'Mission: 913' in warning(head), blank
+
+
+def test_the_largest_sections_are_named_and_the_rest_counted():
+    # 16: the most that a real HEAD of under 30,000 characters had.
+    def head(sections: int) -> str:
+        blocks = [f'## S{n}\n{"y" * (100 + n)}' for n in range(sections - 1, 0, -1)]
+        blocks.insert(3, '## Cursor\n- [1] go')
+        return '\n'.join(blocks)
+
+    lines = head_fit(head(16))
+    assert lines[16].startswith('S1: ') and not any(x.startswith('and ') for x in lines), lines
+    lines = head_fit(head(21))
+    names = [x.split(':')[0] for x in lines[1:17]]
+    want = ['S20', 'S19', 'S18', 'Cursor'] + [f'S{n}' for n in range(17, 5, -1)]
+    assert names == want, 'the largest and the Cursor, in document order: ' + str(names)
+    assert lines[17] == 'and 5 more', lines
+
+
 def test_the_longest_entry_of_the_cursor_is_named_by_id_with_its_size():
     entry = '- [7] short bullet\n  and a long line of the same entry, indented under it'
     for cursor, named in (
@@ -184,9 +208,18 @@ def test_near_the_budget_the_warning_names_entries_and_repeats_none_of_their_tex
     assert 'closed' not in text and 'detail of the work' not in text, text
     assert '[1], [2], [3], [4], [5]' in text, 'oldest first, by id: ' + text
     assert '[9]' not in text.split('Fold candidates')[1], 'the newest is never offered'
-    assert 'Fold candidates: none in the Cursor.' in warning(_head(TRACKS, 7_600))
-    text = warning(_head(NO_IDS, 7_600, LONG))
-    assert 'Fold candidates: the Cursor has no `- [N]` entries to rank.' in text, text
+
+
+def test_with_nothing_to_rank_the_warning_still_says_where_to_move_text():
+    where = 'entries to rank; move finished text below `<!-- anchor:tail -->`.'
+    for cursor, opening in (
+        (TRACKS, 'No `- [N]` '),
+        (NO_IDS, 'No `- [N]` '),
+        ('phase 2\n', 'No `- [N]` '),
+        ('- [4] the only one\n', 'No older `- [N]` '),
+    ):
+        text = warning(_head(cursor, 7_600))
+        assert opening + where in text.splitlines(), text
 
 
 def test_over_the_budget_the_warning_repeats_the_text_of_the_fold_candidates():
@@ -208,11 +241,11 @@ def test_a_long_entry_alone_warns_of_nothing():
 
 def test_near_the_budget_the_warning_is_shorter_than_it_was():
     # The length of the warning that the version before this change printed for the same
-    # anchor, measured by running it.
+    # anchor, measured by running it. A Cursor of several tracks is not here: that warning
+    # repeated no text, so the section lines make it longer (319 characters, now 353).
     for name, before, cursor, sections in (
         ('one track', 401, ONE_TRACK, SECTIONS),
         ('many steps', 817, MANY_STEPS, SECTIONS),
-        ('several tracks', 319, TRACKS, {**SECTIONS, 'Parallel tracks': 300}),
         ('long headings, no ids', 346, NO_IDS, LONG),
     ):
         now = len(warning(_head(cursor, 7_600, sections)))

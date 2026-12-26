@@ -67,12 +67,13 @@ tagged.
 - **The size output of an anchor says what to shorten** (T432a). `--head-fit` and the
   warning after a write print one line per HEAD section with its size in characters, a
   long heading cut to 18, and the Cursor's line names its longest entry by id with its
-  size. The warning repeats the text of an entry only when the head is over the budget.
-  Inside the last 10% it names the entries to fold by id, and it no longer prints there
-  that the tail is on disk, that no section is reserved, that nothing would drop, or how
-  to fold a Cursor with nothing to rank, so it is shorter than it was: 401 characters
-  became 320, 817 became 337, 319 became 313 and 346 became 305 on the four fixtures of
-  its test. Over the budget it is longer than before. No size of a section or an entry
+  size. Past 16 sections the Cursor and the largest of the others keep their lines and
+  the rest are counted. The warning repeats the text of an entry only when the head is
+  over the budget. Inside the last 10% it names the entries to fold by id, says where to
+  move text when there is none to rank, and no longer prints that the tail is on disk,
+  that no section is reserved or that nothing would drop. On the fixtures of its test 401
+  characters became 320, 817 became 337 and 346 became 322; with several tracks, where no
+  text was repeated, 319 became 353. Over the budget it is longer than before. No size of a section or an entry
   is judged, since nothing measured a limit. The README and `/anchor` say so. Taken out
   of `/anchor`: the anecdote of the head counted by hand; of the reference: the second
   mention of why a restart after a crash gets a pointer.

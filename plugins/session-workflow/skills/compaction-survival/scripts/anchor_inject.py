@@ -115,6 +115,9 @@ DORMANT_AFTER_S = 72 * 3600  # --list-dormant threshold: still active, long unto
 MAX_NAMED_OPEN = 5  # cap the multi-track warning's name list; count the rest
 MAX_NAMED_DROPPED = 6  # cap the dropped-section name list the same way
 MAX_SECTION_NAME_CHARS = 18  # clip a long heading in the size lines, the dots included
+# Size lines printed. Of 172 real files, the 168 with a HEAD under 30,000 characters had
+# at most 16 sections; the other four had 36 to 280, in 98,000 characters and more.
+MAX_SECTION_LINES = 16
 # A HEAD section boundary. Order is priority: the budget is spent top-down and
 # the first section that does not fit ends the injection, so what an author
 # writes first is what survives a cut — the cursor excepted, which `fit_head`
@@ -1056,8 +1059,11 @@ def longest_entry(cursor_lines: list[str]) -> tuple[str, int] | None:
     return max(entries, key=lambda e: e[1], default=None)
 
 
-def _is_only_frontmatter(block: str) -> bool:
-    """True for a closed frontmatter block with nothing but blank lines after it."""
+def _is_blank_or_frontmatter(block: str) -> bool:
+    """True for a blank block, and for a closed frontmatter block with nothing but blank
+    lines after it."""
+    if not block.strip():
+        return True
     lines = block.splitlines()
     close = len(_frontmatter_lines(block)) + 1
     closed = lines[0].strip() == '---' and len(lines) > close
@@ -1068,24 +1074,33 @@ def section_lines(head: str) -> list[str]:
     """One line per HEAD section, in document order: its heading and its size in
     characters, the heading included. The first cursor section's line also names its
     longest entry by id. The text above the first heading gets a line only when it holds
-    more than the frontmatter. No size is judged here: nothing measured a limit for a
+    more than the frontmatter. Past MAX_SECTION_LINES the cursor and the largest of the
+    others keep their lines and the rest are counted: a document parked in the folder can
+    have hundreds of headings. No size is judged here: nothing measured a limit for a
     section or an entry."""
     out = []
+    weights = []  # what a line is kept by: the size, the cursor above all
     cursor_seen = False
     for name, block in split_sections(head):
-        if not name and _is_only_frontmatter(block):
+        if not name and _is_blank_or_frontmatter(block):
             continue
+        weights.append(len(block))
         shown = name or '(preamble)'
         if len(shown) > MAX_SECTION_NAME_CHARS:
             shown = shown[: MAX_SECTION_NAME_CHARS - 3] + '...'
         line = f'{shown}: {len(block)}'
         if _is_cursor_section(name) and not cursor_seen:
             cursor_seen = True
+            weights[-1] = len(head) + 1
             longest = longest_entry(block.splitlines()[1:])
             if longest:
                 line += f' (longest [{longest[0]}]: {longest[1]})'
         out.append(line)
-    return out
+    if len(out) <= MAX_SECTION_LINES:
+        return out
+    by_weight = sorted(range(len(out)), key=lambda i: weights[i], reverse=True)
+    kept = sorted(by_weight[:MAX_SECTION_LINES])
+    return [out[i] for i in kept] + [f'and {len(out) - len(kept)} more']
 
 
 def head_fit_lines(text: str) -> list[str]:
@@ -1783,12 +1798,20 @@ def build_post_write_warning(anchor: Path, text: str) -> str:
     elif candidates:
         ids = ', '.join(f'[{entry_id(line)}]' for line in candidates)
         lines.append(f'Fold candidates, oldest first (move below {TAIL_MARKER}): {ids}')
+    elif not over:
+        older = '' if newest_step(head) is None else 'older '
+        lines.append(
+            f'No {older}`- [N]` entries to rank; move finished text below `{TAIL_MARKER}`.'
+        )
     elif _cursor_has_only_bullets_without_id(head):
-        how = f'; move its finished entries below {TAIL_MARKER}' if over else ''
-        lines.append(f'Fold candidates: the Cursor has no `- [N]` entries to rank{how}.')
+        lines.append(
+            'Fold candidates: the Cursor has no `- [N]` entries to rank; '
+            f'move its finished entries below {TAIL_MARKER}.'
+        )
     else:
-        how = f'; move resolved history below {TAIL_MARKER}' if over else ''
-        lines.append(f'Fold candidates: none in the Cursor{how}.')
+        lines.append(
+            f'Fold candidates: none in the Cursor; move resolved history below {TAIL_MARKER}.'
+        )
     lines.append('</anchor-size-warning>')
     return '\n'.join(lines)
 
