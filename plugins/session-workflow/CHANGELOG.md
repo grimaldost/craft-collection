@@ -273,12 +273,15 @@ tagged.
   does not start, is killed at its 10 s or gets an input it cannot decode.
 - **The owner-acts gate: a typed prompt that quotes a message of another session clears the
   record.** A marker of such a message in the first 500 characters made the whole prompt read
-  as automatic, so a withdrawal beside it did not count. When the marker does not open the
-  prompt, past its reminder blocks, the gate now clears the record and logs `prompt-discarded`.
+  as automatic, so a withdrawal beside it did not count; a pasted task notification, system
+  notification or side-session event was stored as the owner's words and could authorize. When
+  the marker does not open the prompt, past its reminder blocks, the gate now clears the record,
+  logs `prompt-discarded`, and says in the refusal to repeat the authorization without the quote.
   A prompt that opens with the quote is still taken for the harness's.
 - **The owner-acts gate's log no longer holds the owner's sentence**, where a variable's value
   may stand. An allow line's `sentence` is now only the words that name the act's object, and a
-  key loses what follows `=` and a URL's user and password.
+  key loses what follows `=` and a URL's user and password. Lines that earlier versions wrote
+  still hold the sentence; delete `log.ndjson` if one held a value.
 - **A `harness` or `command` prompt that is missing or is not text** clears the record and is
   logged as `prompt-discarded`, as an unrecognized origin is; before, the earlier authorization
   stayed. The line says why in a new field, `why`. Such a prompt with no `session_id`, or one
