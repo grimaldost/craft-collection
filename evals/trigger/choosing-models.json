@@ -1,11 +1,11 @@
 [
   { "query": "Which Claude model should I use for this agent?", "should_trigger": true, "note": "absorbed from choosing-tools' near-miss — the canonical capacity ask" },
-  { "query": "Score these five series tasks and pick the cheapest viable tier for each.", "should_trigger": true, "note": "batch scoring at series-authoring time" },
+  { "query": "Score these five series tasks and pick the cheapest viable tier for each.", "should_trigger": true, "note": "a batch of tasks at series-authoring time" },
   { "query": "Is Haiku enough for this refactor task, or do we need Sonnet?", "should_trigger": true, "note": "tier-sufficiency question, family-alias vocabulary" },
   { "query": "What tier should this PR run at in the series config?", "should_trigger": true, "note": "governance-block emission" },
   { "query": "I'm spawning three subagents for this sweep — which model should each get?", "should_trigger": true, "note": "per-spawn dispatch at delegation time" },
   { "query": "Set the model and effort for the workflow agents in this pipeline.", "should_trigger": true, "note": "two-knob output on the workflow surface" },
-  { "query": "Does this task really need Opus, or will a cheaper model under the gate do?", "should_trigger": true, "note": "oracle-context downshift question" },
+  { "query": "Does this task really need Opus, or will a cheaper model under the gate do?", "should_trigger": true, "note": "whether a gate admits a cheaper model" },
   { "query": "Should this review panel run on Opus or is Sonnet fine for the stakes?", "should_trigger": true, "note": "review ladder sizing by stakes" },
 
   { "query": "What does Opus cost per million tokens?", "should_trigger": false, "note": "near-miss: model fact (price) — platform model reference (claude-api)" },
