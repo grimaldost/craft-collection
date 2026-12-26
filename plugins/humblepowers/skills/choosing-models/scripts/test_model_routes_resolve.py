@@ -535,7 +535,8 @@ case('1 an unreachable route leaves, the other stays', request(),
 case('1 a reach entry that expired yesterday', request(),
      table(route('a', reach={'expires': '2027-01-11'}), route('b')),
      models=['b'], excluded={'reach': 1})
-case('1 a reach entry in its last day', request(), table(route('a', reach={'expires': '2027-01-12'})),
+case('1 a reach entry in its last day', request(),
+     table(route('a', reach={'expires': '2027-01-12'})),
      models=['a'])
 case('1 main session only, asked for a subagent', request(),
      table(route('a', main_session_only=True)), reason='no_route_in_reach', excluded={'reach': 1})
@@ -688,7 +689,8 @@ case('4 gated: not below the floor of the role', request(of('fix', **GATED)), ta
 case('4 gated: one below, above the floor', request(of('fix', 'open', **GATED)),
      table(route('mid')), models=['mid'], first_only=['mid'])
 READING = grant(status='provisional', roles='review')
-case('4 gated review: a provisional grant is not listed unless asked', request(of('review', **GATED)),
+case('4 gated review: a provisional grant is not listed unless asked',
+     request(of('review', **GATED)),
      table(route('a', READING)), reason='no_route_for_role_class', excluded={'role_class': 1})
 
 # Step 4, the second reader.
@@ -705,6 +707,8 @@ case('4 no second reader below bounded', request(SECOND),
 case('4 no second reader by a grant for code', request(SECOND),
      table(route('a', grant(status='provisional', roles='code_change'))),
      reason='no_route_for_role_class', excluded={'role_class': 1})
+case('4 a grant below the class is no second reader', request({**SECOND, 'public': True}),
+     table(route('a')), reason='no_route_for_role_class', excluded={'role_class': 1})
 case('4 review.second_reader never', request(SECOND), table(route('a', READING)),
      '[review]\nsecond_reader = "never"\n',
      reason='no_route_for_role_class', excluded={'role_class': 1})
@@ -1119,6 +1123,14 @@ def test_a_request_refused_at_step_0():
         ('another version', request(), newer, None, 'unknown_file_version', {'file': 'routes'}),
         ('a broken file', request(), table(1), None, 'invalid_file', {'file': 'routes'}),
         (
+            'a file whose date is none',
+            request(),
+            table(route('a'), registry='soon'),
+            None,
+            'invalid_file',
+            {'file': 'routes'},
+        ),
+        (
             'an unknown policy key in the file',
             request(),
             table(route('a'), policy={'speed': {}}),
@@ -1383,6 +1395,7 @@ def test_exit_codes_of_resolve():
             ('Latin-1', [], b'{"a": "\xe3"}'),
             ('half a surrogate pair', [], b'{"a": "\\ud800"}'),
             ('a request file that is absent', ['--request', absent], good),
+            ('an absent file with a name beyond ASCII', ['--request', absent + '\u00e9'], good),
             ('a clock in another form', ['--now', '2027-01-12'], good),
             ('a clock that is no time', ['--now', '2027-02-30T00:00:00Z'], good),
             ('an unknown option', ['--fast'], good),
