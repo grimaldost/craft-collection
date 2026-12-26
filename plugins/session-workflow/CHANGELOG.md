@@ -6,7 +6,7 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
-## [Unreleased]
+## [0.34.0] - 2026-12-26
 
 ### Added
 
@@ -49,6 +49,35 @@ tagged.
   Line endings, a byte-order mark and every other byte stay.
   The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
   exception.
+- **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
+  answered and withdrawn, the headings and courtesies that left at a prompt, the shorter text
+  of two joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
+  message, from a record outside the cap on events. It also prints the `maybe answered`
+  hints: a statement that reads like the answer to an ask the message left out, which changes
+  nothing. A character the console cannot encode is escaped.
+- **The series guard watches for a leading `cd` out of the start folder** (T431a). In the
+  Bash tool a `cd` outside parentheses can become the session's folder. A call named `Bash`
+  that opens with a `cd` out of the folder the session started in is now logged as
+  `observe-deny`, with `rule` set to `leading-cd` and no path, and nothing is printed.
+  `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the rule refuse the call and name the two
+  forms that work: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`; `=0` turns it
+  off, and any other value observes. It observes by default because, replayed over 253
+  recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those (29%) had
+  moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
+  `=observe` keeps both from refusing.
+  - Each opening `cd` is read in turn, and folders are compared by whole names, as written
+    and after links are resolved, a network path only as written. A `cd` inside the start
+    folder or the session's current folder passes, and so do `cd` alone, a target the text
+    does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
+    `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
+    PowerShell and calls from another harness are not judged.
+  - A call made inside a subagent passes and is not logged. All 3,993 foreground subagent
+    calls replayed that opened with a `cd` elsewhere left the folder unchanged. The field that
+    tells them apart, `agent_id`, is read from the hooks documentation; it was not seen in a
+    captured payload.
+  - The series rule, its default and its log lines are unchanged; four of its tests, which
+    open with a `cd` to another repository, now start in a folder that holds both. Nothing was
+    taken out.
 
 ### Changed
 
@@ -124,54 +153,6 @@ tagged.
   mode by default, and a ledger of an earlier version loads as it is.
   Taken out: the reset of the list at an owner-typed prompt, and two shared words as proof
   that two asks are the same.
-
-### Added
-
-- **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
-  answered and withdrawn, the headings and courtesies that left at a prompt, the shorter text
-  of two joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
-  message, from a record outside the cap on events. It also prints the `maybe answered`
-  hints: a statement that reads like the answer to an ask the message left out, which changes
-  nothing. A character the console cannot encode is escaped.
-- **The series guard refuses a leading `cd` out of the start folder** (T431a). In the Bash
-  tool a `cd` outside parentheses can become the session's folder. A call named `Bash` that
-  opens with a `cd` out of the folder the session started in is now denied, and the reason
-  names the two forms that work: `git -C <folder> ...` and `( cd <folder> && <command> )`.
-  Each opening `cd` is read in turn, and folders are compared by whole names, as written and
-  after links are resolved. A `cd` inside the start folder or the session's current folder
-  passes, and so do `cd` alone, a target the text does not give, and a `cd` that runs in a
-  subshell, a pipeline or the background, `run_in_background` calls included. PowerShell and
-  calls from another harness are not judged. The switch is the guard's own:
-  `SESSION_WORKFLOW_SERIES_GUARD=0` turns both rules off, and `=observe` logs
-  `observe-deny`. A refusal logs one line with `rule` set to `leading-cd` and no path. The
-  series rule and its log lines are unchanged; four of its tests, which open with a `cd` to
-  another repository, now start in a folder that holds both. Nothing was taken out.
-- **The series guard watches for a leading `cd` out of the start folder** (T431a). In the
-  Bash tool a `cd` outside parentheses can become the session's folder. A call named `Bash`
-  that opens with a `cd` out of the folder the session started in is now logged as
-  `observe-deny`, with `rule` set to `leading-cd` and no path, and nothing is printed.
-  `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the rule refuse the call and name the two
-  forms that work: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`; `=0` turns it
-  off, and any other value observes. It observes by default because, replayed over 253
-  recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those (29%) had
-  moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
-  `=observe` keeps both from refusing.
-  - Each opening `cd` is read in turn, and folders are compared by whole names, as written
-    and after links are resolved, a network path only as written. A `cd` inside the start
-    folder or the session's current folder passes, and so do `cd` alone, a target the text
-    does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
-    `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
-    PowerShell and calls from another harness are not judged.
-  - A call made inside a subagent passes and is not logged. All 3,993 foreground subagent
-    calls replayed that opened with a `cd` elsewhere left the folder unchanged. The field that
-    tells them apart, `agent_id`, is read from the hooks documentation; it was not seen in a
-    captured payload.
-  - The series rule, its default and its log lines are unchanged; four of its tests, which
-    open with a `cd` to another repository, now start in a folder that holds both. Nothing was
-    taken out.
-
-### Changed
-
 - **The anchor reference states facts with their source, one line per track and one line
   per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
   clock in ISO form, and a fact about external state carries the time and source it was
@@ -269,20 +250,6 @@ tagged.
   when a reload still serves the old version; the docstring of `stale_body_lines` says where
   to read the first and holds the other two.
 
-### Removed
-
-- The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
-  counts by document the table rows that open with an id and change nothing though they may
-  mean to, and prints their ids, each once and with lists and ranges such as `T7a/b` and
-  `B18-B26` spelled out: several ids in one cell, a status that does
-  not begin with a letter, an open status in any cell under no status header, a backlog
-  line that matches several rows or states the promotion of none, an unknown status on a
-  row that is not closed, or on a closed one when it names an open status, and an open
-  status left as printed on a row the document closes. An id that a later statement reads
-  is left out, even when, where ids can repeat, that statement is of another row. In `references/mechanics.md`, the `T<n>`
-  limit on routed status rows.
-- From the opening of `compaction-survival`'s body, "not only in the context window" and
-  "is small", to make room for the one-track limit.
 ### Fixed
 
 - **The owner-acts gate: a prompt it could not store leaves no earlier authorization behind.**
@@ -306,6 +273,21 @@ tagged.
   change, which every Claude Code id is, keeps its file name.
 - **The origin in the log and in the refusal is ASCII**, so a line separator or a control
   character in it (U+0085, U+2028, U+2029, U+007F and others) is written as its escape.
+
+### Removed
+
+- The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
+  counts by document the table rows that open with an id and change nothing though they may
+  mean to, and prints their ids, each once and with lists and ranges such as `T7a/b` and
+  `B18-B26` spelled out: several ids in one cell, a status that does
+  not begin with a letter, an open status in any cell under no status header, a backlog
+  line that matches several rows or states the promotion of none, an unknown status on a
+  row that is not closed, or on a closed one when it names an open status, and an open
+  status left as printed on a row the document closes. An id that a later statement reads
+  is left out, even when, where ids can repeat, that statement is of another row. In `references/mechanics.md`, the `T<n>`
+  limit on routed status rows.
+- From the opening of `compaction-survival`'s body, "not only in the context window" and
+  "is small", to make room for the one-track limit.
 
 ## [0.33.0] - 2026-12-23
 
