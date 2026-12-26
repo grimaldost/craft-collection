@@ -5,22 +5,22 @@ description: "Evidence before completion claims: identify the command that would
 
 # Verification Before Completion
 
-Evidence before claims — a **rigid** skill. The bright line: **a
-completion claim is made only after the command that proves it has run in
-this session and its output has been read.**
+A **rigid** skill. The bright line: **a completion claim is made only after
+the command that proves it has run in this session and its output has been
+read.**
 
 ## The gate
 
 Before stating any status — done, fixed, passing, ready, complete:
 
 1. **Identify** the command that would prove the claim.
-2. **Run it**, fresh and in full — not a remembered result or partial check.
+2. **Run it**, fresh and in full.
 3. **Read** the output: exit code, counts, failures, warnings. (`$?` is the
    LAST command's exit code — read it right after the bare command, never
    after a pipe; capture output to a file instead.)
 4. **State the result that the output supports.** Confirmed → the claim, with
-   the evidence. Refuted → the actual state, with the output. A true "still
-   failing" is a better deliverable than a false "done".
+   the evidence. Refuted → the actual state, with the output. Not run → say
+   so, and why. That is never "done", nor leave to skip a check that could run.
 
 ## What claims require
 
@@ -31,67 +31,57 @@ Before stating any status — done, fixed, passing, ready, complete:
 | Build succeeds | Build command: exit 0 | Linter passing, logs looking fine |
 | Bug fixed | Symptom re-tested gone **and** a regression test that red-greens | Symptom gone, no test left behind |
 | Regression test works | Red-green verified (below) | The test passing once |
-| Delegated work done | The diff inspected, checks re-run | The agent's success report |
-| Requirements met | Line-by-line check against the plan | Tests passing |
-| Artifact ships right (wheel, image, bundle) | The built artifact inspected directly | A green editable/CI run — it may never build it |
+| Delegated work done | The diff inspected (with none, the artifact, raw output or cited source), checks re-run | Another actor's report by any channel: a subagent, a peer session, a workflow's summary |
+| Claim handed on or recorded (a command someone will run, a figure, a fact in a document) | The reading that shows it, with the condition it was measured in; a recommendation about existing work cites that work's record | Recall |
+| Operation applied (a rebase, merge, upgrade, deploy or data move) | The end state read back on each target the request named | A success line or exit 0 |
+| Requirements met | Line-by-line check against the request in the user's words and the plan | Tests passing |
+| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; generated output, new or changed in behavior, run once: on its real target only if read-only or the user asked for that run, else on a throwaway copy or as a dry run; the claim says which | A green editable/CI run; a green suite over a double |
+
+Nothing here authorizes an operation: unless the user asked for that run, it stays a
+proposal, and asking for a script is not asking to run it.
 
 ## Regression tests are red-green verified
 
-Write the test → it passes → revert the fix → the test fails → restore the
-fix → it passes again. A regression test never seen failing against the bug
-proves nothing about it.
+Write the test → it passes → revert the fix → it fails → restore it → it
+passes again.
 
 **A bug fix is not done until that test exists** — even a one-line fix, even when
-you judged the full test-driven-development cycle not worth loading (its
-exceptions still hold: throwaway spikes, generated code, pure config — agreed
-with the user, not self-granted). "The fix is obvious" is how a fixed bug comes
-back later; shipping without the test is an unverified durability claim, not a
+you judged the test-driven-development cycle not worth loading (its exceptions
+hold: throwaway spikes, generated code, pure config — agreed with the user, not
+self-granted). Shipping without it is an unverified durability claim, not a
 smaller scope.
 
 ## A verifier is trusted green only after it has been seen red, over real input
 
-The regression-test rule above is one case of a principle governing *any*
-verifier — a gate, a parity diff, a contract check, an eval assertion. A check
-seen only green is indistinguishable from one that tests nothing (a typo'd join
-key, a tolerance nothing trips, a fixture that hits a fallback). Confirm both
-halves: that it read the input you think it did — count
-the files, rows, or cases it saw — and that it can fail. Plant a known
-violation, confirm the catch, then remove the plant **by the inverse edit**; a
-checkout also discards whatever else was in that file, and only a byte-precise
-restore is verifiable. `references/evidence-fabrication.md` catalogues the four
-ways evidence itself goes wrong: invented events, confabulated anchors, silence
-read as finished, a gate green because it never ran.
-(`data-engineering-discipline`, when installed, carries the canonical
-non-vacuity matrix: its `scenarios.md`, Step 8.2.)
+Likewise for *any* verifier — a gate, a parity diff, a contract check, an eval
+assertion. Confirm both halves: it read the input you think it did — count the
+files, rows, or cases it saw — and it can fail. Plant a known violation,
+confirm the catch, then remove the plant **by the inverse edit**; a checkout
+discards that file's other changes, and only a byte-precise restore is
+verifiable.
+`references/evidence-fabrication.md` catalogues invented events, confabulated
+anchors, silence read as finished, a gate green because it never ran, and the
+wording that signals an unverified claim.
+(Canonical non-vacuity matrix, when installed: `data-engineering-discipline`'s
+`scenarios.md`, Step 8.2.)
 
 ## Delegated work
 
-A subagent's "success" is a claim, not evidence. Inspect the diff, run the
-verification yourself, and report the state you observed, including any gap
-between report and diff.
+Another actor's report, by any channel, is a claim, not evidence. Inspect the
+diff or, with none, the artifact, raw output or cited source; run the
+verification yourself; report what you observed and any gap from the report.
 
 ## Finishing a change
 
 Before committing, opening a PR, or moving on: the full test command ran this
-session with zero failures; requirements re-read and checked off
-individually; the output is pristine — no stray errors or warnings riding
-along. Recurring checks belong in pre-commit or CI, not memory — mechanism
-outlasts intention. When the suite carries irreducible pre-existing
-failures, the honest gate is "zero net regression" against a baseline, not an
-absolute zero: diff this run's failure set against the baseline's and require
-the difference to be empty — capture the baseline by stashing the change and
-running the suite, or by running it at the base commit.
-
-## Wording that signals an unverified claim
-
-"Should work", "probably passes", "seems fixed", and satisfaction expressed
-before the verification ran — each marks a claim outrunning its evidence: run
-the proving command or say plainly that verification hasn't happened.
+session with zero failures and no stray errors or warnings; requirements
+checked off individually. Recurring checks belong in pre-commit or CI, not
+memory. With irreducible pre-existing failures, the honest gate is "zero net
+regression" against a baseline: diff this run's failure set against the
+baseline's, require an empty difference, and capture the baseline by stashing
+the change and running the suite, or by running it at the base commit.
 
 ## Boundaries
 
-Designing what to verify — suite shape, coverage strategy — is test-strategy
-work. This skill governs the moment of claiming. The reproducing-test cycle
-for a fix belongs to test-driven-development; this skill takes the evidence from
-there — and, when that cycle wasn't loaded, still refuses a fix's completion
-claim without its cheap core, a red-green regression test.
+The reproducing-test cycle for a fix belongs to test-driven-development, whose
+evidence this skill takes.
