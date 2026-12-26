@@ -1147,26 +1147,6 @@ def test_a_real_console_gets_what_it_cannot_encode():
         assert 'Should I merge the change a \\u2192 b now?' in r.health(), r.health()
 
 
-def test_a_statement_that_opens_with_a_negation_leaves_at_the_prompt():
-    statements = [
-        'Nothing here is waiting for your decision.',
-        'No step is waiting on your ok.',
-        'None of this is your call today.',
-        'Nada ficou esperando você.',
-        'Nenhum passo fica com você.',
-        'Nenhuma pasta está esperando você.',
-        'Não preciso do seu ok para o relatório.',
-    ]
-    question = 'Não quer que eu apague o índice antigo hoje?'
-    with rig() as r:
-        r.stop('\n'.join([*statements, question]))
-        r.owner()
-        assert _asks_named(r.stop(PLAIN_END)) == [question]
-        health = r.health()
-        assert 'negation 7' in health, health
-        assert all(f'negation: {s}' in health for s in statements), health
-
-
 def _still_listed(sentence: str) -> bool:
     """Whether `sentence`, the only ask of its message, is owed after the owner's prompt."""
     with rig() as r:
@@ -1175,27 +1155,27 @@ def _still_listed(sentence: str) -> bool:
         return _asks_named(r.stop(PLAIN_END)) == [sentence]
 
 
-def test_a_negation_with_a_request_in_it_stays():
+def test_a_request_that_opens_with_a_negation_stays():
     for sentence in (
         'Não avancei: aguardo o seu ok para o merge do PR 214.',
         'Não fiz o merge do PR 214; preciso do seu ok.',
         'Nothing is merged yet, I am waiting for your ok on pull request 214.',
         'No push has happened: please confirm the release number.',
-        'Nada subiu mas aguardo o seu ok.',
-        'Nothing is merged but I need your ok.',
-        'Nada subiu \u2014 me diga qual vai primeiro.',
-        'Não avancei e preciso do seu ok.',
         'Não apago o índice antigo sem o seu ok.',
         'Nada sobe para o main sem o seu sim.',
         'Não apaguei nada sem o seu ok.',
-        'Nothing ships without your ok, so I am waiting on your word.',
-        'Nothing merges until you say yes.',
+        'Não fiz o merge porque ainda preciso do seu ok.',
+        'Nothing was merged because I am waiting for your ok on pull request 214.',
+        'Não avancei enquanto aguardo o seu ok para o PR 214.',
+        'Nada foi publicado, pois aguardo a sua confirmação.',
+        'No release yet since I need your approval for 0.34.0.',
     ):
         assert _still_listed(sentence), sentence
 
 
-def test_none_after_a_label_does_not_hide_a_request():
+def test_none_or_a_number_after_a_label_does_not_hide_a_request():
     for line in (
+        'Approval needed: 214',
         'Decisões pendentes: nada trava, mas preciso do seu sim para o índice.',
         'Open questions: none blocking, but I need your ok on the index',
         'Approval needed: nothing merges until you say yes',
@@ -1213,17 +1193,16 @@ def test_a_label_followed_by_other_words_is_a_request():
         assert _still_listed(line), line
     for heading in (
         'Open questions for you',
-        'Decisões pendentes para você (2)',
+        'Decisões pendentes para você',
         'Pending decisions',
     ):
         assert not _still_listed(heading), heading
 
 
-def test_a_label_followed_by_none_or_a_count_is_not_an_ask():
+def test_a_label_followed_by_none_is_not_an_ask():
     lines = (
         'Decisions: none needed.',
         'Pendências: nenhuma para você',
-        'Decisões pendentes: 2',
         'Open questions - none for now',
     )
     for line in lines:
@@ -1241,37 +1220,16 @@ def test_none_later_in_a_request_does_not_hide_it():
         assert _asks_named(r.stop(PLAIN_END)) == [ask]
 
 
-def test_a_report_on_a_closed_ask_does_not_bring_it_back():
-    ask = 'Posso fazer o merge do PR 214 agora?'
-    closing = 'Respondida (fazer o merge do PR 214): "sim"'
-    report = 'Com o seu sim, fiz o merge do PR 214.'
-    with rig() as r:
-        r.stop(ask)
-        r.owner('sim')
-        assert r.stop(f'{closing}\n{report}') == ''
-        r.owner()
-        assert r.stop(PLAIN_END) == ''
-        assert f'about a closed ask: {report}' in r.health(), r.health()
-
-
-def test_a_question_or_another_request_beside_a_closing_line_is_recorded():
-    question = 'Devo apagar o ramo do merge do PR 214?'
-    request = 'Aguardo o seu sim para publicar o relatório de custos.'
-    with rig() as r:
-        r.stop('Posso fazer o merge do PR 214 agora?')
-        r.owner('sim')
-        r.stop(f'Respondida (fazer o merge do PR 214): "sim"\n{question}\n{request}')
-        r.owner()
-        assert _asks_named(r.stop(PLAIN_END)) == [question, request]
-
-
-def test_only_the_shape_of_a_report_is_skipped_beside_a_closing_line():
+def test_a_request_beside_a_closing_line_is_recorded():
     requests = [
+        'Devo apagar o ramo do merge do PR 214?',
         'Waiting for your ok to delete the branch of pull request 214.',
         'Let me know whether to revert pull request 214 when the nightly fails.',
         'Before pull request 198, please confirm the order of the two.',
-        'Agora preciso do seu ok para apagar o ramo do merge do PR 214.',
+        'Agora preciso do seu ok para publicar a versão do PR 214.',
+        'Com o seu sim no item 1, faço o merge.',
         'Com o seu ok, faço o merge do pull request 215.',
+        'Com o seu ok, apago o ramo do pull request 214.',
     ]
     with rig() as r:
         r.stop(ASK)
@@ -1532,15 +1490,12 @@ if __name__ == '__main__':
     test_a_line_that_repeats_a_wordless_ask_carries_it()
     test_real_processes_carry_one_ask_from_its_message_to_its_closing()
     test_a_real_console_gets_what_it_cannot_encode()
-    test_a_statement_that_opens_with_a_negation_leaves_at_the_prompt()
-    test_a_negation_with_a_request_in_it_stays()
-    test_none_after_a_label_does_not_hide_a_request()
+    test_a_request_that_opens_with_a_negation_stays()
+    test_none_or_a_number_after_a_label_does_not_hide_a_request()
     test_a_label_followed_by_other_words_is_a_request()
-    test_a_label_followed_by_none_or_a_count_is_not_an_ask()
+    test_a_label_followed_by_none_is_not_an_ask()
     test_none_later_in_a_request_does_not_hide_it()
-    test_a_report_on_a_closed_ask_does_not_bring_it_back()
-    test_a_question_or_another_request_beside_a_closing_line_is_recorded()
-    test_only_the_shape_of_a_report_is_skipped_beside_a_closing_line()
+    test_a_request_beside_a_closing_line_is_recorded()
     test_a_decision_recorded_is_a_report()
     test_an_item_number_in_the_parenthesis_does_not_stop_the_closing()
     test_an_item_number_in_an_open_line_is_not_part_of_the_ask()
