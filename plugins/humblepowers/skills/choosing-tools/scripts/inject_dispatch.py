@@ -13,7 +13,9 @@ output, so a default-on hook costs a subprocess and nothing else.
                     skills, with each one's activation test. Silent on no match.
                     Slash-commands, short follow-ups, and synthetic turns
                     (subagent hand-backs, cross-session messages, task
-                    notices) get nothing. Opt out with
+                    notices) get nothing, and so does a prompt a harness
+                    bridge marks as its own (toolframe.prompt_origin
+                    "adapter"): no person wrote it. Opt out with
                     HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0; disabling the router
                     alone (HUMBLEPOWERS_DISPATCH_ROUTER=0) has the same effect,
                     since there is nothing else to inject.
@@ -83,6 +85,12 @@ def _is_synthetic(prompt: str) -> bool:
     )
 
 
+def _is_bridge_prompt(payload: dict) -> bool:
+    """Whether a harness bridge marks the prompt as one it sent itself."""
+    toolframe = payload.get('toolframe')
+    return isinstance(toolframe, dict) and toolframe.get('prompt_origin') == 'adapter'
+
+
 def _state_dir() -> Path:
     override = os.environ.get('HUMBLEPOWERS_DISPATCH_STATE_DIR')
     if override:
@@ -127,8 +135,8 @@ def _prompt_submit() -> int:
     payload = _load_stdin_json()
     prompt = payload.get('prompt')
     prompt = prompt.strip() if isinstance(prompt, str) else ''
-    if _is_synthetic(prompt):
-        return 0  # hand-back, cross-session message or notice: no human turn occurred
+    if _is_synthetic(prompt) or _is_bridge_prompt(payload):
+        return 0  # hand-back, cross-session message, notice or bridge prompt: no human turn
     session_id = payload.get('session_id')
     session_id = session_id if isinstance(session_id, str) and session_id else 'unknown'
 

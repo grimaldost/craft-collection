@@ -319,3 +319,39 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   and `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin update`
   run and a user environment variable set on a generic go-on.
+
+## On other harnesses
+
+The hooks are written for Claude Code. An adapter that runs them as published on another
+harness (such as toolframe's opencode adapter) gives each payload the harness's own tool
+names, a `tool_profile` (the portable view of a call that the Agent Plugins draft defines)
+and an extension object, `toolframe`. What each hook does with such a payload:
+
+- **The owner-typed rule** (`hooks/prompt_kind.py`) has a payload form,
+  `is_owner_typed_payload`: a prompt the adapter sent itself (`toolframe.prompt_origin`
+  `adapter`) is never the owner's, and neither is one with any other origin, no origin, or a
+  `toolframe` that is not an object; a `harness` or `command` prompt, and a Claude Code
+  payload, are read by the text rule as before. Origins compare exactly (`Harness` is not
+  `harness`). `harness` means the harness delivered the prompt, not that a person typed it:
+  opencode does not tell a typed prompt from one an API client sent, a loss written in
+  ADR-0015 (`prompt-origin-unproved`). The owner-acts gate records no prompt the
+  adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
+  sentence; the pending-asks gate keeps its ledger across it, as across a task
+  notification; the feedback nudge does not ride it and keeps its once-per-session slot.
+  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`) drops
+  the previous authorization: the owner-acts gate clears its record for the session, logs
+  the origin received (never the prompt), and says so in the refusal that follows.
+- **The anchor hooks**: the post-write arm reads a call under any tool name other than
+  Claude Code's through the shared call reader (`hooks/tool_call.py`), so a `file.modify`
+  write, edit or patch to an open anchor gets the size warning and records the anchor's
+  owner; a deleted anchor and a move's source count as no write. A call with a profile is
+  read by the profile alone, even beside a `tool_input.file_path`. The adapter supplies no
+  `transcript_path`, so a continuing session takes the folder it started in from
+  `toolframe.start_folder` (an absolute path; a relative one is ignored).
+- **The feedback nudge and the stale skill-body check** read Claude Code's transcript and
+  plugin cache. With no readable transcript, which is every payload from a harness that
+  keeps none, both print nothing and spend nothing, and the adapter lists them as not
+  carried on that harness.
+- **The governance notice and the owner-acts gate** watch the governed home that
+  `hooks/governed_home.py` resolves, the same Claude Code home as in Claude Code, unless
+  the session sets `SESSION_WORKFLOW_GOVERNED_HOME` or `CLAUDE_CONFIG_DIR`.

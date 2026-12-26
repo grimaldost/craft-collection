@@ -23,7 +23,8 @@ advised only after the advice was written to stdout, so an advice that fails to
 print is given again at the next stop. `UserPromptSubmit` empties the ledger only
 for an owner-typed prompt (`prompt_kind.py`): a task notification, a subagent
 hand-back or a peer message wakes the session inside the same turn, and the asks
-raised before it are still owed.
+raised before it are still owed. So does a prompt that an adapter on another harness
+marks as its own (`toolframe.prompt_origin` `adapter`).
 
 There is no channel for the desktop app's next-step box. 0.28.0 recorded the
 box's question from a PostToolUse hook on `mcp__ccd_turn__wrap_up`; that entry is
@@ -63,6 +64,14 @@ except Exception:  # a partial install must not break the session: every prompt 
 
     def is_owner_typed(prompt: object) -> bool:
         return isinstance(prompt, str)
+
+
+try:  # the payload form of the rule; a partial install falls back to the string form above
+    from prompt_kind import is_owner_typed_payload
+except Exception:
+
+    def is_owner_typed_payload(payload: object) -> bool:
+        return isinstance(payload, dict) and is_owner_typed(payload.get('prompt'))
 
 
 GATE = 'SESSION_WORKFLOW_FINAL_BLOCK_GATE'
@@ -336,12 +345,13 @@ def advice(asks: list[str]) -> str:
 def handle_prompt_submit(payload: dict) -> int:
     """An owner-typed prompt starts a new turn: the ledger forgets the previous turn's asks.
 
-    A synthetic prompt (a task notification, a subagent hand-back, a peer message)
-    wakes the session inside the same turn and leaves the ledger as it is."""
+    A synthetic prompt (a task notification, a subagent hand-back, a peer message), or
+    one an adapter marks as its own, wakes the session inside the same turn and leaves
+    the ledger as it is."""
     if mode() == 'off':
         return 0
     session_id = payload.get('session_id')
-    if not session_id or not is_owner_typed(payload.get('prompt')):
+    if not session_id or not is_owner_typed_payload(payload):
         return 0
     ledger = load_ledger(session_id)
     fresh = _empty_ledger(session_id)
