@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import types
+import venv
 from pathlib import Path
 from unittest import mock
 
@@ -599,9 +600,43 @@ def test_a_lock_held_elsewhere_delays_the_line_and_does_not_lose_it():
 # ------------------------------------------------------ the registered command
 
 
-def test_the_registered_command_never_exits_2():
-    """Exit 2 of a PreToolUse command blocks the call, so the command line is the contract."""
+def broken_venv(path: Path) -> None:
+    """A virtual environment whose base Python is gone."""
+    venv.create(path, with_pip=False)
+    config = path / 'pyvenv.cfg'
+    kept = [
+        line
+        for line in config.read_text(encoding='utf-8').splitlines()
+        if line.split(' ')[0] not in ('home', 'executable', 'command')
+    ]
+    lines = [f'home = {path.parent / "gone"}', *kept]
+    config.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def test_without_uv_the_command_test_skips_and_in_ci_it_fails():
+    for value, fails in ((None, False), ('', False), ('true', True)):
+        env = {k: v for k, v in os.environ.items() if k != 'CI'}
+        if value is not None:
+            env['CI'] = value
+        out = io.StringIO()
+        no_uv = mock.patch.object(shutil, 'which', return_value=None)
+        with mock.patch.dict(os.environ, env, clear=True), no_uv, contextlib.redirect_stdout(out):
+            try:
+                test_the_registered_command_exits_as_documented()
+                failed = False
+            except AssertionError as error:
+                failed = 'uv' in str(error)
+        assert failed is fails, f'CI={value!r}: failed is {failed}, output {out.getvalue()!r}'
+        assert out.getvalue().startswith('skip:') is not fails, out.getvalue()
+
+
+def test_the_registered_command_exits_as_documented():
+    """Exit 2 of a PreToolUse command blocks the call, so the command line is the contract.
+
+    A failure of the check ends in exit 0; an error of uv before it starts Python in exit 2,
+    which the README states as a limit."""
     if shutil.which('uv') is None:
+        assert not os.environ.get('CI'), 'CI has no uv, so the registered command was not run'
         print('skip: uv is not on PATH, the registered command was not run')
         return
     groups = json.loads(HOOKS.read_text(encoding='utf-8'))['hooks']['PreToolUse']
@@ -609,23 +644,38 @@ def test_the_registered_command_never_exits_2():
     bare = launch(model=None)
     stop = 'import os\nos._exit(2)\n'
     old_pin = '[project]\nname = "x"\nversion = "0"\n[tool.uv]\nrequired-version = ">=99"\n'
+    not_toml = {'bad.toml': 'not toml ['}
+    cases = [
+        ('a plain folder, deny', {}, {}, HERE.parent, DENY, 0),
+        ('a plain folder, observe', {}, {}, HERE.parent, OBSERVE, 0),
+        ('a bad uv.toml', {'uv.toml': 'not toml ['}, {}, HERE.parent, DENY, 0),
+        ('a required uv version', {'pyproject.toml': old_pin}, {}, HERE.parent, DENY, 0),
+        ('a .python-version', {'.python-version': '3.99\n'}, {}, HERE.parent, DENY, 0),
+        ('UV_PYTHON', {}, {'UV_PYTHON': '3.99'}, HERE.parent, DENY, 0),
+        ('UV_ENV_FILE', {}, {'UV_ENV_FILE': 'absent.env'}, HERE.parent, DENY, 0),
+        ('modules', {'runpy.py': stop, 'json.py': stop}, {}, HERE.parent, DENY, 0),
+        ('no script', {}, {}, None, DENY, 0),
+        ('no config file', {}, {'UV_CONFIG_FILE': 'absent.toml'}, HERE.parent, OBSERVE, 2),
+        ('a bad config file', not_toml, {'UV_CONFIG_FILE': 'bad.toml'}, HERE.parent, OBSERVE, 2),
+        ('a file as the cache', not_toml, {'UV_CACHE_DIR': 'bad.toml'}, HERE.parent, OBSERVE, 2),
+        ('no interpreter', {}, {}, HERE.parent, OBSERVE, 2),
+    ]
+    if os.name == 'nt':  # seen on Windows alone: a venv is built in another way elsewhere
+        cases += [
+            ('a broken VIRTUAL_ENV', {}, {'VIRTUAL_ENV': 'broken'}, HERE.parent, OBSERVE, 2),
+            ('a broken .venv', {}, {}, HERE.parent, DENY, 0),
+        ]
     failures = []
-    for name, files, variables, plugin, policy in (
-        ('a plain folder, deny', {}, {}, HERE.parent, DENY),
-        ('a plain folder, observe', {}, {}, HERE.parent, OBSERVE),
-        ('a bad uv.toml', {'uv.toml': 'not toml ['}, {}, HERE.parent, DENY),
-        ('a required uv version', {'pyproject.toml': old_pin}, {}, HERE.parent, DENY),
-        ('a .python-version', {'.python-version': '3.99\n'}, {}, HERE.parent, DENY),
-        ('UV_PYTHON', {}, {'UV_PYTHON': '3.99'}, HERE.parent, DENY),
-        ('UV_ENV_FILE', {}, {'UV_ENV_FILE': 'absent.env'}, HERE.parent, DENY),
-        ('modules', {'runpy.py': stop, 'json.py': stop}, {}, HERE.parent, DENY),
-        ('no script', {}, {}, None, DENY),
-    ):
+    for name, files, variables, plugin, policy, code in cases:
         with house(policy) as home:
             project = home.root / 'project'
             project.mkdir()
             for file, text in files.items():
                 home.write(project / file, text)
+            if name == 'a broken VIRTUAL_ENV':
+                broken_venv(project / 'broken')
+            if name == 'a broken .venv':
+                broken_venv(project / '.venv')
             # The home stays the user's, where uv finds its interpreters; the paths do not.
             env = {k: v for k, v in os.environ.items() if not k.startswith(('UV_', 'VIRTUAL_ENV'))}
             for variable in VARIABLES:
@@ -634,6 +684,8 @@ def test_the_registered_command_never_exits_2():
             env.update(variables)
             root = str(plugin or home.root / 'gone')
             args = [arg.replace('${CLAUDE_PLUGIN_ROOT}', root) for arg in entry['args']]
+            if name == 'no interpreter':  # a machine without one, as uv sees it
+                args[args.index('>=3.8')] = '>=3.99'
             proc = subprocess.run(  # noqa: S603 - the shipped command line
                 [shutil.which(entry['command']), *args],
                 input=home._raw(bare),
@@ -643,8 +695,9 @@ def test_the_registered_command_never_exits_2():
                 timeout=120,
             )
             decisions = [line['decision'] for line in home.log()]
-            expected = {None: [], DENY: ['denied'], OBSERVE: ['observed']}[plugin and policy]
-            if proc.returncode != 0 or decisions != expected:
+            runs = plugin is not None and code == 0
+            expected = {DENY: ['denied'], OBSERVE: ['observed']}[policy] if runs else []
+            if proc.returncode != code or decisions != expected:
                 failures.append((name, proc.returncode, decisions, proc.stderr[-200:]))
             elif expected == ['denied']:
                 assert_denied(proc.stdout.decode('ascii'), 'model')
@@ -712,7 +765,8 @@ def main() -> int:
     test_the_script_answers_the_harness_as_a_process()
     test_parallel_launches_keep_every_log_line()
     test_a_lock_held_elsewhere_delays_the_line_and_does_not_lose_it()
-    test_the_registered_command_never_exits_2()
+    test_without_uv_the_command_test_skips_and_in_ci_it_fails()
+    test_the_registered_command_exits_as_documented()
     test_the_hook_imports_on_python_3_8()
     print('ok: check_agent_launch')
     return 0
