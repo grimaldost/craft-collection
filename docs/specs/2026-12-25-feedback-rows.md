@@ -49,8 +49,8 @@ and no other.
 - Skill descriptions: an edit there moves a measured trigger baseline. One exception, §7: `feedback-triage` is
   manual-only, so its description is not in the model's listing and has no baseline to move.
 - `scripts/word_budget.json` and `scripts/reference_budget.json`: no ceiling rises.
-- The arm `evals/arms/verification-vnext/`: its body is compared with the shipped one, so §5 keeps the
-  shipped body at or above the arm's word count and leaves the arm alone.
+- The body of the arm `evals/arms/verification-vnext/`, a candidate not yet measured. §5 changes the shipped text it was
+  written against, so its README marks it stale, to be built again before a run, and its test compares the two sizes only while it is not stale.
 - Closing old rows that the widened reader makes visible: that is a triage pass, not this change.
 
 ## Invariants touched
@@ -131,7 +131,7 @@ sections and repeated explanation elsewhere in the file, never a rule.
   `--step` apply to a run with one track, and the paragraph gains only that scope. The script reads a
   numbered entry as history that can be folded, which a live track is not, and the pointer it prints for
   another session shows the first track line only, so the track that acts next is written first. One
-  shape that covers both cases is an open owner decision and is not anticipated here.
+  shape that covers both cases was an open owner decision when this section was written; §11 settles it.
 - **Parallel tracks.** A claim about a peer lives here and never in the Invariants, with the peer's anchor
   path, which is the first source to read again. The never-touch surface and the two disclosure rules stay.
 - **In-flight work.** One fixed line per item: what it is (a subagent, a shell task, a session, a terminal
@@ -245,7 +245,7 @@ tightening its present prose, with no field, rule or warning lost. `personas-des
 - T331a: one new row, an operation applied (a rebase, merge, upgrade, deploy or data move): it requires the
   end state read back on each target the request named; a success line or exit 0 is not sufficient.
   "Requirements met" is checked against the request in the user's words and the plan.
-- T109a: "Artifact ships right" also covers output generated to be run (SQL, a script, a query or infrastructure plan), which is run once: on its
+- T109a: "Artifact ships right" also covers output generated to be run (SQL, a script, a query or infrastructure plan), new or changed in behavior, which is run once: on its
   real target only if read-only or the user asked for that run, else on a throwaway copy or as a dry run; the claim says which. Asking for a script is not asking to run it, and nothing in the skill authorizes an operation; a check that was not run is reported as not run, with the reason; a green suite over a double is not sufficient.
 - What pays for the rows, since the body is at 799 of 800 words: the section "Wording that signals an
   unverified claim" moves to `references/evidence-fabrication.md` (about 39 words with its heading), the end
@@ -257,11 +257,11 @@ tightening its present prose, with no field, rule or warning lost. `personas-des
   that change out of the plugin until it is measured.
 - T95a, in the reference: a delegation that expects a proof asks for the exact command that produced it,
   with its flags and working directory, so checking it again is running it again.
-- T71b, in the reference: a pipe into `tail` returns `tail`'s exit code, not the command's, and drops the part that names the
+- T71b, in the reference: without `pipefail`, a pipe into `tail` returns `tail`'s exit code, not the command's, and drops the part that names the
   failure; save the whole output to a file and search it, and for a count run the counting form.
 
-The body ends at 800 words or fewer by `scripts/word_budget.py`, and at or above the body of the arm in
-`evals/arms/verification-vnext/`, whose test compares them. The description does not change.
+The body ends at 800 words or fewer by `scripts/word_budget.py`. The description does not change. The arm in
+`evals/arms/verification-vnext/` is marked stale: its body copies text these rows rewrite, and a run on it would measure the old text beside the change it proposes. Its test keeps the digest of the shipped body the arm was built from, fails when the mark and that digest disagree, and holds a stale arm to the recorded word budget alone. (The first version of this section left the arm alone and relied on that comparison.)
 
 **T296a, in its own commit.** In step 1 of `plugins/humblepowers/skills/brainstorming/SKILL.md:18`, the
 sentence "Read the area's ADRs and invariants; a conflict with an Accepted invariant is raised, never
@@ -403,7 +403,7 @@ grid of redirections in every position of a governed command, and its wrappers. 
 for a quick look; CI never uses it.
 
 **Output and exit code.** The harness prints the count of cases read, blocked by the baseline, loosened, harmless, accepted,
-tightened, set apart and raised, and one line that says what it does not compare: PowerShell, the sentence that
+tightened, set apart and raised, and one line that says what it does not compare: `series_guard.py`, PowerShell, the sentence that
 authorizes an act, the time limit, and, for `uv_enforce`, programs named by an absolute path and login shells. It exits 0 with no regression; 1 with at least one, listing the shortest ten
 with both verdicts and what bash showed; 2 for an error or usage.
 
@@ -471,7 +471,7 @@ placeholder names of the present tests.
 
 - Never an ask: a Decisions heading, alone or with "none" after it and no request in the rest of the line; a label that reports a decision as recorded; and the three exact lines. A list marker, number or bold before the label is ignored; the parenthesis is not empty.
 - `Still open` names its ask between the colon and the question mark. It carries the ask it shares most words with; a tie goes to one still owed, then the oldest. A line with a number carries only an ask with that number, if one is listed.
-- Only `Answered` and `Withdrawn` take a decision off the list. They close the ask whose text the parenthesis repeats, else the one ask that has all its words, compared by the first four letters and numbers whole. When two have them, neither closes and the advice names both; a line that fits no ask is named once a round; with no content word, only the text closes. The list is read as the message found it, before its new asks are recorded. `Answered` needs a quotation and `Withdrawn` a reason. The quotation is not checked: that would mean storing the prompts.
+- Only `Answered` and `Withdrawn` take a decision off the list. They close the ask whose text the parenthesis repeats, else the one ask that has all its words, compared by the first four letters and numbers whole. When two have them, neither closes and the advice names both; the lines that fit no ask are named together, once a round in all, and one written after that notice waits for the next round; with no content word, only the text closes. The list is read as the message found it, before its new asks are recorded. `Answered` needs a quotation and `Withdrawn` a reason. The quotation is not checked: that would mean storing the prompts.
 - In full means the same ask put again, as a question or in words the detector reads as an ask; one question carries one ask. Until the next owner-typed prompt, and never after a gap, the present two-word rule, with its words of four letters or numbers, also counts for the rest of the text.
 - Two asks are the same when the text is, or when one holds every word of the other and that is three words or more; they are joined under the longer text.
 - An owner-typed prompt keeps the list, and each ask is owed a line again; one that nothing carries is named once until the next. Only two things leave at it: a list heading, a label with nothing after its colon or spaced dash (with a request there it is an ask), and a courtesy not put as a question: "let me know if", "if you want", "me avise se", "se você quiser".
@@ -484,7 +484,7 @@ placeholder names of the present tests.
 
 **Other texts on putting a decision** stay, since their reader or moment differs: `context-handoff` (`plugins/session-workflow/skills/context-handoff/references/phase-briefs.md:143`), `plugins/session-workflow/skills/compaction-survival/references/anchor-spec.md:59-61`, `brainstorming`, and the deny text of `plugins/session-workflow/hooks/owner_acts_gate.py:1771`. The release note says a reader's instruction file may define these forms too.
 
-**Stays.** "While working"; the deliverable a later step reuses; `keep-coding-instructions: true`; the style's name, path and length; observe by default; exit 0 on every path.
+**Stays.** "While working"; the deliverable a later step reuses; `keep-coding-instructions: true`; the style's name and path; observe by default; exit 0 on every path. The style goes from 712 to 751 words: the 39 pay for the five forms and their limits, the lines that keep a decision open or close it in two languages, and the message after a day away.
 
 **The opencode port and the release.** The bridge lists hooks by digest and version, so its session records the list again. This ships with the plugin's other changes, after 0.33.0.
 
@@ -499,7 +499,7 @@ placeholder names of the present tests.
 **Asked for.** In the PreToolUse arm, before that exit, for a call named `Bash`:
 
 - The start folder is the first `cwd` in the session's transcript, as `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:183` `start_cwd` reads it, else the payload's `cwd`. A relative target resolves against the folder the previous `cd` reached, first the payload's `cwd`.
-- Each `cd` that opens the command is read in turn. The first that leaves the start folder refuses the call, whatever follows: `cd ../elsewhere; ls`, `cd <elsewhere> || exit 1`, `cd sub && cd <elsewhere> && ls`. Folders are compared by whole names, so `start-two` is outside `start`, with the system's rule for case, both as written and after links are resolved: inside by either reading passes.
+- Each `cd` that opens the command is read in turn. The first that leaves the start folder refuses the call, whatever follows: `cd ../elsewhere; ls`, `cd <elsewhere> || exit 1`, `cd sub && cd <elsewhere> && ls`. Folders are compared by whole names, so `start-two` is outside `start`, with the system's rule for case, both as written and after links are resolved: inside by either reading passes. A network path (`\\server\share`) is compared as written only, since resolving it can wait on the network.
 - A target inside the payload's `cwd` passes too, so a session the harness moved is not refused in its new folder.
 - The reason names both forms, with the folder quoted and in forward slashes: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`, whose closing parenthesis stands on its own line after a heredoc or a comment.
 - A target the text does not give (`cd -`, `cd "$DIR"`, a substitution) passes.
@@ -510,7 +510,7 @@ placeholder names of the present tests.
 
 **The opencode port.** The digest is recorded again by the port's session. A call that arrives by `tool_profile` is not refused.
 
-**Risks.** A false refusal costs most. These must pass, and each is a case in the tests: a subshell with or without spaces; `cd` inside the folder, by full or relative path; a quoted path with a space; the start folder itself; a worktree under it; `pushd`; a `cd` that is not leading; PowerShell's `Set-Location` and `cd`; `cd -`; `cd` alone; `cd` in a pipeline, in the background, in `bash -c`, or in quoted or heredoc text. Two traps are in the code to be reused: `:482` skips the empty statement that an opening parenthesis leaves, so the same loop would refuse the subshell the message recommends; and `:395` reads `cd` with no argument as the home folder. The misses are accepted: `set -e; cd <elsewhere>` passes, and so does a `cd` into a worktree under the start folder. A `cd` into a folder the owner added to the session is refused, because the payload does not name those; the forms in the message work there.
+**Risks.** A false refusal costs most. These must pass, and each is a case in the tests: a subshell with or without spaces; `cd` inside the folder, by full or relative path; a quoted path with a space; the start folder itself; a worktree under it; `pushd`; a `cd` that is not leading; PowerShell's `Set-Location` and `cd`; `cd -`; `cd` alone; `cd` in a pipeline, `cd <folder> &` and any call sent with `run_in_background`, in `bash -c`, or in quoted or heredoc text. Two traps are in the code to be reused: `:482` skips the empty statement that an opening parenthesis leaves, so the same loop would refuse the subshell the message recommends; and `:395` reads `cd` with no argument as the home folder. One false refusal is accepted: a whole list in the background, `cd <elsewhere> && npm start &`, is refused though the shell does not move, because the `&` is read at the end of the list and not at the `cd`. The misses are accepted: `set -e; cd <elsewhere>` passes, and so does a `cd` into a worktree under the start folder. A `cd` into a folder the owner added to the session is refused, because the payload does not name those; the forms in the message work there.
 
 The owner settled open points 9, 10 and 11 on 2026-12-25; 9 and 11 changed that night, after the measurement written there, and wait for the owner's review. **It ships observing. Before it refuses by default,** its precision is read on real sessions, and one real session run with `deny` shows the refusal, the session's folder unchanged, and both named forms working. The pull request records that run.
 
@@ -535,7 +535,7 @@ New anchor features are frozen; the owner allowed this one as an exception.
 - The pointer shows the highest number, else the first line, which for tracks is the one that acts next.
 - An entry is its top-level bullet and the indented lines after it, nested bullets and a blank line between them included. Only top-level bullets need an id.
 - `--set-cursor <anchor> [id ...]` replaces the body of the Cursor with stdin. To the end of the TAIL, under a dated heading, it moves word for word each old entry named by id, and every old line that belongs to no entry with an id and is not in the new text: prose, a kept question, a `Passo 24` bullet. A bullet with no id and its indented lines, a fenced block and a table move whole, unless all of it stands together in the new text. An id may be kept and folded at once: the old text moves, the new stays. Both happen in one atomic replace. The file's line endings and every other byte stay; the head size and the entries whose text was replaced are printed.
-- It exits 2 and leaves the file untouched on: an empty stdin, a heading or the tail marker in it, a bullet with no id, an id twice, an unknown id to fold, an old entry neither kept nor folded, or anything to move in an anchor with no tail marker; and on a shape whose end is not certain: two headings that name the cursor, a heading under the Cursor's own or an indented one, a code fence left open or paired unlike Markdown.
+- It exits 2 and leaves the file untouched on: an empty stdin, a heading or the tail marker in it, a bullet with no id, an id twice, an unknown id to fold, an old entry neither kept nor folded, or anything to move in an anchor with no tail marker; and on a shape whose end is not certain: two headings that name the cursor, a heading under the Cursor's own, or one indented by up to three spaces that could be a section's, a line such as `## build` inside a code fence, a code fence left open or paired unlike Markdown, two old entries with one id, a new text that opens with an indented line, and a stdin that is not UTF-8.
 
 **Old anchors.** `Step N`, bold or not, is read as the number N by the same readers. The count goes on: after `- Step 9: ...`, `--step` writes `- [10] ...`. A bullet with no id stays unranked, as today, and moves whole at the next `--set-cursor`.
 
@@ -591,7 +591,7 @@ request in each.
 | PR11 | §11 | yes |
 | PR12 | §12 | yes |
 
-PR09, PR10 and PR11 are held. They start after the port's release is on `main`, from the session-workflow
+PR09, PR10 and PR11 were held until the port's release. (On 2026-12-26 that release reached `main`; the three are built and wait in the pull request of session-workflow 0.34.0.) They start after the port's release is on `main`, from the session-workflow
 branch rebased on it, which holds PR02, whose text and pins PR11 changes. No other PR depends
 on another. PR07 and PR04 edit `phase-briefs.md` in different paragraphs, and PR07 adds to the same CHANGELOG.
 PR02, PR03 and PR04 add to the same place of one CHANGELOG, so the second and
@@ -622,12 +622,12 @@ port owns this week: they are specified now, with their acceptance tests, and bu
 carries the first part of that design, and T547a, which edits the same text. §12 waited for one answer of
 the owner, which came the same day, after the last review: PR12 is built in this series too.
 
-- **Edits sections:** §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
-  command's (PR05 already says so), and where T109a told the reader to run generated output on its real target with no condition: now the real target is for a read-only run or one the user asked for, and every other run is on a copy or a dry run.
+- **Edits sections:** §2, §5, §8, §9, §10, §11. §5, where the T71b sentence hid its point: such a pipe returns `tail`'s exit code, not the
+  command's (PR05 already says so) unless `pipefail` is set, and where T109a told the reader to run generated output on its real target with no condition: now only output that is new or changed in behavior is run, the real target is for a read-only run or one the user asked for, and every other run is on a copy or a dry run. §5 also says that the arm `verification-vnext` was marked stale; the build session decided that, and it waits for the owner's review. §2, §8, §9, §10 and §11, where an independent reading of 2026-12-26 found the text behind what was built: the settled shape, the third hook in the harness's output, how lines that fit no ask are named, what passes and what is refused in the background, and the refusals of `--set-cursor`.
 - **Also changed:** the goal, the non-goal on descriptions, the module map, the rules for every section, the
   manifest, and the Definition of Done, where the whole suite moved from the local gate to CI. PR01 and PR06 had
   also passed it locally by then.
-- **Added:** §7 to §12, and the two parts below. On 2026-12-26 §9, §10 and §11 took the points of their independent reviews. Four rows the port held on these files (T432a, T418b, T545a, T421a) are built with them from their own briefs, with no section here, and stop being a non-goal. Two forms of an install that `uv_enforce` missed are built the same way and leave in a pull request of their own, engineering-discipline 0.7.1, after the 0.7.0 now in preparation.
+- **Added:** §7 to §12, and the two parts below. On 2026-12-26 §9, §10 and §11 took the points of their independent reviews. Four rows the port held on these files (T432a, T418b, T545a, T421a) are built with them from their own briefs, with no section here, and stop being a non-goal: they were certain rows of the same triage and only waited for the port. Of the four, T432a and T418b touch the anchor script, whose new features are frozen: both correct what it already does. Two forms of an install that `uv_enforce` missed are built the same way and leave in a pull request of their own, engineering-discipline 0.7.1, after 0.7.0. The build session decided both on 2026-12-26, with no section and no pre-mortem round, and they wait for the owner's review.
 - **Release pull requests.** A change that touches a plugin cannot be green in CI without a new version, and
   CONTRIBUTING asks for one release pull request per plugin; the release check also reads one version from a title.
   So PR02, PR03, PR04 and PR07 join in one pull request that ends with a commit that sets session-workflow 0.34.0
@@ -641,7 +641,7 @@ the owner, which came the same day, after the last review: PR12 is built in this
 
 ### Acceptance tests of the held sections
 
-They are written and kept with the series, outside the repository, until the changes are built: 70 tests for
+They were written and kept with the series, outside the repository, until the changes were built, and entered with them: 70 tests for
 §9, 19 for §10 (17 until it observed by default) and 19 for §11. The present files, run on `1be3d81` on 2026-12-26: 85 of the 108 fail, each on the behaviour asked for
 (57, 11 and 17), and 23 pass and hold what must stay (13, 8 and 2). A throwaway implementation passed the first version of them all.
 
@@ -684,7 +684,7 @@ For §11:
 - **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r7.md`; the earlier rounds are saved beside it
 - **Date:** 2026-12-25
 - **Reviewed against:** `1be3d81`
-- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, the state of section 12 changed from held to released, and an independent reading of the open pull request corrected four statements: the owner's words became a paraphrase, the third hook that reads shell text is named, the branches are nine, and the title check cites its run. **Rules also changed after round 7, and no pre-mortem round read those changes:** T109a in section 5 (run generated output only where the user asked for it), the closing and recording rules of the gate in section 9, the default, the switch and the pass for subagents in section 10, and the refusals and the whole-unit move of `--set-cursor` in section 11. They came from the independent reviewers of the built changes, one for each section, who read the text beside the code, and from replays of the hooks over recorded sessions.
+- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, the state of section 12 changed from held to released, and an independent reading of the open pull request corrected four statements: the owner's words became a paraphrase, the third hook that reads shell text is named, the branches are nine, and the title check cites its run. **Rules also changed after round 7, and no pre-mortem round read those changes:** T109a in section 5 (what is run, and where) and the stale mark on the arm; in section 9, the closing and recording rules of the gate, the style's rules that an ask is never referred to by its number alone and that the open decisions are read from the anchor, and the rule that words of four letters or numbers carry an ask in the rest of the text; in section 10, the default, the switch, the pass for subagents, the two forms the message names and what passes in the background; and the refusals and the whole-unit move of `--set-cursor` in section 11. The four rows T432a, T418b, T545a and T421a and the two forms of `uv_enforce` have no section here and passed no round either. They came from the independent reviewers of the built changes, one for each section, who read the text beside the code, and from replays of the hooks over recorded sessions.
 - **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one and the names of private feedback documents by a description; nothing else in them was edited.
 
 ### Series review
