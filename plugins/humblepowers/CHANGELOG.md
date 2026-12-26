@@ -28,13 +28,17 @@ tagged.
   checked against the request in the user's words and the plan (T331a). "Artifact
   ships right" covers generated output (SQL, a script, a query or infrastructure
   plan) that is new or changed in behavior, so an edited comment asks for no run: it
-  is run once, on its real target if that can be undone, else on a throwaway copy or
-  as a dry run, and the claim says which, or that it was not run (T109a). No row
-  authorizes an operation: unless the user asked for it, it stays a proposal. A
-  production backfill nobody asked for is proposed even when a snapshot could undo
-  it, as in "Irreversible operations" of `data-engineering-discipline`, and a release
-  the user asked for is not sent back as a proposal. A report with no diff is checked
-  at its artifact, its raw output or the source it cites, not at the report itself.
+  is run once, on its real target only if it is read-only or the user asked for that
+  run, else on a throwaway copy or as a dry run, and the claim says which (T109a).
+  Nothing in the skill authorizes an operation: unless the user asked for that run, it
+  stays a proposal, and asking for a script is not asking to run it. A production
+  backfill nobody asked for is proposed even when a snapshot could undo it, as in
+  "Irreversible operations" of `data-engineering-discipline`, and a release the user
+  asked for is not sent back as a proposal. Step 4 of the gate has a third outcome
+  beside confirmed and refuted, for every row: a check that was not run is stated as
+  not run, with the reason, which is neither "done" nor leave to skip a check that
+  could run. A report with no diff is checked at its artifact, its raw output or the
+  source it cites, not at the report itself.
 - **Not measured:** no row this release adds or widens has a false-positive reading:
   neither the two new ones ("Claim handed on or recorded", "Operation applied") nor
   the three widened ones ("Delegated work done", "Requirements met", "Artifact ships
@@ -62,7 +66,11 @@ tagged.
   one-line fix", which stays, "Evidence before claims", "not a remembered result or
   partial check", which the table's rows say, a true "still failing" against a false
   "done", "it may never build it", a regression test never seen failing, which the
-  next section says of any verifier, and, in "Boundaries", what the description
+  next section says of any verifier, "A check seen only green is indistinguishable
+  from testing nothing", the reason behind the heading of that section, the list of
+  channels in "Delegated work", which its row keeps, "not absolute zero" beside "zero
+  net regression", that the requirements are re-read, which their row says as a
+  line-by-line check, and, in "Boundaries", what the description
   already says: that designing what to verify is test-strategy work and that this
   skill governs the moment of claiming); and tighter wording of rules that stay, the
   bug-fix paragraph included. The three procedures that

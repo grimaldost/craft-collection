@@ -6,9 +6,11 @@ references, and neither reads what a rule says.
   asserts or asks about, not only the area's decision records.
 - verification-before-completion, the claims table: a report by any channel
   (T395a), a claim handed on or recorded, an operation applied (T331a) and
-  generated output (T109a) each say what they require. No row authorizes an
-  operation: one the user did not ask for stays a proposal, which agrees with
-  "Irreversible operations" of data-engineering-discipline.
+  generated output (T109a) each say what they require. Nothing there authorizes
+  an operation: a run the user did not ask for stays a proposal, which agrees
+  with "Irreversible operations" of data-engineering-discipline.
+- verification-before-completion, the gate: a check that was not run is stated as
+  not run, with the reason.
 - the section on wording lives in the evidence reference, with the command
   behind a delegated proof (T95a) and the pipe into `tail` (T71b).
 - the three procedures that `evals/arms/verification-vnext/` displaces stay in
@@ -90,7 +92,7 @@ def test_delegated_work_covers_a_report_by_any_channel():
     row = ' '.join(_row('Delegated work done'))
     assert not _lacks(row, ("Another actor's report", *CHANNELS)), row
     section = _section(VERIFICATION, '## Delegated work')
-    wanted = ("another actor's report", 'any channel', 'a peer session', "a workflow's summary")
+    wanted = ("Another actor's report, by any channel, is a claim, not evidence",)
     assert not _lacks(section, wanted), section
     for check in ('Inspect the diff', 'run the verification yourself'):
         assert check in section, f'Delegated work lacks {check!r}'
@@ -131,32 +133,55 @@ def test_requirements_met_is_checked_against_the_request():
     assert "against the request in the user's words and the plan" in required, required
 
 
+def test_the_gate_says_what_to_state_when_the_check_was_not_run():
+    """A third outcome for every row, beside confirmed and refuted. It reports a gap: it
+    neither excuses a check that could be run nor lets the work be called done."""
+    gate = _section(VERIFICATION, '## The gate')
+    step = gate.split('4. ', 1)[-1]
+    assert not _lacks(step, ('Confirmed →', 'Refuted →')), step
+    assert 'Not run → say so, and why.' in step, f'step 4 has no "not run" outcome: {step!r}'
+    limit = 'That is never "done", nor leave to skip a check that could run.'
+    assert limit in step, f'step 4 does not limit the "not run" outcome: {step!r}'
+
+
 def test_generated_output_is_run_once_where_that_is_safe():
     """Output that is new or behaves differently: a typo mended in a comment of a script
-    obliges no run. A dry run or a copy is not the real target, so the claim says which."""
+    obliges no run. A copy or a dry run is the default; the real target is for output that
+    only reads, or a run the user asked for. Whether the run could be undone decides
+    nothing, or a backfill with a snapshot nobody asked to run would have no safe path.
+    A copy is not the real target, so the claim says which."""
     required, insufficient = _row('Artifact ships right')
     wanted = (
         'generated SQL, script, query or infrastructure plan',
         'generated output, new or changed in behavior, run once',
-        'on its real target if that can be undone',
+        'on its real target only if read-only or the user asked for that run',
         'else on a throwaway copy or as a dry run',
-        'the claim says which, or that it was not run',
+        'the claim says which',
     )
     assert not _lacks(required, wanted), f'row lacks {_lacks(required, wanted)}'
+    for word in ('undo', 'revers'):
+        assert word not in required, f'the target turns on whether it can be undone: {required}'
+    assert 'not run' not in required, f'the row offers a way out of the run: {required}'
     assert 'green suite over a double' in insufficient, insufficient
 
 
-def test_no_row_authorizes_an_operation_the_user_did_not_ask_for():
+def test_nothing_authorizes_an_operation_the_user_did_not_ask_for():
     """The table asks for evidence. The guard under it turns on permission, not on whether
-    the operation can be undone, so neither of two misreadings survives:
+    the operation can be undone, so none of three misreadings survives:
 
     - "is the backfill ready?", with a snapshot to restore from: it can be undone and
       nobody asked for it to be run, so it stays a proposal, as in the sibling skill;
     - "publish the release": it cannot be undone and the user asked for it, so it does
-      not go back to being a proposal."""
+      not go back to being a proposal;
+    - "write the script that removes the duplicates in production and tell me when it is
+      ready": the user asked for the script, not for the run, so the removal stays a
+      proposal."""
     section = _section(VERIFICATION, '## What claims require')
-    found = re.findall(r'No row [^.]*\.', section)
-    rule = 'No row authorizes an operation: unless the user asked for it, it stays a proposal.'
+    found = re.findall(r'(?:Nothing here|No row) [^.]*\.', section)
+    rule = (
+        'Nothing here authorizes an operation: unless the user asked for that run, it stays a '
+        'proposal, and asking for a script is not asking to run it.'
+    )
     assert found == [rule], f'the guard under the table reads {found}'
     for word in ('undo', 'revers'):
         assert word not in found[0], f'the guard turns on whether it can be undone: {found}'

@@ -57,6 +57,17 @@ CANDIDATE_ROWS = (
     '| Doc/report claim accurate |',
 )
 
+# The rows the shipped table gained or widened with no false-positive reading taken. A
+# row leaves this list only once it has been measured; rebuilding the arm from the shipped
+# body, which puts all of them in the candidate, does not pay the debt.
+ROWS_WITHOUT_A_READING = (
+    'Delegated work done',
+    'Claim handed on or recorded',
+    'Operation applied',
+    'Requirements met',
+    'Artifact ships right',
+)
+
 # Digest of the shipped body this arm was built from (commit 3601096). It moves only
 # when the arm is rebuilt from the shipped body.
 BUILT_FROM_SHA256 = '6f07a57f1c87bf967a5c5a628c1924783e64a39737eede14a28a70917bbaa68e'
@@ -75,6 +86,15 @@ def _rows(path: Path) -> list[str]:
     """The rows of the claims table, without its header."""
     table = _text(path).split('## What claims require', 1)[1].split('\n## ', 1)[0]
     return [line for line in table.splitlines() if line.startswith('| ')][1:]
+
+
+def _unnamed(shipped: list[str], built_from: list[str], readme: str) -> list[str]:
+    """The claims that owe a reading and that the README does not name in quotes: the
+    declared ones, whatever the candidate carries, and any shipped row it does not carry."""
+    moved = [r.split('|')[1].split('(')[0].strip() for r in shipped if r not in built_from]
+    owed = dict.fromkeys((*ROWS_WITHOUT_A_READING, *moved))
+    flat = ' '.join(readme.split())
+    return [c for c in owed if f'"{c}"' not in flat]
 
 
 def _is_stale() -> bool:
@@ -174,14 +194,26 @@ def test_the_readme_says_whether_the_arm_is_stale():
 
 def test_the_readme_names_each_row_shipped_without_a_reading():
     """A row on a rigid skill owes a false-positive reading, whether it is new or asks
-    for more than before. The candidate keeps the rows it was built from word for word,
-    so a shipped row it does not carry has moved, and the README names it."""
+    for more than before. The README names each declared one. The candidate keeps the rows
+    it was built from word for word, so a shipped row it does not carry has moved too, and
+    the README names it even when nobody declared it."""
     shipped, built_from = _rows(SHIPPED), _rows(CANDIDATE)
     assert set(shipped) & set(built_from), 'the two tables share no row: read wrong?'
-    moved = [r.split('|')[1].split('(')[0].strip() for r in shipped if r not in built_from]
-    readme = ' '.join(_text(ARM / 'README.md').split())
-    unnamed = [c for c in moved if f'"{c}"' not in readme]
+    unnamed = _unnamed(shipped, built_from, _text(ARM / 'README.md'))
     assert not unnamed, f'shipped rows the README does not name: {unnamed}'
+
+
+def test_a_rebuilt_candidate_still_owes_the_declared_readings():
+    """Rebuilt from the shipped body, the candidate carries every shipped row and the
+    comparison finds nothing. The declared rows are owed all the same."""
+    rebuilt = _rows(SHIPPED)
+    assert _unnamed(rebuilt, rebuilt, '') == list(ROWS_WITHOUT_A_READING)
+
+
+def test_a_new_row_nobody_declared_is_owed_too():
+    built_from = _rows(SHIPPED)
+    shipped = [*built_from, '| Undeclared claim (an example) | Evidence | Recall |']
+    assert 'Undeclared claim' in _unnamed(shipped, built_from, '')
 
 
 if __name__ == '__main__':

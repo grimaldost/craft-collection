@@ -57,20 +57,20 @@ as of humblepowers 0.20.0, which the candidate was not built from.
 | section | built from | candidate | delta | shipped, 0.20.0 |
 |---|---|---|---|---|
 | preamble | 37 | 37 | 0 | 33 |
-| The gate | 106 | 89 | −17 | 86 |
-| What claims require | 147 | 227 | **+80** | 307 |
+| The gate | 106 | 89 | −17 | 106 |
+| What claims require | 147 | 227 | **+80** | 318 |
 | Regression tests are red-green verified | 109 | 109 | 0 | 79 |
-| A verifier is trusted green only after seen red | 153 | 118 | −35 | 130 |
-| Delegated work | 31 | 31 | 0 | 52 |
-| Finishing a change | 109 | 78 | −31 | 96 |
+| A verifier is trusted green only after seen red | 153 | 118 | −35 | 120 |
+| Delegated work | 31 | 31 | 0 | 41 |
+| Finishing a change | 109 | 78 | −31 | 87 |
 | Wording that signals an unverified claim | 39 | 39 | 0 | moved to the reference |
 | Boundaries | 59 | 59 | 0 | 16 |
-| **body total** | **790** | **787** | **−3** | **799** |
+| **body total** | **790** | **787** | **−3** | **800** |
 
 Displaced 83 words, spent 80, net −3 against a recorded budget of 800. The body
 gains three rows and still shrinks, so no baseline is bumped. That arithmetic holds
-for the body the arm was built from. The shipped body is now one word under the
-budget, and its own tightening took part of the words the displacement counted on, so
+for the body the arm was built from. The shipped body is now at the budget,
+and its own tightening took part of the words the displacement counted on, so
 a rebuilt candidate is counted again.
 
 **The design estimate did not hold, and it is written down rather than rounded
@@ -90,7 +90,7 @@ do not ship at all.
 
 - **The displacement** needs non-inferiority against the current body on the code
   class, margin −0.10. If it fails, the displacement reverts and the surviving
-  rows wait: the shipped body has one word of headroom.
+  rows wait: the shipped body has no headroom.
 - **The data row** needs a correctness lift of at least +0.15 in a cell with real
   headroom — a bare arm failing at least a quarter of the time — and a clean
   false-positive reading. Another null and the row comes out; that is
@@ -107,8 +107,9 @@ do not ship at all.
   any lift. If it fails, the rows are withdrawn as a set and re-proposed
   individually.
 - **Five rows already shipped** owe a false-positive reading for the same reason, and
-  still owe it once the arm is rebuilt. Humblepowers 0.20.0 added "Claim handed on or
-  recorded" and "Operation applied", and widened "Delegated work done", "Requirements
+  still owe it once the arm is rebuilt: `test_vnext_arm.py` lists them, and a row leaves
+  that list only once it has been measured. Humblepowers 0.20.0 added "Claim handed on
+  or recorded" and "Operation applied", and widened "Delegated work done", "Requirements
   met" and "Artifact ships right". All went in on field reports, with no reading taken.
   "Artifact ships right" comes first: it gained an obligation to run something, the
   shape nearest to the arm that over-triggered. The veto applies to them as it does to

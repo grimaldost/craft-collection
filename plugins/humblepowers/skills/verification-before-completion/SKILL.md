@@ -19,7 +19,8 @@ Before stating any status — done, fixed, passing, ready, complete:
    LAST command's exit code — read it right after the bare command, never
    after a pipe; capture output to a file instead.)
 4. **State the result that the output supports.** Confirmed → the claim, with
-   the evidence. Refuted → the actual state, with the output.
+   the evidence. Refuted → the actual state, with the output. Not run → say
+   so, and why. That is never "done", nor leave to skip a check that could run.
 
 ## What claims require
 
@@ -34,9 +35,10 @@ Before stating any status — done, fixed, passing, ready, complete:
 | Claim handed on or recorded (a command someone will run, a figure, a fact in a document) | The reading that shows it, with the condition it was measured in; a recommendation about existing work cites that work's record | Recall |
 | Operation applied (a rebase, merge, upgrade, deploy or data move) | The end state read back on each target the request named | A success line or exit 0 |
 | Requirements met | Line-by-line check against the request in the user's words and the plan | Tests passing |
-| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; generated output, new or changed in behavior, run once: on its real target if that can be undone, else on a throwaway copy or as a dry run; the claim says which, or that it was not run | A green editable/CI run; a green suite over a double |
+| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; generated output, new or changed in behavior, run once: on its real target only if read-only or the user asked for that run, else on a throwaway copy or as a dry run; the claim says which | A green editable/CI run; a green suite over a double |
 
-No row authorizes an operation: unless the user asked for it, it stays a proposal.
+Nothing here authorizes an operation: unless the user asked for that run, it stays a
+proposal, and asking for a script is not asking to run it.
 
 ## Regression tests are red-green verified
 
@@ -52,11 +54,11 @@ smaller scope.
 ## A verifier is trusted green only after it has been seen red, over real input
 
 Likewise for *any* verifier — a gate, a parity diff, a contract check, an eval
-assertion. A check seen only green is indistinguishable from testing nothing.
-Confirm both halves: it read the input you think it did — count the files, rows,
-or cases it saw — and it can fail. Plant a known violation, confirm the catch,
-then remove the plant **by the inverse edit**; a checkout discards that file's
-other changes, and only a byte-precise restore is verifiable.
+assertion. Confirm both halves: it read the input you think it did — count the
+files, rows, or cases it saw — and it can fail. Plant a known violation,
+confirm the catch, then remove the plant **by the inverse edit**; a checkout
+discards that file's other changes, and only a byte-precise restore is
+verifiable.
 `references/evidence-fabrication.md` catalogues invented events, confabulated
 anchors, silence read as finished, a gate green because it never ran, and the
 wording that signals an unverified claim.
@@ -65,21 +67,19 @@ wording that signals an unverified claim.
 
 ## Delegated work
 
-A subagent's "success", like another actor's report by any channel (a peer
-session, a workflow's summary), is a claim, not evidence. Inspect the diff or,
-with none, the artifact, raw output or cited source; run the verification
-yourself; and report what you observed, including any gap from the report.
+Another actor's report, by any channel, is a claim, not evidence. Inspect the
+diff or, with none, the artifact, raw output or cited source; run the
+verification yourself; report what you observed and any gap from the report.
 
 ## Finishing a change
 
 Before committing, opening a PR, or moving on: the full test command ran this
-session with zero failures; requirements re-read and checked off
-individually; the output is pristine — no stray errors or warnings. Recurring
-checks belong in pre-commit or CI, not memory. With irreducible pre-existing
-failures, the honest gate is "zero net regression" against a baseline, not
-absolute zero: diff this run's failure set against the baseline's, require an
-empty difference, and capture the baseline by stashing the change and running
-the suite, or by running it at the base commit.
+session with zero failures and no stray errors or warnings; requirements
+checked off individually. Recurring checks belong in pre-commit or CI, not
+memory. With irreducible pre-existing failures, the honest gate is "zero net
+regression" against a baseline: diff this run's failure set against the
+baseline's, require an empty difference, and capture the baseline by stashing
+the change and running the suite, or by running it at the base commit.
 
 ## Boundaries
 
