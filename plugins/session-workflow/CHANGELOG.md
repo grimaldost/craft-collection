@@ -50,7 +50,8 @@ tagged.
   sentences for Outcome and for Next; the line "Decisions: none"; the Ask line under a
   next-step box; the list of what counts as a turn that did real work; "Synthesis is saved
   for the final block"; and the closing test of a good final block. The description changed
-  with it.
+  with it. A reader's own instruction file may already define these forms; then two rules
+  govern the final message until one of them goes.
 - **The pending-asks gate keeps an open ask until a line closes it** (T378a, T422a, T547a).
   The list outlives the turn: an owner-typed prompt starts a round in which each ask is owed
   a line again, and an ask that nothing carries is named once a round. Only an `Answered`
