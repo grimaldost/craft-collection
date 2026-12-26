@@ -236,6 +236,7 @@ def test_echoed_output_cannot_be_read_as_a_verdict_of_the_runner():
     lines = proc.stdout.splitlines()
     assert sum('test_ghost.py' in ln for ln in lines) == 6, proc.stdout + proc.stderr
     flush_left = [ln for ln in lines if ln and not ln.startswith(_ECHO)]
+    assert len(flush_left) == 4, flush_left
     fail, verdict, rule, total = flush_left
     assert fail.startswith('FAIL ') and 'test_a_nested.py' in fail, flush_left
     assert verdict.startswith('PASS ') and 'test_b_good.py' in verdict, flush_left
