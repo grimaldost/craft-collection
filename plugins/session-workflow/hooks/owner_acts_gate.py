@@ -1336,8 +1336,9 @@ def _checkpoint() -> None:
 
     - at most 8 * CHECK_EVERY loop iterations of Python code (`_WORK_PER_CHECK`), leaving out
       three walks that count as one unit (`_ONE_UNIT_PASSES`): on one input per pass, of 256 KB
-      (16 KB for a deep path), in
-      `test_every_pass_of_the_new_reader_checks_its_deadline_often`; on 131,072 items, in
+      (16 KB for a deep path; the read of `path names` may stop at its deadline before the
+      input ends), in `test_every_pass_of_the_new_reader_checks_its_deadline_often`; on 131,072
+      items (one run of 8 MB), in
       `test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work`; and on a
       wrapper's argument of up to 220 KB, in
       `test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time`;

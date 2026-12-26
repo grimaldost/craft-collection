@@ -129,7 +129,8 @@ tagged.
   use.` and still names every stale skill. When it appears, and what it is based on, did not
   change. Taken out of the notice: the version each body was loaded from, that decisions
   already taken stand unless the newer body's CHANGELOG entry changes them, and the restart
-  when a reload still serves the old version; the docstring of `stale_body_lines` holds them.
+  when a reload still serves the old version; the docstring of `stale_body_lines` says where
+  to read the first and holds the other two.
 
 ### Removed
 

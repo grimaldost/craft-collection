@@ -163,7 +163,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `installed_plugins.json` beside that cache lists. For each plugin with an
   older body it adds one line naming the plugin, its installed version and every
   stale skill, and asking to invoke one again before its next use, which loads the
-  current body. Decisions already taken stand unless the newer body's CHANGELOG
+  current body. The version a body was loaded from is in the path on the `Base
+  directory for this skill:` line in front of it.
+  Decisions already taken stand unless the newer body's CHANGELOG
   entry changes them; if a skill still loads the old body, restart and resume from
   the anchor.
   Silent when every body is current, for a body served from outside a cache (a

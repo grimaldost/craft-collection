@@ -543,7 +543,9 @@ def stale_body_lines(transcript_path: str) -> list[str]:
     The line names the plugin, its newest installed version and every stale
     skill, and asks for a reload; what it leaves out is here. The session holds
     those bodies from an older copy of the plugin, and invoking a listed skill
-    again loads the current one; only a skill about to be used needs it.
+    again loads the current one; only a skill about to be used needs it. The
+    version a body was loaded from is in the path on the `Base directory for
+    this skill:` line in front of it.
     Decisions already taken stand, unless the newer body's CHANGELOG entry
     changes them. If a reload still serves the old version, the process predates
     the update: restart, and resume from the anchor."""

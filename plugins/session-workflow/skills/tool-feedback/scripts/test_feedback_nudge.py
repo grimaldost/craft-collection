@@ -670,22 +670,28 @@ STALE_LINE = (
 
 
 def test_stale_body_notice_is_one_short_line_naming_the_plugin_and_every_skill():
+    """Five stale skills, loaded out of alphabetical order: all are named, in that order."""
+    loaded = (
+        'tool-feedback',
+        'compaction-survival',
+        'toolkit-awareness',
+        'review-panel',
+        'context-handoff',
+    )
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _install_registry(root, {'session-workflow': '0.24.4'})
         transcript = _write_records(
             root / 't.jsonl',
-            [
-                _skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'compaction-survival')),
-                _skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'tool-feedback')),
-            ],
+            [_skill_load(_cache_base(root, 'session-workflow', '0.21.0', s)) for s in loaded],
         )
         rc, out = _stale_run(transcript)
     assert rc == 0, out
     out.encode('ascii')  # raises -> non-ASCII on stdout (cp1252 hazard)
     assert _context(out) == (
         'Stale skill bodies (installed session-workflow 0.24.4): compaction-survival, '
-        'tool-feedback. Invoke one again before its next use.'
+        'context-handoff, review-panel, tool-feedback, toolkit-awareness. '
+        'Invoke one again before its next use.'
     )
 
 
