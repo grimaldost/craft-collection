@@ -315,6 +315,10 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   one line (family, key, decision; never a value) to
   `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or runs
   out of time (`reader-failed` or `reader-timeout`: the reader and the exception's type).
+  A prompt that cannot be stored leaves no earlier authorization behind: the record is made
+  unreadable in place and one line says so (`prompt-not-stored`), and only when every way to
+  change the file fails, which that line shows as `cleared` false, does the earlier
+  authorization stand.
   **On by default** (an exact trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off,
   and `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin update`
@@ -338,9 +342,11 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
   sentence; the pending-asks gate keeps its ledger across it, as across a task
   notification; the feedback nudge does not ride it and keeps its once-per-session slot.
-  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`) drops
-  the previous authorization: the owner-acts gate clears its record for the session, logs
-  the origin received (never the prompt), and says so in the refusal that follows.
+  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`), or a
+  `harness` or `command` prompt that is missing or not text, drops the previous
+  authorization: the owner-acts gate clears its record for the session and logs the origin
+  received (never the prompt), with `cleared` false when the record could not be changed and
+  the authorization still stands. The refusal that follows an unrecognized origin names it.
 - **The anchor hooks**: the post-write arm reads a call under any tool name other than
   Claude Code's through the shared call reader (`hooks/tool_call.py`), so a `file.modify`
   write, edit or patch to an open anchor gets the size warning and records the anchor's
