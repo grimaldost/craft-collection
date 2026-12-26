@@ -78,7 +78,9 @@ to `main`, and its `gate` job is the one status that must be green to merge.
 - `plugins`, this repository's own gates: the register linter, the plugin
   validator, the `AGENTS.md` freshness check and the env-gate claims check;
 - `release-discipline`, the release-discipline gate (PRs only; skipped on a
-  push, which `gate` counts as passing).
+  push, which `gate` counts as passing);
+- `hook-differential`, the comparison of `uv_enforce` and `owner_acts_gate` with
+  their last release over generated commands (PRs only, as above).
 
 CI does **not** run the ASCII runtime ratchet, the subprocess-encoding ratchet
 or the two `experiment-rigor` record gates. Those exist at commit time only,
@@ -214,6 +216,29 @@ where a frozen record cannot name its own commit sha before that commit exists.
   tell a true entry from a plausible one; the first seeding is where a wrong
   entry is cheapest to make and hardest to see, and one shipped in the seeding
   pass itself (a proof that ran, and did not exercise the branch it claimed).
+- **A change to a hook that reads shell text is compared with its last release.**
+  `uv_enforce` and `owner_acts_gate` decide by reading shell text, and across the
+  rounds that changed them only a comparison over generated commands found every
+  regression. A change to either runs it before the push:
+  `uv run --no-project -- python evals/harness/hook_differential.py uv_enforce` (or
+  `owner_acts_gate`; `--sample N` is a quick look, never the check). It exits 1 on a
+  regression: a command of its corpus that the release blocks, the change allows, and
+  bash shows to run what the hook exists to block (for `owner_acts_gate` bash only reads
+  the command, and shows the act in that reading), a case that bash cannot settle, or a
+  tool that `hooks.json` no longer names for the hook. It says nothing of a command the
+  corpus does not hold: a new form that a hook blocks gets its case in
+  `hook_corpora.py`, and a test fails while a word of the hook's own tables of blocked
+  forms has none. `series_guard`, the third hook that decides by reading shell text, is
+  not compared yet. Fix the hook; when
+  the loosening is the purpose of the change, add an entry to
+  `evals/harness/hook_differential_accepted.json` with
+  `hook`, `tag` (the release compared with), `command` (the exact text) or `class` (a
+  generator class, or `hooks.json` for a tool it no longer names) and `reason`. An entry
+  is right when the act may pass and the reason says why; it is wrong as a way past a
+  case nobody has explained, and a `class` is
+  right only when every case of that class is meant. It is reviewed as evidence, as a
+  red proof is. It holds for that release alone: after the next one the harness prints
+  it as stale, and it is removed.
 - **A documented env-gate default must match its guard.**
   `scripts/check_gate_claims.py` reads each hook's default from the guard
   itself — `os.environ.get(GATE) == '0'` ships on, `== '1'` ships off, and a
@@ -232,11 +257,21 @@ where a frozen record cannot name its own commit sha before that commit exists.
 - **Skills** follow the existing shape: `plugins/<plugin>/skills/<skill>/SKILL.md`
   with a trigger-focused `description` in the frontmatter, plus `references/` for
   on-demand depth and `scripts/` for runnable tools. Use a sibling skill as a model.
-- **`AGENTS.md` is generated — never hand-edit it.** It is rendered from
+- **`AGENTS.md` is generated — never hand-edit it.** Its entries are rendered from
   `SKILL.md` / command / output-style frontmatter by `scripts/gen_agents_md.py`;
   change the frontmatter and re-run
   `uv run --no-project -- python scripts/gen_agents_md.py`. A pre-commit hook and
   CI both run `--check` and fail on a stale or hand-edited file.
+- **The vocabulary block in `AGENTS.md` comes from keel, not from frontmatter.** It
+  names the units of work of this repository, and sits as text in `PREAMBLE` in
+  `scripts/gen_agents_md.py`. The nouns and their senses are
+  [keel](https://github.com/grimaldost/keel)'s, except `window`, the maintainer's
+  addition: a dated period whose readings feed a named decision. To renew the block,
+  run `keel vocabulary --write` in a scratch folder that holds an `AGENTS.md`, copy
+  the block with both markers into `PREAMBLE`, regenerate, and check with
+  `keel vocabulary --check .`. Run it as the maintainer: without that user-level
+  addition keel writes a shorter list. `evals/harness/test_gen_agents_md.py` fails
+  when the text of the block no longer matches its digest.
 - **Trigger datasets live in exactly one place.** `evals/trigger/<skill>.json`, with
   the sealed sets under `evals/trigger/holdout/` and the registration in
   `evals/config.json`. Do not add a per-plugin copy: three such copies existed
