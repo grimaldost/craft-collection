@@ -4,11 +4,10 @@
 The tier rows are what a direct-API or series-file author reads, so the shipped
 model per tier is pinned here and changed only together with this test. The factory
 table of the model-choice command names the same models, so the two are held equal
-while both exist. The
-calibration note has to say that the three earlier runs predate the 5.5 lineup and
-record the 2026-10-25 run on it: no threshold moves, the cut verdict is inconclusive,
-the floor verdict is LIFT, and the bank is saturated. The cost rows no longer call
-the 5.5 tiers unmeasured.
+while both exist. The calibration note has to say that the three earlier runs predate
+the 5.5 lineup and record the 2026-10-25 run on it: no threshold moves, the cut verdict
+is inconclusive, the floor verdict is LIFT, and the task bank is saturated. The cost
+rows no longer call the 5.5 tiers unmeasured.
 """
 
 from __future__ import annotations
