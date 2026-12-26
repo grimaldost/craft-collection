@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 from re import _parser as re_parser
 
@@ -1892,10 +1893,12 @@ def test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone():
     (2026-11-22 verification, paired median +1.61 s against an A/A +0.14 s). The 0.31.0 reader
     now decides first, so the new reader does not run here.
 
-    Held by state, not by time: the deny holds each act that the 0.31.0 reader found, and the
-    new reader was never called. Which reader runs does not depend on how many acts there are,
-    so the flood is a tenth of that one. No budget or ceiling is set, so a slow 0.31.0 reader
-    cannot be what kept the new reader from running."""
+    Held by state, not by time: the deny holds each act that the 0.31.0 reader found, that
+    reader read the whole command once, and the new reader was never called. One pass of the
+    0.31.0 reader takes most of the hook's 10 s on such a flood, so a second pass could time the
+    hook out, and a hook that times out decides nothing. Which reader runs, and how often, does
+    not depend on how many acts there are, so the flood is a tenth of that one. No budget or
+    ceiling is set, so a slow 0.31.0 reader cannot be what kept the new reader from running."""
     acts = 1800
     command = (
         ''.join(f'setx A{k} 1;' for k in range(acts))
@@ -1904,11 +1907,24 @@ def test_a_flood_of_denied_acts_is_decided_by_the_0_31_0_reader_alone():
         + 'git config --global user.name foo'
     )
     counting = _CountingReader([])
+    frozen = gate._frozen_reader()
+    passes: list[str] = []
+
+    def noted(text, shell, cwd):
+        passes.append(text)
+        return frozen.shell_acts(text, shell, cwd)
+
     tmp, box = _sandbox(inproc=True)
-    with tmp, _reader_timing(budget=math.inf, ceiling=math.inf), _new_reader(counting):
+    with (
+        tmp,
+        _reader_timing(budget=math.inf, ceiling=math.inf),
+        _frozen_reader(types.SimpleNamespace(shell_acts=noted)),
+        _new_reader(counting),
+    ):
         _denied(_hook(box, command))
         log = box.log()
     assert counting.calls == [], len(counting.calls)
+    assert passes == [command], [len(text) for text in passes]
     assert _decisions(log).count((3, 'deny')) == acts, len(log)
 
 
@@ -1930,8 +1946,8 @@ _ONE_UNIT_PASSES = frozenset(
 
 
 class _TooMuchWork(BaseException):
-    """Raised inside the reader once its work since the last deadline check passes
-    `_WORK_PER_CHECK`: the read stops there, and as a BaseException it passes the reader's
+    """Raised inside the reader once its work since the last deadline check passes the spy's
+    limit (`_Work.most`): the read stops there, and as a BaseException it passes the reader's
     own `except Exception`."""
 
 
@@ -2043,12 +2059,16 @@ def test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
 class _Searches:
     """A stand-in for one of the gate's compiled patterns that notes, for each `search` and each
     `finditer` (a scan of the span to its end), the span it reads and the number of deadline
-    checks made before it (`_Work.checks`). Every other method is the pattern's own, not noted."""
+    checks made before it (`_Work.checks`). `match` and `fullmatch` try one start and are passed
+    on without a note. The stand-in has no other method (`findall`, `sub`, `split`), so a search
+    made through one raises AttributeError and is not missed in silence."""
 
     def __init__(self, pattern: re.Pattern, work: _Work) -> None:
         self.pattern = pattern
         self.work = work
         self.calls: list[tuple[int, int]] = []  # (characters read, checks before the search)
+        self.match = pattern.match
+        self.fullmatch = pattern.fullmatch
 
     def search(self, value: str, pos: int = 0, endpos: int = sys.maxsize):
         endpos = min(endpos, len(value))
@@ -2059,9 +2079,6 @@ class _Searches:
         endpos = min(endpos, len(value))
         self.calls.append((endpos - pos, self.work.checks))
         return self.pattern.finditer(value, pos, endpos)
-
-    def __getattr__(self, name: str):
-        return getattr(self.pattern, name)
 
 
 def test_the_windowed_searches_check_the_deadline_once_per_window():
@@ -2167,7 +2184,7 @@ def _denied_with_work(command: str) -> dict[str, int]:
     must call the new reader, and the deny is that reader's. The work is counted inside that
     call: loop iterations (`_Work`), characters searched in a word (`_characters_read`) and
     characters written into words (`_WordCopies`). Budget and ceiling are infinite, so no clock
-    can cut the reading short and lower a count."""
+    can cut the reading short and lower a count. Each reader is called once."""
     counts: list[dict[str, int]] = []
     patterns = {name: v for name, v in vars(gate).items() if isinstance(v, re.Pattern)}
 
@@ -2191,15 +2208,18 @@ def _denied_with_work(command: str) -> dict[str, int]:
         )
         return acts
 
+    frozen = _FakeReader()
     tmp, box = _sandbox(inproc=True)
     with (
         tmp,
         _reader_timing(budget=math.inf, ceiling=math.inf),
-        _frozen_reader(_FakeReader()),
+        _frozen_reader(frozen),
         _new_reader(counted),
     ):
-        _denied(_hook(box, command))
-    assert len(counts) == 1, counts
+        proc = _hook(box, command)
+        assert len(counts) == 1, (len(counts), box.log())  # a reading that raised is in the log
+        _denied(proc)
+    assert len(frozen.calls) == 1, len(frozen.calls)
     return counts[0]
 
 
