@@ -115,6 +115,15 @@ tagged.
   the author pastes the output of `keel vocabulary` for the folder into the brief's opening
   context, or nothing when the command is absent or reports `not bound` or an error.
   Nothing was taken out of the description or the reference.
+- **The owner-acts gate's docstrings say what the code and its tests do** (T545a). Text only:
+  no code changed. `_checkpoint` stated times the tests no longer hold; it now states the bound
+  they do hold between two deadline checks (at most 8 * `CHECK_EVERY` loop iterations, one
+  window per windowed search, and 0.5 s of CPU time for work inside a call into C) and names
+  the test that holds each. The docstrings of the long-word and the unclosed
+  `SetEnvironmentVariable(` ratio tests described the new reader; the 0.31.0 reader denies
+  those commands first, so it never runs there, and they now say so. Taken out: 0.3 s on
+  arguments of 8 MB and on 500,000 words, and every mention of harness-kit's owner-acts pack,
+  which left this repository (ADR-0015), in the gate and in its test file.
 
 ### Removed
 

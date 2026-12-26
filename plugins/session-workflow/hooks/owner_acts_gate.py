@@ -56,12 +56,12 @@ not run, since nothing it finds could change that verdict. Only when the 0.31.0 
 verdict is allow (no act, or every act authorized or only logged) does this reader run,
 for NEW_READER_BUDGET seconds and never past HOOK_CEILING seconds from this module's load,
 and its acts that the 0.31.0 reader did not find are decided within the same deadline. It
-checks the deadline between units of work (`_checkpoint` says what a unit is and the longest
-one measured). When it raises, or the deadline passes before its acts are decided, the
-failure is logged and the 0.31.0 reader's allow stands: the time this reader takes can only
-end in the verdict 0.31.0 gives. `shell_acts`, which harness-kit's owner-acts pack calls,
-returns the acts of both readers. If the copy is missing or does not load, this reader goes
-on alone, under the same deadline, and the log says so.
+checks the deadline between units of work (`_checkpoint` says what a unit is and the bound
+the tests hold between two checks). When it raises, or the deadline passes before its acts
+are decided, the failure is logged and the 0.31.0 reader's allow stands: the time this reader
+takes can only end in the verdict 0.31.0 gives. `shell_acts` returns the acts of both readers;
+the hook does not call it for a shell command. If the copy is missing or does not load, this
+reader goes on alone, under the same deadline, and the log says so.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -1286,10 +1286,10 @@ def shell_acts(
     then those of the 0.31.0 reader's that are not among them (by family and key). When this
     reader raises or runs out of time, the failure is logged and the 0.31.0 reader's acts
     stand alone. When the frozen copy is missing or does not load, this reader goes on alone
-    and the log says so (`_frozen_reader`). harness-kit's owner-acts pack calls this and
-    authorizes the acts itself; the hook does not call it for a shell command, but decides
-    in two steps with the same two readers (`_decide_shell`), running this reader only where
-    the 0.31.0 reader's verdict is allow.
+    and the log says so (`_frozen_reader`). `tool_acts` calls this for a shell call, and the
+    tests call it directly; the hook calls `tool_acts` only for a file call. For a shell
+    command it decides in two steps with the same two readers (`_decide_shell`), running this
+    reader only where the 0.31.0 reader's verdict is allow.
     """
     if depth != 0 or not isinstance(command, str):
         return read_shell_acts(command, shell, cwd, depth)
@@ -1330,9 +1330,21 @@ def _checkpoint() -> None:
     deciding one of the new reader's own acts. A unit's time grows with the input and, for
     a word that expands the home path many times, with that path's length; the intervals
     measured on one laptop are in the 0.31.2 entry of the CHANGELOG.
-    `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass, and under
-    0.3 s in `_family_tokens` on three quoted arguments of 8 MB and in four passes over a
-    command of 500,000 words.
+
+    What `test_owner_acts_gate.py` holds between two checks is an amount of work, on the inputs
+    it builds, and one CPU time for what a loop count does not see:
+
+    - at most 8 * CHECK_EVERY loop iterations of Python code (`_WORK_PER_CHECK`), leaving out
+      three walks that count as one unit (`_ONE_UNIT_PASSES`): on one input per pass, of 256 KB
+      (16 KB for a deep path), in
+      `test_every_pass_of_the_new_reader_checks_its_deadline_often`; on 131,072 items, in
+      `test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work`; and on a
+      wrapper's argument of up to 220 KB, in
+      `test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time`;
+    - at most SEARCH_WINDOW characters and the reach past them in one windowed search, with a
+      check before each, in `test_the_windowed_searches_check_the_deadline_once_per_window`;
+    - at most 0.5 s of this thread's CPU time (`_GAP_LIMIT`), in the first and the third test
+      named above: a call into C goes round no Python loop.
     """
     if _deadline is not None and _clock() >= _deadline:
         raise ReaderTimeoutError
@@ -1371,9 +1383,8 @@ def _frozen_reader():
     """The 0.31.0 gate, a frozen copy loaded once from the file beside this one, or None.
 
     It is loaded by its path, never through `sys.path`, so the copy that runs is this
-    folder's whichever folder imported this module (the hook, or harness-kit's pack). A
-    copy that is missing or does not load is logged once per process, and the gate goes
-    on with the new reader alone.
+    folder's, wherever this module is imported from. A copy that is missing or does not load
+    is logged once per process, and the gate goes on with the new reader alone.
 
     Once loaded, the copy's `_same_path` is replaced (`_text_same_path`): a pair in which
     either path is a UNC or device path (`_remote_or_device`) is compared by its normalized

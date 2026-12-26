@@ -1622,8 +1622,9 @@ _PLUGIN_OK = 'pode atualizar o claude plugin.'
 
 def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
-    harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
-    reading, which runs the new reader again and decides without the hook's deadline."""
+    toolframe's parity replay sends the calls made through `Sandbox.run` to the hook again
+    (`scripts/test_parity_seams.py`), as a new process, where the readers and the clock that
+    these tests put in place are absent."""
     return _pre_tool_use_inproc(box, command)
 
 
@@ -1853,8 +1854,7 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
     limit of its own, so `ls //192.0.2.1/x/CLAUDE.md` after `git config --global user.name foo`
     took the hook past its 10 s and the git config act went undecided (2026-11-22
     verification). The copy's bytes do not change; the gate replaces its loaded `_same_path`.
-    Direct `shell_acts` and `_frozen_acts` calls only, no hook: harness-kit's owner-acts pack
-    replays this module's tests and counts the hook runs it skips."""
+    Direct `shell_acts` and `_frozen_acts` calls only, no hook."""
     measured = 'git config --global user.name foo\nls //192.0.2.1/x/CLAUDE.md'
     assert gate._frozen_reader() is not None, 'the gate did not load the frozen reader'
     with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
