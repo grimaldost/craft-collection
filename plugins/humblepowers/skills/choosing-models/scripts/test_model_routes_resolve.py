@@ -1673,20 +1673,20 @@ def test_an_excluded_name_that_matches_no_family_is_said_on_standard_error():
     given = json.dumps(request(exclude_families=names, avoid_families=['nobody'])).encode()
     with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
         here = {'XDG_CONFIG_HOME': tmp}
-        code, out, err = inside('resolve', stdin=given, env=here)
+        code, out, err = inside('resolve', '--now', NOW_TEXT, stdin=given, env=here)
         assert (code, err) == (0, b''), f'the factory table has nothing to match: {err}'
         folder = Path(tmp) / 'model-routes'
         write_json(folder / 'routes.json', table(route('a'), route('b', **OTHER)))
         (folder / 'policy.toml').write_bytes(b'[families]\nexclude = ["OTHER", "Zeta"]\n')
-        code, out, err = inside('resolve', stdin=given, env=here)
+        code, out, err = inside('resolve', '--now', NOW_TEXT, stdin=given, env=here)
         assert code == 0 and json.loads(out)['empty_reason'] == 'only_excluded_families', out
         assert json.loads(out)['warnings'] == [], 'a code was added to the closed list'
         lines = err.decode('ascii').splitlines()
         assert len(lines) == 3, f'one line for each of Opnai, caf\u00e9 and Zeta: {lines}'
         for line, name in zip(lines, ("' Opnai'", "'caf\\xe9'", "'Zeta'"), strict=True):
             assert name in line and 'no family of the routes file' in line, line
-        broken = request(exclude_families='x')
-        code, out, err = inside('resolve', stdin=json.dumps(broken).encode(), env=here)
+        broken = json.dumps(request(exclude_families='x')).encode()
+        code, out, err = inside('resolve', '--now', NOW_TEXT, stdin=broken, env=here)
         assert (code, err) == (0, b''), f'a refused request excludes nothing: {code} {err}'
 
 
@@ -1721,7 +1721,7 @@ def test_a_refused_file_says_why():
             ('routes.json', b'{"a": "\xe3"}', '0xe3'),
             ('policy.toml', b'[order]\nunknown_cost\n', 'line 2'),
             ('policy.toml', '[order]\n\u00e9 = 1\n'.encode(), 'line 2'),
-            ('policy.toml', b'a = ' + b'[' * 100_000, ''),
+            ('policy.toml', b'a = ' + b'[' * 100_000, 'nested too deeply'),
         ):
             (folder / name).write_bytes(data)
             code, out, err = inside('resolve', stdin=good, env={'XDG_CONFIG_HOME': tmp})
@@ -1755,7 +1755,7 @@ def main() -> int:
         if name.startswith('test_') and callable(test):
             test()
     if SCHEMA_VALID is None:
-        print('skip: jsonschema is not installed; nothing was compared with the schemas')
+        print('skip: jsonschema is not installed; no instance was validated')
     print('ok: model_routes_resolve')
     return 0
 
