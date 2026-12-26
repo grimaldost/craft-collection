@@ -186,7 +186,8 @@ reusable workflow at a pinned commit (ruff lint + format, the full test suite,
 the commit lane, the changelog gate over each plugin's `CHANGELOG.md`, hook and
 adoption checks, zizmor) beside this repository's own
 jobs (the register linter, the structural validator, the `AGENTS.md` freshness
-gate, the env-gate claims check and the release-discipline gate), and its `gate`
+gate, the env-gate claims check, the release-discipline gate and the
+`choosing-models` tests on Linux and Windows), and its `gate`
 job is the one required status. `railform.toml` holds this repository's
 railform settings. `tag-watch.yml` checks daily that every released version is
 tagged and `railform-tag-watch.yml` runs railform's release check (annotated

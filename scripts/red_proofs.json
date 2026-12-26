@@ -121,6 +121,11 @@
     "scripts/lint_register.py": [
       "evals/harness/test_lint_register.py::main"
     ],
+    "scripts/run_folder_tests.py": [
+      "scripts/test_run_folder_tests.py::test_a_module_without_a_sentinel_fails",
+      "scripts/test_run_folder_tests.py::test_a_non_zero_exit_fails_whatever_was_printed",
+      "scripts/test_run_folder_tests.py::test_a_folder_with_no_test_fails"
+    ],
     "scripts/run_tests.py": [
       "evals/harness/test_run_tests.py::test_silent_exit0_module_fails_the_suite"
     ],
