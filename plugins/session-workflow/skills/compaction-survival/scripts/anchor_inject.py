@@ -167,6 +167,10 @@ _BRACKET_ID = re.compile(r'^[-*]\s+\[(\w[^\s\[\]]*)\](?!\()')
 # The label of an older anchor, `Step N` (optionally bolded), read as the number N.
 _CURSOR_STEP = re.compile(r'^\s*[-*]\s+\**step\s+(\d+)', re.I)
 _BULLET = re.compile(r'^\s*[-*]\s')
+_LIST_ITEM = re.compile(r'^(?:[-*+]|\d+[.)])(?:\s|$)')
+# A fence that Markdown and this script's readers, which know only a line that opens with
+# three backticks, would pair differently: tildes, four backticks, an inline span.
+_ODD_FENCE = re.compile(r'^\s*(?:~~~|```.*`)')
 _TOP_BULLET = re.compile(r'^[-*]\s')
 _BOM = '﻿'  # ascii-ok: a byte-order mark in file content, never printed
 
@@ -523,13 +527,35 @@ def _plain_id(raw: str) -> str:
     return str(int(raw)) if _is_number(raw) else raw
 
 
+def _is_fence(line: str) -> bool:
+    return line.lstrip().startswith('```')
+
+
+def _fenced(lines: list[str]) -> list[bool]:
+    """For each line, whether it is part of a code fence that these lines also close. An
+    open fence covers nothing, so it hides no entry from a reader."""
+    mask = [False] * len(lines)
+    opened = None
+    for i, line in enumerate(lines):
+        if _is_fence(line):
+            if opened is None:
+                opened = i
+            else:
+                mask[opened : i + 1] = [True] * (i + 1 - opened)
+                opened = None
+    return mask
+
+
 def numbered_entries(lines: list[str]) -> list[tuple[int, str]]:
     """(N, line) for each numbered entry among a cursor section's lines, in document
     order. An older anchor's indented `Step N` bullet counts, except below a bracketed
-    entry, where it is that entry's own text."""
+    entry, where it is that entry's own text. A bullet inside a code fence is no entry."""
     out = []
     bracketed = False
-    for line in lines:
+    fenced = _fenced(lines)
+    for i, line in enumerate(lines):
+        if fenced[i]:
+            continue
         found = entry_id(line)
         if line[:1] not in (' ', '\t') and line.strip():
             bracketed = bool(found and _BRACKET_ID.match(line))
@@ -601,10 +627,6 @@ def _frontmatter_close(lines: list[str], end: int) -> int:
     return close
 
 
-def _is_fence(line: str) -> bool:
-    return line.lstrip().startswith('```')
-
-
 def _cursor_span(lines: list[str], start: int, end: int) -> tuple[int, int]:
     """(index of the cursor's heading, index after its last line) within start..end,
     read as `split_sections` does. ValueError when the HEAD has no cursor."""
@@ -636,7 +658,8 @@ def bump_step(text: str, entry: str) -> tuple[str, int]:
     heading, stop = _cursor_span(lines, _frontmatter_close(lines, end) + 1, end)
     new = (newest_step(''.join(lines[:end])) or 0) + 1
 
-    section = range(heading + 1, stop)
+    fenced = _fenced(lines[heading + 1 : stop])
+    section = [j for j in range(heading + 1, stop) if not fenced[j - heading - 1]]
     at = next((j for j in section if _TOP_BULLET.match(lines[j])), None)
     if at is None:
         at = next((j for j in section if _BULLET.match(lines[j])), None)
@@ -650,25 +673,95 @@ def bump_step(text: str, entry: str) -> tuple[str, int]:
     return bom + ''.join(lines), new
 
 
-class CursorPart(NamedTuple):
-    """A piece of a cursor section: an entry (its bullet, the indented lines after it and
-    the blank lines among and below them), or with id '' a run of lines that belong to
-    no entry."""
+class CursorUnit(NamedTuple):
+    """A piece of a cursor section that is kept, replaced or moved as one, with the blank
+    lines inside and below it. `kind` is 'item' (a list item), 'fence', 'table' or
+    'line'; `id` is '' for all but an entry."""
 
     id: str
+    kind: str
     lines: list[str]
 
 
-def cursor_parts(lines: list[str]) -> list[CursorPart]:
-    """The section's lines cut into parts, lossless and in document order."""
-    parts: list[CursorPart] = []
+def _heading_level(line: str) -> int:
+    """The number of `#` of a heading line, 0 for any other line."""
+    return len(line) - len(line.lstrip('#')) if HEADING_RE.match(line.rstrip('\r\n')) else 0
+
+
+def _is_indented(line: str) -> bool:
+    return line[0] in ' \t'
+
+
+def _shown(line: str) -> str:
+    return line.strip()[:MAX_CANDIDATE_CHARS]
+
+
+def cursor_units(lines: list[str], level: int, where: str) -> list[CursorUnit]:
+    """The lines of a cursor's body cut into units, lossless and in document order. An
+    indented line belongs to the unit above it. A list item with no id also holds the
+    lines wrapped below it, and rows of a table stay together; an entry holds only its
+    indented lines, and any other line stands alone. Raises ValueError, naming `where`,
+    for a shape the readers of the anchor could take for another: a heading outside a
+    fence, or in one when it could be a section's (`level` is the Cursor's own), a fence
+    they pair differently than Markdown, one left open, and a fence of an entry with a
+    line that is not indented."""
+    units: list[CursorUnit] = []
+    in_fence = False
+    gap = True  # nothing, or a blank line, stands right above
     for line in lines:
-        starts = bool(line.strip()) and line[0] not in ' \t'
-        found = entry_id(line) if starts else ''
-        if not parts or found or (starts and parts[-1].id):
-            parts.append(CursorPart(found, []))
-        parts[-1].lines.append(line)
-    return parts
+        blank = not line.strip()
+        if in_fence:
+            depth = _heading_level(line)
+            if depth > 1 or depth == level:
+                raise ValueError(
+                    f'{where} has what may be a section heading inside a code fence: {_shown(line)}'
+                )
+            if units[-1].id and not blank and not _is_indented(line):
+                raise ValueError(
+                    f'{where} has a code fence in the entry {units[-1].id} with a line that is '
+                    f'not indented: {_shown(line)}'
+                )
+            if _is_fence(line):
+                if line.strip() != '```':
+                    raise ValueError(
+                        f'{where} has a code fence that does not close plainly: {_shown(line)}'
+                    )
+                in_fence = False
+            units[-1].lines.append(line)
+            gap = False
+            continue
+        if blank:
+            if units:
+                units[-1].lines.append(line)
+            gap = True
+            continue
+        if _ODD_FENCE.match(line):
+            raise ValueError(
+                f'{where} has a code fence that is not a plain ``` line, and the readers of the '
+                f'anchor do not see its end: {_shown(line)}'
+            )
+        if _heading_level(line):
+            raise ValueError(f'{where} holds a heading, which ends the section: {_shown(line)}')
+        in_fence = _is_fence(line)
+        if _is_indented(line) and units:
+            units[-1].lines.append(line)
+        else:
+            if in_fence:
+                kind = 'fence'
+            elif _LIST_ITEM.match(line):
+                kind = 'item'
+            else:
+                kind = 'table' if '|' in line else 'line'
+            above = units[-1] if units and not gap else None
+            wrapped = kind in ('table', 'line') and above is not None and not above.id
+            if wrapped and (above.kind == 'item' or above.kind == kind == 'table'):
+                above.lines.append(line)
+            else:
+                units.append(CursorUnit(entry_id(line) if kind == 'item' else '', kind, [line]))
+        gap = False
+    if in_fence:
+        raise ValueError(f'{where} leaves a ``` code fence open')
+    return units
 
 
 def _trim_blank(lines: list[str]) -> list[str]:
@@ -677,66 +770,129 @@ def _trim_blank(lines: list[str]) -> list[str]:
     return lines[filled[0] : filled[-1] + 1] if filled else []
 
 
-def check_cursor_text(lines: list[str]) -> None:
-    """ValueError when these lines cannot be the body of a Cursor: nothing in them, a
-    line that would end the section or the HEAD, a code fence left open (it would hide
-    the headings after it), a top-level bullet with no id, or an id twice."""
+def _wording(lines: list[str]) -> list[str]:
+    """What two units are compared by: the lines, less trailing space and outer blanks."""
+    return [line.rstrip() for line in _trim_blank(lines)]
+
+
+def check_cursor_text(lines: list[str], level: int) -> list[CursorUnit]:
+    """The units of a new Cursor text. ValueError when it cannot be the body of a Cursor:
+    nothing in it, the tail marker, a shape `cursor_units` refuses, a top-level bullet
+    with no id, an id twice, or an entry that is indented, which no reader would see."""
     if not lines:
         raise ValueError('needs the new Cursor text on stdin, and it is empty')
-    in_fence = False
+    if any(line.strip() == TAIL_MARKER for line in lines):
+        raise ValueError(f'the new text holds the tail marker {TAIL_MARKER}')
+    if lines[0][0].isspace():
+        raise ValueError(
+            'the new text starts with an indented line, and an entry starts at the first '
+            f'column: {_shown(lines[0])}'
+        )
+    units = cursor_units(lines, level, 'the new text')
     seen = set()
-    for line in lines:
-        shown = line.strip()[:MAX_CANDIDATE_CHARS]
-        if line.strip() == TAIL_MARKER:
-            raise ValueError(f'the new text holds the tail marker {TAIL_MARKER}')
-        if _is_fence(line):
-            in_fence = not in_fence
-        if not in_fence and HEADING_RE.match(line.rstrip('\r\n')):
-            raise ValueError(f'the new text holds a heading, which ends the section: {shown}')
-        if re.match(r'[-*+](\s|$)', line):
-            found = entry_id(line)
-            if not found:
+    for unit in units:
+        if unit.id:
+            if unit.id in seen:
+                raise ValueError(f'the new text uses the id {unit.id} twice')
+            seen.add(unit.id)
+            continue
+        if unit.kind == 'item' and unit.lines[0][0] in '-*+':
+            raise ValueError(
+                'a bullet of the new text opens with no id (`- [N] ` or `- [track] `): '
+                + _shown(unit.lines[0])
+            )
+        fenced = _fenced(unit.lines)
+        for i, line in enumerate(unit.lines):
+            nested = line.strip()
+            if fenced[i] or not _is_indented(line):
+                continue
+            if _BRACKET_ID.match(nested) and entry_id(nested):
                 raise ValueError(
-                    f'a bullet of the new text opens with no id (`- [N] ` or `- [track] `): {shown}'
+                    'the new text has an indented entry under a line that is not one; an entry '
+                    f'starts at the first column: {_shown(line)}'
                 )
-            if found in seen:
-                raise ValueError(f'the new text uses the id {found} twice')
-            seen.add(found)
-    if in_fence:
-        raise ValueError('the new text leaves a ``` code fence open')
+    return units
 
 
-def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> tuple[str, int]:
-    """Return (new text, lines moved): `body` in place of the cursor section's, and at
-    the end of the TAIL, under a heading dated `stamp`, word for word, each old entry
-    whose id is in `fold` and each old line that belongs to no entry and is not in
-    `body`. The blank lines around the section's text and every byte outside it are
-    kept; the new lines take the file's line ending. Raises ValueError, before anything
-    is changed, when the text cannot be a Cursor (`check_cursor_text`) or when an old
-    line would be lost: an entry neither in `body` nor in `fold`, two old entries of
-    which `body` keeps one, or something to move and no tail marker."""
+def _take(wanted: list[str], text: list[str], taken: set[int]) -> bool:
+    """Whether `wanted` stands in `text` as consecutive lines that no earlier call took;
+    if so they are taken. A line of the new text stands for one old line, not for two."""
+    for at in range(len(text) - len(wanted) + 1):
+        span = range(at, at + len(wanted))
+        if text[at : at + len(wanted)] == wanted and taken.isdisjoint(span):
+            taken.update(span)
+            return True
+    return False
+
+
+def _only_cursor(lines: list[str], start: int, end: int) -> tuple[int, int]:
+    """`_cursor_span`, for an edit that replaces the section: ValueError also when more
+    than one heading of the HEAD names a cursor, when a deeper heading cuts the section
+    short, and when a fence is left open below it, since the end is then a guess."""
+    heading, stop = _cursor_span(lines, start, end)
+    fenced = _fenced(lines[:end])
+    named = [
+        _shown(line)
+        for i, line in enumerate(lines[:end])
+        if not fenced[i] and _heading_level(line) and _is_cursor_section(line.lstrip('#'))
+    ]
+    if len(named) > 1:
+        raise ValueError(
+            f'{len(named)} headings of the HEAD name a cursor, and the readers would take any of '
+            f'them: {"; ".join(named)}; rename all but one'
+        )
+    if stop < end and _heading_level(lines[stop]) > _heading_level(lines[heading]):
+        raise ValueError(
+            f'the present Cursor has a sub-heading, {_shown(lines[stop])}, and the text below it '
+            'would stay; fold that text by hand, or make the heading a line'
+        )
+    if sum(map(_is_fence, lines[heading + 1 : end])) % 2:
+        raise ValueError(
+            'the HEAD leaves a ``` code fence open in or below the Cursor, so the end of the '
+            'section cannot be told; close it'
+        )
+    return heading, stop
+
+
+class CursorEdit(NamedTuple):
+    """What `set_cursor` made: the anchor's new text, how many lines it moved to the
+    TAIL, and the ids of the entries kept with another wording, whose old text is gone."""
+
+    text: str
+    moved: int
+    replaced: list[str]
+
+
+def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
+    """Put `body` in place of the cursor section's text and move to the end of the TAIL,
+    under a heading dated `stamp`, word for word, each old entry whose id is in `fold`
+    and each old unit with no id that does not stand whole in `body`. An entry of `body`
+    with an old entry's id replaces its text. The blank lines around the section's text
+    and every byte outside it are kept; the new lines take the file's line ending. Raises
+    ValueError, before anything is changed, when the section cannot be told apart
+    (`_only_cursor`, `cursor_units`), when the text cannot be a Cursor
+    (`check_cursor_text`) or when an old line would be lost: an entry neither in `body`
+    nor in `fold`, two old entries of which `body` keeps one, or something to move and no
+    tail marker."""
     bom, lines, eol = _file_lines(text)
     end = _head_end(lines)
     try:
         start = _frontmatter_close(lines, end) + 1
     except ValueError:
         start = 0  # nothing here reads the frontmatter
-    heading, stop = _cursor_span(lines, start, end)
+    heading, stop = _only_cursor(lines, start, end)
+    level = _heading_level(lines[heading])
 
     new = _trim_blank(body.replace('\r\n', '\n').replace('\r', '\n').splitlines(keepends=True))
-    check_cursor_text(new)
-    if sum(map(_is_fence, lines[heading + 1 : stop])) % 2:
-        raise ValueError(
-            'the present Cursor leaves a ``` code fence open, so its end cannot be told; close it'
-        )
+    entries = {unit.id: unit for unit in check_cursor_text(new, level) if unit.id}
 
     first, last = heading + 1, stop
     while first < last and not lines[first].strip():
         first += 1
     while last > first and not lines[last - 1].strip():
         last -= 1
-    old = cursor_parts(lines[first:last])
-    old_ids = [part.id for part in old if part.id]
+    old = cursor_units(lines[first:last], level, 'the present Cursor')
+    old_ids = [unit.id for unit in old if unit.id]
     folded = {_plain_id(i) for i in fold}
     unknown = [i for i in fold if _plain_id(i) not in old_ids]
     if unknown:
@@ -744,8 +900,7 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> tuple[str, 
             f'no entry of the present Cursor has the id {", ".join(unknown)} '
             f'(its ids: {", ".join(old_ids) or "none"})'
         )
-    kept = {entry_id(line) for line in new if line[0] not in ' \t'}
-    lost = [i for i in old_ids if i not in folded and i not in kept]
+    lost = [i for i in old_ids if i not in folded and i not in entries]
     if lost:
         raise ValueError(
             f'old entries neither kept nor folded: {", ".join(lost)}; keep each in the new '
@@ -758,13 +913,18 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> tuple[str, 
             'to move them below the tail marker'
         )
 
-    present = {line.rstrip() for line in new}
+    wording = _wording(new)
+    taken: set[int] = set()
     moved = []
-    for part in old:
-        if part.id in folded:
-            moved += part.lines
-        elif not part.id:
-            moved += [ln for ln in part.lines if not ln.strip() or ln.rstrip() not in present]
+    replaced = []
+    for unit in old:
+        if unit.id in folded:
+            moved += unit.lines
+        elif unit.id:
+            if _wording(unit.lines) != _wording(entries[unit.id].lines):
+                replaced.append(unit.id)
+        elif not _take(_wording(unit.lines), wording, taken):
+            moved += unit.lines
     moved = _trim_blank(moved)
     tail = lines[end:]
     if moved:
@@ -785,7 +945,7 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> tuple[str, 
     if not before[-1].endswith('\n'):
         before[-1] += eol
     text = ''.join(before) + replacement.replace('\n', eol) + ''.join(lines[last:end] + tail)
-    return bom + text, sum(1 for line in moved if line.strip())
+    return CursorEdit(bom + text, sum(1 for line in moved if line.strip()), replaced)
 
 
 def head_fit_lines(text: str) -> list[str]:
@@ -1711,14 +1871,18 @@ def set_cursor_main(argv: list[str]) -> int:
     except UnicodeDecodeError as e:
         return usage(f'needs stdin in UTF-8 (anchor: {path}): {e}')
     try:
-        new_text, moved = set_cursor(_read_exact(path), body, fold, _utc_now())
+        edit = set_cursor(_read_exact(path), body, fold, _utc_now())
     except (OSError, ValueError) as e:
         return usage(f'left {path} unchanged: {e}')
     try:
-        _replace_file(path, new_text)
+        _replace_file(path, edit.text)
     except (OSError, ValueError) as e:
         return usage(f'cannot write {path}: {type(e).__name__}')
-    print(f'Cursor replaced in {path}; lines moved below the tail marker: {moved}')
+    named = f' ({", ".join(edit.replaced)})' if edit.replaced else ''
+    print(
+        f'Cursor replaced in {path}; lines moved below the tail marker: {edit.moved}; '
+        f'entries replaced: {len(edit.replaced)}{named}'
+    )
     print(head_fit_report(path)[0])
     return 0
 
@@ -1884,8 +2048,11 @@ Arms:
   --head-fit ANCHOR            print what the injection would do to this anchor
   --step ANCHOR "TEXT"         add the next numbered entry, `- [N] TEXT`, to the cursor
   --set-cursor ANCHOR [ID ...] replace the cursor with the text on stdin; move the old
-                               entries named by ID, and old lines with no id that the
-                               text does not repeat, below the tail marker
+                               entries named by ID, and old text with no id that the
+                               new does not repeat, below the tail marker; each
+                               top-level bullet of the text needs an id; a bullet with
+                               the same id keeps an entry and replaces its old text, so
+                               name the id too to save that below the marker
   -h, --help                   print this usage
 An unknown argument starting with -- prints this usage to stderr and exits 2."""
 

@@ -527,6 +527,219 @@ def test_a_failed_write_exits_2_with_the_old_file_and_no_leftover():
             assert [p.name for p in r.anchors.iterdir()] == ['run.md'], name
 
 
+# --------------------------------------- what the independent review found
+
+
+FENCE = '```\nmake\n\nmake test\n```\n'
+TABLE = '| track | state |\n|---|---|\n| a | done |\n'
+KEEP = '- [2] review\n'
+
+
+def _anchor(r: Rig, head: str) -> bytes:
+    """An anchor with a HEAD of its own, for shapes `Rig.write` does not make."""
+    raw = ('---\nformat: anchor/v1\n---\n' + head + MARKER + '\n' + TAIL).encode('utf-8')
+    r.file.write_bytes(raw)
+    return raw
+
+
+def _set(r: Rig, body: str, *ids: str) -> tuple[str, str]:
+    """(head, what the edit added to the tail) after an accepted `--set-cursor`."""
+    proc = r.set_cursor(body, *ids)
+    assert proc.returncode == 0, proc.stderr
+    head, below = r.text().split(MARKER + '\n')
+    assert below.startswith(TAIL), below
+    return head, below[len(TAIL) :]
+
+
+def test_a_bullet_without_id_moves_whole_when_its_lines_repeat_elsewhere():
+    old = '- Passo 25: writer\n  estado: pronto\n- Passo 24: parser\n  estado: pronto\n'
+    with rig() as r:
+        r.write(old)
+        head, added = _set(r, '- [26] review\n  estado: pronto\n')
+        assert '- [26] review\n  estado: pronto\n' in head
+        assert added.endswith('\n\n' + old), added
+
+
+def test_a_line_of_prose_keeps_the_indented_lines_under_it():
+    old = 'Writer:\n  estado: pronto\nParser:\n  estado: pronto\n'
+    with rig() as r:
+        r.write(old)
+        _, added = _set(r, '- [1] review\n  estado: pronto\n')
+        assert added.endswith('\n\n' + old), added
+
+
+def test_a_bullet_without_id_keeps_the_line_wrapped_under_it():
+    old = '- Passo 25: writer\nestado: pronto\n- Passo 24: parser\nestado: pronto\n'
+    with rig() as r:
+        r.write(old)
+        _, added = _set(r, KEEP + 'estado: pronto\n')
+        assert added.endswith('\n\n' + old), added
+
+
+def test_a_line_the_old_text_has_twice_and_the_new_once_moves_once():
+    with rig() as r:
+        r.write('- [1] a\nestado: pronto\n- [2] b\nestado: pronto\n')
+        _, added = _set(r, '- [1] a\n- [2] b\nestado: pronto\n')
+        assert added.count('estado: pronto\n') == 1, added
+
+
+def test_a_fence_and_a_table_move_whole_when_the_new_text_repeats_part_of_them():
+    for old, part in (
+        (FENCE, '```\nmake\n```\n'),
+        (TABLE, '| track | state |\n|---|---|\n| b | open |\n'),
+    ):
+        with rig() as r:
+            r.write(old)
+            _, added = _set(r, KEEP + part)
+            assert added.endswith('\n\n' + old), added
+
+
+def test_a_fence_and_a_table_the_new_text_repeats_whole_do_not_move():
+    for old in (FENCE, TABLE):
+        with rig() as r:
+            r.write('stale prose\n\n' + old)
+            head, added = _set(r, KEEP + '\n' + old)
+            assert old in head
+            assert [ln for ln in added.splitlines() if ln and ln[0] != '#'] == ['stale prose']
+
+
+def test_two_headings_that_name_a_cursor_are_refused_by_name():
+    head = '# Fix the cursor shape\nthe goal\n\n## Cursor\n\n- [1] old\n\n## Invariants\nkeep\n'
+    with rig() as r:
+        before = _anchor(r, head)
+        proc = r.set_cursor('- [2] new\n- [1] old\n')
+        _assert_refused(r, proc, before, '# Fix the cursor shape')
+        assert '## Cursor' in proc.stderr.decode('utf-8')
+        _anchor(r, head.replace('the cursor shape', 'the line shape'))
+        got, _ = _set(r, '- [2] new\n- [1] old\n')
+        assert '# Fix the line shape\nthe goal\n\n## Cursor\n\n- [2] new\n' in got
+
+
+def test_a_fence_left_open_in_the_cursor_is_refused_wherever_the_next_one_stands():
+    # The readers close it at a fence of a later section, so that section looks like
+    # the Cursor's own text and its heading like a line of code.
+    for later in (
+        '## Invariants\nkeep\n```\nmake\n',
+        '## Plan\n```\nmake\n```\n',
+        '# Notes\n```\n# build\nmake\n```\n',
+    ):
+        with rig() as r:
+            before = _anchor(
+                r, '## Cursor\n\n- [1] old\n```\nnever closed\n\n' + later + '## Last\nx\n'
+            )
+            _assert_refused(r, r.set_cursor('- [1] new\n'), before, 'fence')
+
+
+def test_a_fence_the_readers_do_not_read_as_markdown_does_is_refused():
+    for odd in (
+        '~~~\n- old\n~~~\n',
+        '````\n```\nx\n```\n````\n',
+        '```\na\n```sh\nb\n```\nc\n```\n',
+    ):
+        with rig() as r:
+            before = r.write(KEEP)
+            _assert_refused(r, r.set_cursor(KEEP + odd), before, 'fence')
+            before = r.write(KEEP + odd)
+            _assert_refused(r, r.set_cursor(KEEP), before, 'fence')
+
+
+def test_an_entry_whose_fence_holds_a_line_that_is_not_indented_is_refused():
+    odd = '- [2] run:\n  ```\nmake\n  ```\n'
+    with rig() as r:
+        before = r.write(odd)
+        _assert_refused(r, r.set_cursor('- [2] ran\n'), before, 'fence')
+        before = r.write(KEEP)
+        _assert_refused(r, r.set_cursor(odd), before, 'fence')
+
+
+def test_a_bullet_inside_a_fence_is_neither_an_entry_nor_a_bullet():
+    fenced = '```\n- [12] example\n- old\n```\n'
+    with rig() as r:
+        before = r.write('- [12] real\n- [2] b\n')
+        _assert_refused(r, r.set_cursor('- [2] b\n' + fenced), before, 'kept nor folded: 12')
+        r.write('- [2] b\n')
+        head, _ = _set(r, fenced + '- [2] b\n')
+        assert '## Cursor\n\n' + fenced + '- [2] b\n' in head
+        # The readers and the other writer agree: the example is not entry 12.
+        r.step('next')
+        assert '## Cursor\n\n' + fenced + '- [3] next\n- [2] b\n' in r.text(), r.text()
+        assert 'cursor: [3] next' in r.dormant_line()
+
+
+def test_a_sub_heading_under_the_cursor_is_refused():
+    with rig() as r:
+        before = _anchor(r, '## Cursor\n\n### Trilha A\n- [1] old state\n\n## Invariants\nkeep\n')
+        _assert_refused(r, r.set_cursor('- [2] new\n'), before, '### Trilha A')
+
+
+def test_a_heading_of_any_level_in_the_new_text_is_refused():
+    with rig() as r:
+        before = r.write(KEEP)
+        for marks in ('#', '##', '###', '######'):
+            _assert_refused(r, r.set_cursor(f'{KEEP}{marks} Trilha\n'), before, f'{marks} Trilha')
+
+
+def test_stdin_indented_as_a_whole_is_refused():
+    with rig() as r:
+        before = r.write('')
+        for body in (
+            '  - [3] x\n  - [2] y\n',
+            '\n  Now:\n  - [3] x\n',
+            '  - fetch\n- [3] x\n',
+            'Now:\n  - [3] x\n',
+        ):
+            _assert_refused(r, r.set_cursor(body), before, 'indented')
+        _set(r, 'Before resuming:\n  - fetch\n- [3] x\n  - [9] nested\n')
+
+
+def test_the_output_counts_the_entries_whose_old_text_was_replaced():
+    with rig() as r:
+        r.write('- [3] c\n- [parser] p\n- [1] a\n  detail\n')
+        proc = r.set_cursor('- [3] c, shorter\n- [parser] q\n- [1] a\n  detail\n', 'parser')
+        assert proc.returncode == 0, proc.stderr
+        assert 'entries replaced: 1 (3)' in proc.stdout.decode('utf-8'), proc.stdout
+        out = r.set_cursor(r.text().split('## Cursor\n')[1].split('\n## ')[0]).stdout
+        assert 'entries replaced: 0' in out.decode('utf-8'), out
+
+
+def test_an_indented_line_does_not_stand_for_one_that_is_not():
+    with rig() as r:
+        r.write('- [1] a\nestado: pronto\n')
+        _, added = _set(r, '- [1] a\n  estado: pronto\n')
+        assert added.endswith('\n\nestado: pronto\n'), added
+
+
+def test_moved_text_keeps_its_blank_lines():
+    old = '- Passo 24: antigo\n\n  depois de uma linha vazia\n\nAsk: may I?\n'
+    with rig() as r:
+        r.write(old)
+        _, added = _set(r, KEEP)
+        assert added.endswith('\n\n' + old), added
+
+
+def test_a_kept_entry_goes_on_past_a_blank_line():
+    with rig() as r:
+        r.write('- [1] old wording\n  first\n\n  after a blank line\n')
+        head, added = _set(r, '- [1] new wording\n')
+        assert '## Cursor\n\n- [1] new wording\n\n## Invariants' in head, head
+        assert added == '', added
+
+
+def test_the_texts_say_what_happens_to_the_old_text_of_a_kept_entry():
+    cursor = _section(SPEC.read_text(encoding='utf-8'), '### Cursor\n', '\n### ')
+    with rig() as r:
+        usage = r.run('--help').stdout.decode('utf-8')
+    for name, text in (
+        ('anchor-spec.md', cursor),
+        ('anchor.md', COMMAND.read_text(encoding='utf-8')),
+        ('--help', usage),
+    ):
+        flat = ' '.join(text.split())
+        assert 'bullet with the same id keeps an entry and replaces its old text' in flat, name
+        assert 'name the id too' in flat, name
+    assert 'each top-level bullet of the text needs an id' in ' '.join(usage.split())
+
+
 if __name__ == '__main__':
     test_step_numbers_after_the_newest_bracketed_entry()
     test_step_continues_the_count_of_an_old_anchor_and_leaves_its_lines()
@@ -561,4 +774,23 @@ if __name__ == '__main__':
     test_set_cursor_leaves_the_recorded_owner_unchanged()
     test_a_crash_at_the_replace_leaves_the_old_file_and_a_complete_new_one_was_ready()
     test_a_failed_write_exits_2_with_the_old_file_and_no_leftover()
+    test_a_bullet_without_id_moves_whole_when_its_lines_repeat_elsewhere()
+    test_a_line_of_prose_keeps_the_indented_lines_under_it()
+    test_a_bullet_without_id_keeps_the_line_wrapped_under_it()
+    test_a_line_the_old_text_has_twice_and_the_new_once_moves_once()
+    test_a_fence_and_a_table_move_whole_when_the_new_text_repeats_part_of_them()
+    test_a_fence_and_a_table_the_new_text_repeats_whole_do_not_move()
+    test_two_headings_that_name_a_cursor_are_refused_by_name()
+    test_a_fence_left_open_in_the_cursor_is_refused_wherever_the_next_one_stands()
+    test_a_fence_the_readers_do_not_read_as_markdown_does_is_refused()
+    test_an_entry_whose_fence_holds_a_line_that_is_not_indented_is_refused()
+    test_a_bullet_inside_a_fence_is_neither_an_entry_nor_a_bullet()
+    test_a_sub_heading_under_the_cursor_is_refused()
+    test_a_heading_of_any_level_in_the_new_text_is_refused()
+    test_stdin_indented_as_a_whole_is_refused()
+    test_the_output_counts_the_entries_whose_old_text_was_replaced()
+    test_an_indented_line_does_not_stand_for_one_that_is_not()
+    test_moved_text_keeps_its_blank_lines()
+    test_a_kept_entry_goes_on_past_a_blank_line()
+    test_the_texts_say_what_happens_to_the_old_text_of_a_kept_entry()
     print('ok: one cursor shape is written, read and folded, and old anchors still read')

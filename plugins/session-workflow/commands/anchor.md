@@ -126,5 +126,6 @@ with one track. The frontmatter holds no step counter.
 
 At a phase boundary, or with several tracks, `--set-cursor <the anchor> [id ...]` replaces the whole
 Cursor with the text on stdin. In the same write it moves below the marker the old entries named by
-id and every old line with no id that the new text does not repeat. An old entry neither kept nor
-named is refused, with the file unchanged.
+id and all old text with no id that the new text does not repeat. A bullet with the same id keeps an
+entry and replaces its old text: name the id too to save that below the marker. An old entry neither
+kept nor named is refused, with the file unchanged.

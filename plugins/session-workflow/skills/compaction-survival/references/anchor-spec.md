@@ -2,7 +2,7 @@
 
 The skill body carries the section list, because **the order is the survival
 order**. This file carries what each section holds and why, read while
-authoring rather than on every turn.
+authoring.
 
 The HEAD is bounded and rewritten in place. The TAIL, below the literal
 `<!-- anchor:tail -->` marker line, is append-only and stays on disk: the
@@ -75,8 +75,10 @@ older `Step N` is read as N.
 `- [N+1] <text>` on top in one atomic edit, and folds nothing.
 
 `anchor_inject.py --set-cursor <anchor> [id ...]` replaces the section with stdin and, in
-the same write, moves to the TAIL each old entry named by id and each old line with no
-id that the new text does not repeat. An old entry neither kept nor named is refused.
+the same write, moves to the TAIL each old entry named by id and old text with no id that
+the new text does not repeat. A bullet with the same id keeps an entry and replaces its
+old text: name the id too to save that below the marker. An old entry neither kept nor
+named is refused.
 
 A time comes from the clock and is written in ISO form. A fact about external
 state, another session's included, carries the time and the source it was read
@@ -133,8 +135,7 @@ pushed, the files written, the checkpoint reached.
 
 ### Plan pointer
 
-Where the full plan lives (a separate doc), so the anchor stays a cursor rather
-than a second copy of the plan.
+Where the full plan lives, so the anchor is no second copy of it.
 
 ## TAIL
 
@@ -152,8 +153,7 @@ the rename to `*.closed.md` is the only signal that stops injection entirely. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
 command, and the cursor it still asserts. The exception is the session that last
 wrote that anchor: it comes back to its own track, so it gets the HEAD with a line giving
-the anchor's age, and the log record still reads `stale: true`. Anchor-less sessions pay
-nothing.
+the anchor's age, and the log record still reads `stale: true`.
 
 Each write of an open anchor through Write, Edit or MultiEdit records the writing
 session in `.claude/anchors/.owners.json` (filename to session id; `--step` and
@@ -183,8 +183,7 @@ python <plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <
 ```
 
 It prints the head's size in characters (the unit the hook spends) against the
-budget, the cursor section it would reserve, and the sections that would drop
-at the current size.
+budget, the cursor section it would reserve, and the sections that would drop.
 
 A file in `anchors/` is treated as an anchor when it carries a
 `format: anchor/...` frontmatter line or a cursor section. One with neither is

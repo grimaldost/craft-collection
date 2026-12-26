@@ -179,7 +179,7 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   creates `.claude/anchors/.gitignore` (content `*`) when that file is missing, the
   write-time half of the SessionStart behaviour above. Every write to an open anchor
   also records the writing session as its owner in `.claude/anchors/.owners.json`,
-  replaced atomically; `--step` leaves the record alone, and an entry whose anchor was
+  replaced atomically; `--step` and `--set-cursor` leave the record alone, and an entry whose anchor was
   renamed to `*.closed.md` is dropped, and each write appends an `anchor-write` record
   (session, file, HEAD size, whether it warned) to the same central log. It costs one
   Python start per
