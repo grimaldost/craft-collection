@@ -81,6 +81,10 @@ to `main`, and its `gate` job is the one status that must be green to merge.
   push, which `gate` counts as passing);
 - `hook-differential`, the comparison of `uv_enforce` and `owner_acts_gate` with
   their last release over generated commands (PRs only, as above).
+- `model-routes`, on Linux and on Windows, the tests of the `choosing-models`
+  skill and of the `humblepowers` hooks, with `jsonschema` installed and required.
+  `scripts/run_folder_tests.py` runs the hooks folder, because `run_tests.py`
+  finds no test when it is pointed at that folder.
 
 CI does **not** run the ASCII runtime ratchet, the subprocess-encoding ratchet
 or the two `experiment-rigor` record gates. Those exist at commit time only,
