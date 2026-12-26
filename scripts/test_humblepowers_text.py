@@ -6,7 +6,9 @@ references, and neither reads what a rule says.
   asserts or asks about, not only the area's decision records.
 - verification-before-completion, the claims table: a report by any channel
   (T395a), a claim handed on or recorded, an operation applied (T331a) and
-  emitted output (T109a) each say what they require.
+  output generated to be run (T109a) each say what they require. No row is an
+  order to execute: an irreversible operation stays a proposal, as in
+  "Irreversible operations" of data-engineering-discipline.
 - the section on wording lives in the evidence reference, with the command
   behind a delegated proof (T95a) and the pipe into `tail` (T71b).
 - the three procedures that `evals/arms/verification-vnext/` displaces stay in
@@ -27,6 +29,9 @@ BRAINSTORMING = SKILLS / 'brainstorming' / 'SKILL.md'
 VERIFICATION = SKILLS / 'verification-before-completion' / 'SKILL.md'
 POINTER = 'references/evidence-fabrication.md'
 EVIDENCE = VERIFICATION.parent / POINTER
+DATA_DISCIPLINE = (
+    ROOT / 'plugins/engineering-discipline/skills/data-engineering-discipline/SKILL.md'
+)
 
 WORDING_HEADING = '## Wording that signals an unverified claim'
 WORDING_RULE = (
@@ -39,9 +44,9 @@ PROOF_RULE = (
     'flags and working directory, so checking it again is running it again.'
 )
 TAIL_RULE = (
-    "A pipe into `tail` returns `tail`'s exit code, not the command's, and drops the part that "
-    'names the failure: save the whole output to a file and search it, and for a count run the '
-    'counting form (for instance `grep -c`).'
+    "Without `pipefail`, a pipe into `tail` returns `tail`'s exit code, not the command's; with or "
+    'without it, the pipe can drop the part that names the failure. Save the whole output to a '
+    'file and search it, and for a count run the counting form (for instance `grep -c`).'
 )
 
 STEP_ONE_SENTENCE = (
@@ -87,8 +92,17 @@ def test_delegated_work_covers_a_report_by_any_channel():
     section = _section(VERIFICATION, '## Delegated work')
     wanted = ("another actor's report", 'any channel', 'a peer session', "a workflow's summary")
     assert not _lacks(section, wanted), section
-    check = 'Inspect the diff, run the verification yourself'
-    assert check in section, f'Delegated work lacks {check!r}'
+    for check in ('Inspect the diff', 'run the verification yourself'):
+        assert check in section, f'Delegated work lacks {check!r}'
+
+
+def test_a_report_with_no_diff_is_checked_at_its_artifact():
+    """A research, measuring or review run hands back no diff to inspect."""
+    required, _ = _row('Delegated work done')
+    section = _section(VERIFICATION, '## Delegated work')
+    for where, text in (('row', required), ('section', section)):
+        wanted = ('with none', 'the artifact', 'whole output', 'cited source')
+        assert not _lacks(text, wanted), f'{where} lacks {_lacks(text, wanted)}'
 
 
 def test_a_claim_handed_on_or_recorded_has_a_row():
@@ -116,11 +130,27 @@ def test_requirements_met_is_checked_against_the_request():
     assert "against the request in the user's words and the plan" in required, required
 
 
-def test_a_shipped_artifact_includes_emitted_output():
+def test_output_generated_to_be_run_is_run_once_where_that_is_safe():
     required, insufficient = _row('Artifact ships right')
-    wanted = ('emitted output', 'SQL, a generated script or plan', 'run once on its real target')
-    assert not _lacks(required, wanted), required
-    assert 'green suite over a double' in insufficient, insufficient
+    wanted = (
+        'generated SQL, script, query or infrastructure plan',
+        'output generated to be run, run once',
+        'on its real target if that can be undone',
+        'else on a throwaway copy or as a dry run',
+        'with neither, the claim says it was not run',
+    )
+    assert not _lacks(required, wanted), f'row lacks {_lacks(required, wanted)}'
+    assert 'suite over a double' in insufficient, insufficient
+
+
+def test_no_row_orders_an_irreversible_operation():
+    """The table asks for evidence. Read alone, a row that wants output run once would
+    contradict the sibling skill, which proposes such operations and does not run them."""
+    section = _section(VERIFICATION, '## What claims require')
+    rule = 'No row orders or authorizes an irreversible operation: it stays a proposal.'
+    assert rule in section, f'the section lacks {rule!r}'
+    sibling = _section(DATA_DISCIPLINE, '## Irreversible operations')
+    assert 'propose these, do not execute them' in sibling, sibling
 
 
 def test_the_wording_section_moved_to_the_reference():

@@ -278,6 +278,7 @@ with its flags and working directory, so checking it again is running it again.
 
 ## A pipe into `tail`
 
-A pipe into `tail` returns `tail`'s exit code, not the command's, and drops the
-part that names the failure: save the whole output to a file and search it, and
-for a count run the counting form (for instance `grep -c`).
+Without `pipefail`, a pipe into `tail` returns `tail`'s exit code, not the
+command's; with or without it, the pipe can drop the part that names the
+failure. Save the whole output to a file and search it, and for a count run the
+counting form (for instance `grep -c`).

@@ -5,22 +5,21 @@ description: "Evidence before completion claims: identify the command that would
 
 # Verification Before Completion
 
-Evidence before claims — a **rigid** skill. The bright line: **a
-completion claim is made only after the command that proves it has run in
-this session and its output has been read.**
+A **rigid** skill. The bright line: **a completion claim is made only after
+the command that proves it has run in this session and its output has been
+read.**
 
 ## The gate
 
 Before stating any status — done, fixed, passing, ready, complete:
 
 1. **Identify** the command that would prove the claim.
-2. **Run it**, fresh and in full — not a remembered result or partial check.
+2. **Run it**, fresh and in full.
 3. **Read** the output: exit code, counts, failures, warnings. (`$?` is the
    LAST command's exit code — read it right after the bare command, never
    after a pipe; capture output to a file instead.)
 4. **State the result that the output supports.** Confirmed → the claim, with
-   the evidence. Refuted → the actual state, with the output. A true "still
-   failing" beats a false "done".
+   the evidence. Refuted → the actual state, with the output.
 
 ## What claims require
 
@@ -31,23 +30,24 @@ Before stating any status — done, fixed, passing, ready, complete:
 | Build succeeds | Build command: exit 0 | Linter passing, logs looking fine |
 | Bug fixed | Symptom re-tested gone **and** a regression test that red-greens | Symptom gone, no test left behind |
 | Regression test works | Red-green verified (below) | The test passing once |
-| Delegated work done | The diff inspected, checks re-run | Another actor's report by any channel: a subagent, a peer session, a workflow's summary |
+| Delegated work done | The diff inspected (with none, the artifact, whole output or cited source), checks re-run | Another actor's report by any channel: a subagent, a peer session, a workflow's summary |
 | Claim handed on or recorded (a command someone will run, a figure, a fact in a document) | The reading that shows it, with the condition it was measured in; a recommendation about existing work cites that work's record | Recall |
 | Operation applied (a rebase, merge, upgrade, deploy or data move) | The end state read back on each target the request named | A success line or exit 0 |
 | Requirements met | Line-by-line check against the request in the user's words and the plan | Tests passing |
-| Artifact ships right (wheel, image, bundle; SQL, a generated script or plan) | The built artifact inspected directly; emitted output run once on its real target | A green editable/CI run (may never build it); a green suite over a double |
+| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; output generated to be run, run once: on its real target if that can be undone, else on a throwaway copy or as a dry run; with neither, the claim says it was not run | A green editable/CI run; a green suite over a double |
+
+No row orders or authorizes an irreversible operation: it stays a proposal.
 
 ## Regression tests are red-green verified
 
 Write the test → it passes → revert the fix → it fails → restore it → it
-passes again. A regression test never seen failing against the bug proves
-nothing.
+passes again.
 
 **A bug fix is not done until that test exists** — even a one-line fix, even when
 you judged the test-driven-development cycle not worth loading (its exceptions
 hold: throwaway spikes, generated code, pure config — agreed with the user, not
-self-granted). Shipping without it, however "obvious" the fix, is an unverified
-durability claim, not a smaller scope.
+self-granted). Shipping without it is an unverified durability claim, not a
+smaller scope.
 
 ## A verifier is trusted green only after it has been seen red, over real input
 
@@ -57,18 +57,18 @@ Confirm both halves: it read the input you think it did — count the files, row
 or cases it saw — and it can fail. Plant a known violation, confirm the catch,
 then remove the plant **by the inverse edit**; a checkout discards that file's
 other changes, and only a byte-precise restore is verifiable.
-`references/evidence-fabrication.md` catalogues the four ways evidence goes
-wrong: invented events, confabulated anchors, silence read as finished, a gate
-green because it never ran; and the wording that signals an unverified claim.
+`references/evidence-fabrication.md` catalogues invented events, confabulated
+anchors, silence read as finished, a gate green because it never ran, and the
+wording that signals an unverified claim.
 (Canonical non-vacuity matrix, when installed: `data-engineering-discipline`'s
 `scenarios.md`, Step 8.2.)
 
 ## Delegated work
 
 A subagent's "success", like another actor's report by any channel (a peer
-session, a workflow's summary), is a claim, not evidence. Inspect the diff, run
-the verification yourself, and report what you observed, including any gap
-between report and diff.
+session, a workflow's summary), is a claim, not evidence. Inspect the diff or,
+with none, the artifact, whole output or cited source; run the verification
+yourself; and report what you observed, including any gap from the report.
 
 ## Finishing a change
 
@@ -83,6 +83,5 @@ the suite, or by running it at the base commit.
 
 ## Boundaries
 
-Designing what to verify — suite shape, coverage strategy — is test-strategy
-work. This skill governs the moment of claiming. The reproducing-test cycle for
-a fix belongs to test-driven-development, whose evidence this skill takes.
+Designing what to verify is test-strategy work. The reproducing-test cycle for a
+fix belongs to test-driven-development, whose evidence this skill takes.

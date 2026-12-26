@@ -26,19 +26,40 @@ tagged.
   recommendation about existing work included (T395a). A new row covers an operation
   applied, read back on each target the request named, and "Requirements met" is
   checked against the request in the user's words and the plan (T331a). "Artifact
-  ships right" covers emitted output, run once on its real target (T109a).
+  ships right" covers output generated to be run (SQL, a script, a query or
+  infrastructure plan): it is run once, on its real target if that can be undone,
+  else on a throwaway copy or as a dry run, and with neither the claim says it was
+  not run (T109a). No row orders or authorizes an irreversible operation, which
+  stays a proposal, as in "Irreversible operations" of `data-engineering-discipline`.
+  A report with no diff is checked at its artifact, its whole output or the source it
+  cites.
+- **Not measured:** neither new row ("Claim handed on or recorded", "Operation
+  applied") has a false-positive reading. Both rest on field reports. The rule of the
+  experimental arm, `evals/arms/verification-vnext/`, asks for that reading for any
+  new "requires" row of this skill, so both rows owe it. The arm's README names them,
+  and now marks the arm stale: it was built from an earlier body and has to be rebuilt
+  from this one before it is run.
+- **Left out of T395a:** the row also asks for a wider description. The description
+  does not change here, because a trigger change needs a trigger measurement and none
+  was run; until then the skill may not load where someone only records a figure or
+  hands on a command.
 - **verification-before-completion, `references/evidence-fabrication.md`:** a
   delegation that expects a proof asks for the exact command that produced it (T95a),
-  and a pipe into `tail` is replaced by the whole output saved to a file (T71b).
+  and a pipe into `tail`, which hides the command's exit code unless `pipefail` is
+  set, is replaced by the whole output saved to a file (T71b).
 - Taken out of the `verification-before-completion` body to pay for the rows, the body
   staying within its 800-word baseline: the section "Wording that signals an
   unverified claim" moved to the evidence reference, which the body names for it; the
   end of "Boundaries" that repeated the bug-fix rule; the three examples of a check
   that tests nothing, now in the reference beside the detection signals for a
-  fail-open gate; two stated reasons, "mechanism outlasts intention" and "is how a
-  fixed bug comes back later"; and tighter wording of rules that stay, the bug-fix
-  paragraph included. The three procedures that `evals/arms/verification-vnext/`
-  displaces stay in the body.
+  fail-open gate; stated reasons and restatements ("mechanism outlasts intention",
+  "is how a fixed bug comes back later", "Evidence before claims", "not a remembered
+  result or partial check", which the table's rows say, a true "still failing" against
+  a false "done", "it may never build it", a regression test never seen failing, which
+  the next section says of any verifier, and, in "Boundaries", what the description
+  already says); and tighter wording of rules that stay, the bug-fix paragraph
+  included. The three procedures that `evals/arms/verification-vnext/` displaces stay
+  in the body.
 
 ## [0.18.5] - 2026-12-20
 
