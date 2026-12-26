@@ -402,6 +402,7 @@ def test_a_written_file_run_in_the_same_call_is_scanned():
         # The same file under another spelling.
         _script('bash ./out.sh'),
         _script('bash out.sh', write='cat <<EOF >./out.sh'),
+        _script('bash out.sh', write='cat 0<<EOF > out.sh'),
         _script('bash "my dir/out.sh"', write="cat > 'my dir/out.sh' <<EOF"),
         _script('cd w && bash out.sh', write='cat > w/out.sh <<EOF'),
         _script('cd w && ls && cd .. && bash out.sh'),
@@ -424,8 +425,8 @@ def test_a_written_file_run_in_the_same_call_is_scanned():
 
 
 def test_shapes_of_a_run_that_are_not_read():
-    # Real calls hold none of these, so the reader does without them: the body stays stored
-    # text and the call passes, as before. An entry here is a limit, not a wish.
+    # Nobody reported these, so the reader does without them: the body stays stored text
+    # and the call passes, as before. An entry here is a limit, not a wish.
     not_read = [
         _script('sudo bash out.sh'),
         _script('timeout 60 ./out.sh'),
@@ -477,6 +478,9 @@ def test_a_written_file_that_nothing_runs_is_still_data():
         _script("cat > README.md <<'EOF'\nbash out.sh\nEOF"),
         _script("cat > all.sh <<'EOF'\nbash out.sh\nEOF\nchmod +x all.sh"),
         _script("python - <<'EOF'\nprint('x')\nbash = 1\nEOF"),
+        # A number before the operator still opens a body.
+        _script('python - 0<<X\nbash out.sh\nX'),
+        _script('cat 3<<X\nbash out.sh\nX'),
         # Another file is run.
         _script('bash other.sh'),
         _script('bash other.sh out.sh'),
@@ -484,6 +488,8 @@ def test_a_written_file_that_nothing_runs_is_still_data():
         _script('cd lib && bash out.sh'),
         _script('bash out.sh', write='cat > out.sh.md <<EOF'),
         _script('sh deploy.sh', write='tee README.md <<EOF'),
+        # The file run holds the errors of the command, not the body.
+        _script('bash out.sh', write='cat > b.md 2> out.sh <<EOF'),
         # A bare name is looked up on PATH, not in the directory.
         _script('pytest -q', write='cat > pytest <<EOF'),
         # Run before it is written, or written again before it is run.

@@ -262,7 +262,8 @@ def _strip_noncommand(command: str) -> str:
 # that file. `_commands` reads a shell text into simple commands for that question
 # alone: it adds bodies to what is scanned and never takes one away. It stops at the
 # first character it cannot place (a parenthesis or backtick outside a one-line
-# `$(...)`, a quote left open), and what follows is then judged by the walk above only.
+# `$(...)`, a quote left open). In the call, what follows is then judged by the walk
+# above only; in a script that is run, nothing judges it, for the walk blanked the body.
 _SUBST = r"""\$\((?:[^()'"\\`\n]|'[^'()\n]*'|"[^"()\\`\n]*")*\)"""
 _STRING = (
     r"""\$'(?:[^'\\]|\\.)*'|'[^']*'"""
@@ -298,8 +299,8 @@ def _commands(text: str) -> list[_Command]:
             word = _QUOTING.sub(lambda q: q[1] or q[2] or q[3] or '', part)
             if not redirect:
                 command.words.append(word)
-            elif redirect in ('<<', '<<-'):
-                pending.append((command, word, redirect == '<<-'))
+            elif redirect.lstrip('0123456789') in ('<<', '<<-'):
+                pending.append((command, word, redirect.endswith('-')))
             elif redirect in ('>', '>|', '>>', '&>', '&>>'):
                 command.writes.append((word, '>>' in redirect))
             redirect = ''

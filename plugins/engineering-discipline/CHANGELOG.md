@@ -14,10 +14,11 @@ tagged.
   `cat > out.sh <<EOF` with `pip install requests` in the body, followed by `bash out.sh`, was
   let through, because a body written by `cat` or `tee` counted as stored text. Its commands
   are now scanned when a later command runs that file with `sh`, `bash`, `source`, `.` or its
-  own path. A body that is only stored, read, checked with `bash -n` or named in a commit
-  message still passes, and so do `uv add` and `uv pip install` in a script that is run. A run
-  in any other form (behind `sudo` or `timeout`, on standard input, from another script, after
-  a subshell) and what `printf` or `echo` writes are not read, and pass as before.
+  own path, up to the first line the reader cannot follow, such as a function definition. A
+  body that is only stored, read, checked with `bash -n` or named in a commit message still
+  passes, and so do `uv add` and `uv pip install` in a script that is run. A run in any other
+  form (behind `sudo` or `timeout`, on standard input, from another script, after a subshell)
+  and what `printf` or `echo` writes are not read, and pass as before.
 - **`uv_enforce` reads a carriage return as the bash of the system does.** The ending line
   `EOF\r` was taken as `EOF` everywhere. Bash on Linux keeps the carriage return, so there the
   text goes on, and an install line that followed a second heredoc's opening ran without

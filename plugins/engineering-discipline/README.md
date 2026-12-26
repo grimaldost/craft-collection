@@ -61,10 +61,11 @@ importable for other harnesses' hook systems via `hooks/harness_adapters.py`.
   one simple command into `cat` or `tee` (`cat > b.md <<'EOF'`) and the body
   cannot run code (a quoted delimiter, or no `$(` or backtick in it), unless a later
   command of the same call runs the file it was written to (`bash f`, `sh f`,
-  `source f`, `. f`, or its path): the commands of that body are then scanned too. A run
-  in any other form (behind `sudo` or `timeout`, on standard input, from another script,
-  after a subshell) and what `printf` or `echo` writes are not read. A carriage return is
-  read as the system's bash reads it: dropped on Windows, part of the word elsewhere.
+  `source f`, `. f`, or its path): its commands are then scanned too, up to the first
+  line the reader cannot follow, such as a function definition. A run in any other form
+  (behind `sudo`, on standard input, from another script, after a subshell) and what
+  `printf` or `echo` writes are not read. A carriage return is read as the system's
+  bash reads it: dropped on Windows, part of the word elsewhere.
   The walk is fail-closed: from the first line it cannot follow exactly (a subshell, group,
   loop or other compound, a command-redefining word such as `alias` or `hash`
   even right after a `;`, `&` or `|`, an open quote, a continued line), the
