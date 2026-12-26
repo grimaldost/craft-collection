@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """Pins for the shipped lineup in models.toml (no pytest required).
 
-The tier rows are what a direct-API or series-file author reads, so the shipped
-model per tier is pinned here and changed only together with this test. The factory
-table of the model-choice command names the same models, so the two are held equal
-while both exist. The calibration note has to say that the three earlier runs predate
-the 5.5 lineup and record the 2026-10-25 run on it: no threshold moves, the cut verdict
-is inconclusive, the floor verdict is LIFT, and the task bank is saturated. The cost
-rows no longer call the 5.5 tiers unmeasured.
+The rows no longer route a task: they translate a tier word for the surfaces that still take
+one. The shipped model per tier is pinned here and changed only together with this test. The
+factory table of the model-choice command names the same models, so the two are held equal
+while both exist. A row's note says what is not measured of its model.
 """
 
 from __future__ import annotations
@@ -92,50 +89,10 @@ def test_rows_new_on_2026_12_25_claim_no_alias_measurement():
         assert 'which id the harness alias resolves to is not measured' in notes, tier
 
 
-def test_calibration_note_records_the_5_5_run():
-    data = _data()
-    calibration = data['meta']['calibration']
-    assert '\n' not in calibration
-    assert 'predate the 5.5 lineup' in calibration, 'calibration note missing'
-    for needle in (
-        'run of 2026-10-25',
-        '450 scored trials',
-        'moves no threshold',
-        'Cut verdict inconclusive',
-        'LIFT: Haiku 5.5 read A',
-        'effort high only',
-        'gated PR implementers, gate runners and exploration agents are unmeasured',
-        'verifier and challenger roles stay strong',
-        "the rubric's cross-shape and role floors are unaffected",
-        'CLAUDE_CODE_SUBAGENT_MODEL=sonnet',
-        'saturated',
-        'one-sided Fisher p = 1.0',
-    ):
-        assert needle in calibration, needle
-    assert data['thresholds']['weak'] == '0-25', 'LIFT moves no threshold'
-    for tier in ('weak', 'mid', 'strong'):
-        assert 'unmeasured' not in data['typical_cost'][tier], f'{tier} cost still unmeasured'
-        assert '2026-10-25' in data['typical_cost'][tier], f'{tier} cost not dated'
-
-
-def test_calibration_floor_verdict_names_the_variable_by_its_mechanism():
-    calibration = _data()['meta']['calibration']
-    assert '\n' not in calibration
-    assert 'default model of unrouted spawns' in calibration
-    assert 'Sonnet floor on subagents' not in calibration
-    assert 'session-wide Sonnet floor' not in calibration
-    assert calibration.count('CLAUDE_CODE_SUBAGENT_MODEL') == 1
-    assert (
-        'Floor verdict (whether setting the default model of unrouted spawns, '
-        'CLAUDE_CODE_SUBAGENT_MODEL=sonnet, is needed for these implementers) LIFT:'
-    ) in calibration
-
-
 def test_review_stamp():
     meta = _data()['meta']
     assert meta['last_reviewed'] == '2026-10-08', meta['last_reviewed']
     assert meta['review_by'] == '2027-01-08', meta['review_by']
-    assert '2026-10-08' in meta['lineup_reconciled']
 
 
 def main() -> int:
@@ -143,8 +100,6 @@ def main() -> int:
     test_rows_equal_the_factory_table()
     test_rows_new_on_2026_12_25_claim_no_alias_measurement()
     test_new_rows_mark_unmeasured_what_is_unmeasured()
-    test_calibration_note_records_the_5_5_run()
-    test_calibration_floor_verdict_names_the_variable_by_its_mechanism()
     test_review_stamp()
     print('ok: shipped_lineup')
     return 0

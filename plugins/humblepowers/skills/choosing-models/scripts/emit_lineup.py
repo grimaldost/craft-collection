@@ -27,9 +27,8 @@ Two dates travel with every emission of the tier data. ``resolved`` is when this
 artefact by the OLDER of the two -- a fresh emission off a stale table is stale,
 and reporting only the first would hide exactly that.
 
-Thresholds are never emitted. They are calibratable routing policy, not lineup:
-a run carrying a cut nobody calibrated for it would be worse than a run that
-carries none.
+Routing policy is never emitted: an artefact carries the answer for its task, not
+the rules that gave it.
 
 Stdlib only, ASCII out, no default date baked in beyond today -- so a test can
 pin one and the output stays reproducible.

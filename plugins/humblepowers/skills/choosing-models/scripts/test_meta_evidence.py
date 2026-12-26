@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""Pins for two evidence records in models.toml `[meta]` (no pytest required).
+"""Pins for what `models.toml` keeps and for the dated calibration note (no pytest required).
 
-`oracle_discount` carries the first measured point against its labelled hypothesis:
-both counts with their Wilson 95% intervals (recomputed here from the counts), the
-bank and config_hash prefixes, the bank v1 caveat and the test that decides it. It
-cites the bank, the hash prefixes and n, never a path into the data repository.
-
-`verifier_observations` records that strong-tier verifiers handed the finder's
-evidence act as second finders, cited by report stem with the reports' counts, as
-evidence for keeping verify roles at strong and not as a threshold change.
+`models.toml` holds the model rows and two dates, nothing that routes a task. What was
+measured under the retired score is in one dated note under references/: each cell it states
+with an interval is recomputed here from its counts, the note says that nothing in it routes a
+task, and no other file of the skill sends a reader to the retired rubric.
 """
 
 from __future__ import annotations
 
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -21,12 +18,17 @@ import tomllib
 
 SKILL = Path(__file__).resolve().parent.parent
 MODELS = SKILL / 'models.toml'
+NOTE = SKILL / 'references' / '2026-12-25-calibration-history.md'
 Z95 = 1.959964
 
 
-def _meta() -> dict:
+def _models() -> dict:
     with MODELS.open('rb') as fh:
-        return tomllib.load(fh)['meta']
+        return tomllib.load(fh)
+
+
+def _note() -> str:
+    return ' '.join(NOTE.read_text(encoding='utf-8').split())
 
 
 def _wilson(k: int, n: int) -> tuple[float, float]:
@@ -37,66 +39,45 @@ def _wilson(k: int, n: int) -> tuple[float, float]:
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
-def test_oracle_discount_records_the_measured_point():
-    text = _meta()['oracle_discount']
-    assert '\n' not in text
-    for k, n in ((16, 16), (2, 16)):
+def test_models_toml_keeps_the_rows_and_two_dates():
+    data = _models()
+    assert set(data) == {'meta', 'models'}, sorted(data)
+    assert set(data['meta']) == {'last_reviewed', 'review_by'}, sorted(data['meta'])
+
+
+def test_stated_intervals_follow_from_their_counts():
+    note = _note()
+    for k, n in ((10, 10), (16, 16), (2, 16)):
         lo, hi = _wilson(k, n)
-        assert f'{k}/{n}' in text, f'{k}/{n} missing'
-        assert f'[{lo:.2f}, {hi:.2f}]' in text, f'Wilson [{lo:.2f}, {hi:.2f}] for {k}/{n}'
-    for needle in (
-        'multiagent-composition-v2',
-        '686bf6f6025f',
-        '2b3f299c1f4f',
-        'n = 16',
-        '14/16',
-        'held_out_clean',
-        'bank v1',
-        'iteration 2',
-    ):
-        assert needle in text, needle
+        stated = rf'\b{k}/{n}\b[^|]{{0,40}}?\[{lo:.2f}, {hi:.2f}\]'
+        assert re.search(stated, note), f'{k}/{n} without [{lo:.2f}, {hi:.2f}]'
 
 
-def test_oracle_discount_cites_no_path():
-    text = _meta()['oracle_discount']
-    for fragment in ('.jsonl', 'ledger/', 'docs/reports/'):
-        assert fragment not in text, f'path fragment {fragment!r} in oracle_discount'
+def test_the_note_is_history():
+    note = _note()
+    assert 'Dated 2026-12-25 and not maintained' in note
+    assert 'Nothing here routes a task today' in note
 
 
-def test_verifier_observations_cite_reports_with_counts():
-    obs = _meta().get('verifier_observations')
-    assert isinstance(obs, str) and obs, 'meta.verifier_observations missing'
-    assert '\n' not in obs
-    for stem in (
-        '2026-10-06 health-audit#1',
-        '2026-10-06 audit-followups#1',
-        '2026-10-06 fathom-split-cleanup',
-        '2026-09-26 dead-man-probe',
-        '2026-09-20 routing-outcome',
-    ):
-        assert stem in obs, stem
-    for count in (
-        '2 defects the auditors missed',
-        '4 mid-tier overstatements',
-        'confounded cause',
-        '16 MAJOR',
-    ):
-        assert count in obs, count
-    assert 'not a threshold' in obs
+def test_the_note_cites_no_path_of_another_repository():
+    for fragment in ('.jsonl', 'ledger/', 'docs/reports/', 'docs/specs/'):
+        assert fragment not in _note(), f'path fragment {fragment!r}'
 
 
-def test_verifier_observations_sit_next_to_effort_observations():
-    keys = list(_meta())
-    assert keys.index('verifier_observations') == keys.index('effort_observations') + 1
-    text = MODELS.read_text(encoding='utf-8')
-    assert text.index('verifier_observations') < text.index('[[models]]')
+def test_nothing_points_at_the_retired_rubric():
+    for path in (SKILL / 'SKILL.md', MODELS, *(SKILL / 'references').glob('*.md')):
+        if path != NOTE:
+            said = path.read_text(encoding='utf-8')
+            hit = re.search(r'scoring-rubric|\[thresholds\]|score=|\brubric\b', said)
+            assert not hit, f'{path.name} still points at the retired score: {hit.group(0)}'
 
 
 def main() -> int:
-    test_oracle_discount_records_the_measured_point()
-    test_oracle_discount_cites_no_path()
-    test_verifier_observations_cite_reports_with_counts()
-    test_verifier_observations_sit_next_to_effort_observations()
+    test_models_toml_keeps_the_rows_and_two_dates()
+    test_stated_intervals_follow_from_their_counts()
+    test_the_note_is_history()
+    test_the_note_cites_no_path_of_another_repository()
+    test_nothing_points_at_the_retired_rubric()
     print('ok: meta_evidence')
     return 0
 

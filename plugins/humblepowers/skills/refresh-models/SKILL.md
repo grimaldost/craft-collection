@@ -1,6 +1,6 @@
 ---
 name: refresh-models
-description: Review and update the choosing-models tier data. Run /refresh-models to detect lineup drift against the platform's current model list, read the release notes, and produce a reviewable changeset (models.toml lineup edits plus any guidance edits) for approval. Mechanical lineup changes are applied on approval; threshold and doctrine edits are never auto-applied without calibration evidence. Manual-only.
+description: Review and update the model rows choosing-models ships. Run /refresh-models to detect lineup drift against the platform's current model list, read the release notes, and produce a reviewable changeset (models.toml and factory-routes.json lineup edits plus any guidance edits) for approval. Mechanical lineup changes are applied on approval; admission and doctrine edits are never auto-applied without measured evidence. Manual-only.
 disable-model-invocation: true
 user-invocable: true
 allowed-tools: Bash, Read, Edit, Grep, Glob, WebFetch
@@ -10,18 +10,18 @@ allowed-tools: Bash, Read, Edit, Grep, Glob, WebFetch
 
 The update leg of the choosing-models freshness loop. Detection compares data
 sources already in the session; **this command does the reasoning** — reading
-release notes and deciding what, if anything, the tier table should say
-differently. Never auto-apply threshold or doctrine edits; propose, then let
+release notes and deciding what, if anything, the model rows should say
+differently. Never auto-apply admission or doctrine edits; propose, then let
 the user approve. The skill is manual-only: `disable-model-invocation` keeps a
 harness that reads it from loading the skill unprompted, and where the harness
 ignores the flag, run it only when the user asks for it by name or as
 `/refresh-models`.
 
-The data file lives in the sibling `choosing-models` skill of this plugin —
-resolve it as `${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/models.toml`. This
-path, and the script paths below, fall back to the path relative to this file if
-the variable isn't set. Project
-overrides of that file are refreshed the same way, in their own location.
+The data is in the sibling `choosing-models` skill of this plugin:
+`${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/models.toml`, which translates tier
+words, and `factory-routes.json` beside it, which routes when a machine has no
+routes file. A test holds the two equal. These paths, and the script paths below,
+are relative to this file if the variable isn't set.
 
 ## Workflow
 
@@ -46,16 +46,16 @@ overrides of that file are refreshed the same way, in their own location.
    pricing shape, tokenizer, knobs. Do not guess from the model name alone.
 
 3. **Classify each delta:**
-   - **lineup-only** — a new model slots into an existing tier, an alias or
-     availability changed. Action: edit the `[[models]]` rows.
-   - **guidance-affecting** — a tier assignment or threshold should move, or a
-     cost caveat changed. Action: propose the edit *plus* the calibration it
-     needs — threshold moves ride observed-run evidence from a registered
+   - **lineup-only** — a new model takes an existing tier's place, an alias or
+     availability changed. Action: edit the `[[models]]` rows and that model's
+     routes in `factory-routes.json`.
+   - **guidance-affecting** — the class a model is admitted at should move.
+     Action: propose the edit *plus* the measurement it needs, from a registered
      eval harness when one is installed, never a release note alone.
    - **needs-human** — a judgment call (a new tier, a pricing regime change).
      Flag it; do not decide.
 
-4. **Present a reviewable changeset**, grouped: the mechanical `models.toml`
+4. **Present a reviewable changeset**, grouped: the mechanical lineup
    diff, the proposed guidance edits with cited rationale, the needs-human
    list.
 
@@ -87,6 +87,6 @@ overrides of that file are refreshed the same way, in their own location.
 
 - *All change is intentional and traceable*: a reviewed diff with cited
   rationale, never a silent edit.
-- Threshold and tier-assignment changes without calibration evidence are
+- Admission and tier-assignment changes without measured evidence are
   needs-human by definition.
 - Leave the plugin `version` bump and commit to the user.
