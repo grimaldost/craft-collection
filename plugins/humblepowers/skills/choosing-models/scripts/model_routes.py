@@ -182,14 +182,16 @@ def _one_of(*allowed: object) -> Check:
     return check
 
 
-def _text(least: int = 0, pattern: str | None = None) -> Check:
+def _text(least: int = 0, pattern: str | None = None, called: str | None = None) -> Check:
+    """A string; `pattern` is held to the whole text, and `called` names it in the problem."""
+
     def check(value, where):
         if not isinstance(value, str):
             return [f'{where}: not a string']
         if len(value) < least:
             return [f'{where}: shorter than {least}']
         if pattern and not re.fullmatch(pattern, value):
-            return [f'{where}: does not match {pattern}']
+            return [f'{where}: not {called or pattern}']
         return []
 
     return check
@@ -255,7 +257,14 @@ def _object(
     return check
 
 
+# The forms of the contracts, without their anchors: the command matches the whole text, as
+# JSON Schema reads `^...$`. Python's own `$` would let a final newline through.
+DATE = r'[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+INSTANT = DATE + r'T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z'
+
 _TEXT = _text()
+_DATE = _text(pattern=DATE, called='a date, YYYY-MM-DD')
+_INSTANT = _text(pattern=INSTANT, called='an instant, YYYY-MM-DDTHH:MM:SSZ')
 _TEXTS = _list(_TEXT)
 _CLASS = _one_of(*CLASSES)
 _MONEY = _number(0)
@@ -293,7 +302,9 @@ _CONTEXT = _object(
         'max_usd': _MONEY,
         'spent_usd': _MONEY,
         'spent_today_usd': _MONEY,
-        'task_ref': _text(pattern=r'[A-Za-z0-9._:/#-]{1,80}'),
+        'task_ref': _text(
+            pattern=r'[A-Za-z0-9._:/#-]{1,80}', called='1 to 80 of A-Z a-z 0-9 . _ : / # -'
+        ),
     },
 )
 _REQUEST = _object(
@@ -341,19 +352,19 @@ _GRANT = _object(
         'class': _CLASS,
         'status': _one_of('candidate', *ADMITTING, 'failed', 'retired'),
         'basis': _one_of('operating_default', 'smoke', 'qualification', None),
-        'expires': _or_null(_TEXT),
+        'expires': _or_null(_DATE),
     },
     {
         'tasks': _number(0, whole=True),
         'passed': _number(0, whole=True),
         'record': _TEXT,
-        'tested': _TEXT,
+        'tested': _DATE,
     },
 )
 _COST = _object(
     {
         'list_usd_per_mtok': _or_null(
-            _object({'input': _number(), 'output': _number(), 'as_of': _TEXT})
+            _object({'input': _number(), 'output': _number(), 'as_of': _DATE})
         ),
         'measured': _list(
             _object(
@@ -386,8 +397,8 @@ _ROUTE = _object(
         'reach': _object(
             {
                 'status': _one_of('reachable', 'unreachable'),
-                'checked': _TEXT,
-                'expires': _or_null(_TEXT),
+                'checked': _DATE,
+                'expires': _or_null(_DATE),
             }
         ),
         'grants': _list(_GRANT),
@@ -397,14 +408,14 @@ _ROUTE = _object(
 _FILE = _object(
     {
         'schema': _one_of(FILE_SCHEMA),
-        'registry': _TEXT,
+        'registry': _DATE,
         'source_commit': _TEXT,
         'environment': _TEXT,
         'rules': _TEXT,
         'policy': _POLICY,
         'routes': _list(_ROUTE),
     },
-    {'generated': _one_of(True), 'defaults_review_by': _or_null(_TEXT)},
+    {'generated': _one_of(True), 'defaults_review_by': _or_null(_DATE)},
 )
 
 _BASIS = _one_of('operating_default', 'smoke', 'qualification')
@@ -516,14 +527,13 @@ def owner_wait_problems(value: object) -> list[str]:
 
 # --- Dates. Every comparison is between UTC days. ---
 
-_STAMP = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z'
-
 
 def utc_day(text: str) -> date:
-    """The UTC day of `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ`; ValueError on another form."""
-    if re.fullmatch(_STAMP, text, re.ASCII):
+    """The UTC day of a date or an instant; ValueError on another form, and on a day that is
+    not in the calendar."""
+    if re.fullmatch(INSTANT, text):
         return parse_now(text).date()
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', text, re.ASCII):
+    if re.fullmatch(DATE, text):
         return date.fromisoformat(text)
     raise ValueError(f'{text!r} is not a date')
 
@@ -533,15 +543,15 @@ def stamp(moment: datetime) -> str:
 
 
 def parse_now(text: str) -> datetime:
-    if not re.fullmatch(_STAMP, text, re.ASCII):
+    if not re.fullmatch(INSTANT, text):
         raise ValueError(f'{text!r} is not YYYY-MM-DDTHH:MM:SSZ')
     return datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
 
 
 def unusable_values(table: dict) -> list[str]:
-    """Values a valid file may hold by its schema and the rules cannot read: a date that is
-    no date, an admitting grant that says no basis, and a route or a measured cost given
-    twice, where the order of the file would decide."""
+    """What a file valid by its schema may still hold and the rules cannot read: a date that is
+    no day of the calendar, an admitting grant that says no basis, and a route or a measured
+    cost given twice, where the order of the file would decide."""
     dates = [
         ('registry', table['registry']),
         ('defaults_review_by', table.get('defaults_review_by')),
@@ -557,10 +567,18 @@ def unusable_values(table: dict) -> list[str]:
             f'routes[{i}].cost.measured: {route["id"]} has two costs for {group} at {cls}'
             for group, cls in dict.fromkeys(pair for pair in pairs if pairs.count(pair) > 1)
         ]
-        dates.append((f'routes[{i}].reach.expires', route['reach']['expires']))
+        price = route['cost']['list_usd_per_mtok'] or {}
+        dates += [
+            (f'routes[{i}].reach.checked', route['reach']['checked']),
+            (f'routes[{i}].reach.expires', route['reach']['expires']),
+            (f'routes[{i}].cost.list_usd_per_mtok.as_of', price.get('as_of')),
+        ]
         for j, grant in enumerate(route['grants']):
             place = f'routes[{i}].grants[{j}]'
-            dates.append((f'{place}.expires', grant['expires']))
+            dates += [
+                (f'{place}.expires', grant['expires']),
+                (f'{place}.tested', grant.get('tested')),
+            ]
             if grant['status'] in ADMITTING and grant['basis'] is None:
                 problems.append(f'{place}.basis: null on a grant that admits')
     for place, text in dates:
@@ -568,7 +586,7 @@ def unusable_values(table: dict) -> list[str]:
             if text is not None:
                 utc_day(text)
         except ValueError:
-            problems.append(f'{place}: not a date')
+            problems.append(f'{place}: no day of the calendar')
     return problems
 
 

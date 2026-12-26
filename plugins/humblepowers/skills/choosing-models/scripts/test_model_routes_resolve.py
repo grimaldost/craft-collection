@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,21 @@ try:
     import jsonschema
 except ImportError:
     jsonschema = None
+
+
+def whole_text(validator, pattern, instance, schema):
+    """The `pattern` keyword as JSON Schema defines it. A pattern is an ECMA-262 expression,
+    where `$` is the end of the text; `jsonschema` hands it to `re.search`, where `$` also
+    matches before a final newline."""
+    ends = pattern.removesuffix('$') + r'\Z' if pattern.endswith('$') else pattern
+    if validator.is_type(instance, 'string') and not re.search(ends, instance):
+        yield jsonschema.ValidationError(f'{instance!r} does not match {pattern!r}')
+
+
+# The validator every comparison with the schemas uses; None without the package.
+DRAFT = jsonschema and jsonschema.validators.extend(
+    jsonschema.Draft202012Validator, {'pattern': whole_text}
+)
 
 SKILL = SCRIPTS.parent
 COMMAND = SCRIPTS / 'model_routes.py'
@@ -220,7 +236,11 @@ def without(value, path):
     return out
 
 
-SUBSTITUTES = (None, True, False, 0, 1, 1.0, 0.5, -1, 'no-such-value', '', [], [1], ['x'], {})
+SUBSTITUTES = (
+    *(None, True, False, 0, 1, 1.0, 0.5, -1, 'no-such-value', '', [], [1], ['x'], {}),
+    *('2027-01-12', '2027-01-12\n', '2027-1-12', '2027-13-01', '2027-02-30'),
+    *(NOW_TEXT, NOW_TEXT + '\n', NOW_TEXT.removesuffix('Z'), '2027-01-12T24:00:00Z'),
+)
 
 
 def variants(base: dict):
@@ -280,10 +300,23 @@ VERDICTS = [
     ('request', ('context', 'task_ref'), 'a b', False),
     ('request', ('context', 'task_ref'), 'a' * 80, True),
     ('request', ('context', 'task_ref'), 'a' * 81, False),
+    ('request', ('context', 'task_ref'), 'series/PR-01\n', False),
     ('request', ('context', 'budget'), 5, False),
     ('file', ('schema',), DROP, False),
     ('file', ('registry',), DROP, False),
     ('file', ('registry',), None, False),
+    ('file', ('registry',), 'soon', False),
+    ('file', ('registry',), NOW_TEXT, False),
+    ('file', ('registry',), '2027-01-12\n', False),
+    ('file', ('registry',), '20270112', False),
+    ('file', ('registry',), '2027-13-01', False),
+    ('file', ('registry',), '2027-02-30', True),
+    ('file', ('defaults_review_by',), 'soon', False),
+    ('file', ('routes', 0, 'reach', 'checked'), 'yesterday', False),
+    ('file', ('routes', 0, 'reach', 'expires'), 'never', False),
+    ('file', ('routes', 0, 'grants', 0, 'expires'), NOW_TEXT, False),
+    ('file', ('routes', 0, 'grants', 0, 'tested'), 'lately', False),
+    ('file', ('routes', 0, 'cost', 'list_usd_per_mtok', 'as_of'), '2027', False),
     ('file', ('generated',), False, False),
     ('file', ('generated',), DROP, True),
     ('file', ('defaults_review_by',), None, True),
@@ -319,12 +352,11 @@ def schema_validators() -> dict | None:
     schemas = {s['$id']: s for s in json.loads(SCHEMAS.read_text(encoding='utf-8'))['schemas']}
     file_schema = schemas['model-routes.file/1']
     policy_schema = {'$ref': '#/$defs/policy', '$defs': file_schema['$defs']}
-    draft = jsonschema.Draft202012Validator
     return {
-        'request': draft(schemas['model-routes.request/1']).is_valid,
-        'response': draft(schemas['model-routes.response/1']).is_valid,
-        'file': draft(file_schema).is_valid,
-        'policy': draft(policy_schema).is_valid,
+        'request': DRAFT(schemas['model-routes.request/1']).is_valid,
+        'response': DRAFT(schemas['model-routes.response/1']).is_valid,
+        'file': DRAFT(file_schema).is_valid,
+        'policy': DRAFT(policy_schema).is_valid,
     }
 
 
@@ -366,27 +398,38 @@ def test_shipped_factory_table_is_valid_and_complete():
     assert native == {('economy', 'medium'), ('standard', 'high'), ('careful', 'xhigh')}
 
 
-def test_a_task_reference_with_a_trailing_newline_is_refused():
-    """JSON Schema patterns anchor at the end of the text; Python's `$` does not."""
-    asked = replaced(full_request(), ('context', 'task_ref'), 'series/PR-01\n')
-    assert mr.request_problems(asked), 'a trailing newline passed the pattern'
-
-
-def test_unusable_dates_and_grants_of_a_valid_shape_are_refused():
-    """The schemas say `string`; a date the command cannot compare is refused, not guessed."""
-    assert mr.unusable_values(full_file()) == []
-    for path in (
-        ('registry',),
-        ('defaults_review_by',),
-        ('routes', 0, 'reach', 'expires'),
-        ('routes', 0, 'grants', 0, 'expires'),
+def test_the_checks_a_schema_cannot_make():
+    """Four things the schemas let through and the command refuses. They stay outside the
+    comparison above: each instance here is valid by the schema, and by the command's copy."""
+    contradiction = request({'answers': {'open_decision': True, 'itemised': False}})
+    twice = [route('a'), route('a')]
+    costs = {'list_usd_per_mtok': None, 'measured': 2 * measured(1.0)['measured']}
+    basis = ('routes', 0, 'grants', 0, 'basis')
+    rows = [
+        ('answers against the class', 'request', contradiction, 'measure.class'),
+        ('a route twice', 'file', table(*twice), 'routes[1].id'),
+        ('a measured cost twice', 'file', table(route('a', cost=costs)), 'cost.measured'),
+        ('no basis', 'file', replaced(full_file(), basis, None), 'grants[0].basis'),
+    ]
+    for path, place in (
+        (('registry',), 'registry'),
+        (('defaults_review_by',), 'defaults_review_by'),
+        (('routes', 0, 'reach', 'checked'), 'reach.checked'),
+        (('routes', 0, 'reach', 'expires'), 'reach.expires'),
+        (('routes', 0, 'grants', 0, 'expires'), 'grants[0].expires'),
+        (('routes', 0, 'grants', 0, 'tested'), 'grants[0].tested'),
+        (('routes', 0, 'cost', 'list_usd_per_mtok', 'as_of'), 'as_of'),
     ):
-        for text in ('soon', '2027-13-01', '20270101', ''):
-            found = mr.unusable_values(replaced(full_file(), path, text))
-            assert found and str(path[-1]) in found[0], f'{path} = {text!r}: {found}'
-    assert mr.unusable_values(replaced(full_file(), ('registry',), '2027-01-10T23:00:00Z')) == []
-    nameless = replaced(full_file(), ('routes', 0, 'grants', 0, 'basis'), None)
-    assert mr.unusable_values(nameless), 'an admitting grant with no basis passed'
+        for day in ('2027-02-30', '0000-01-01'):
+            rows.append((f'{place} {day}', 'file', replaced(full_file(), path, day), place))
+    own = {'request': mr.contradictions, 'file': mr.unusable_values}
+    assert own['request'](full_request()) == own['file'](full_file()) == []
+    for name, kind, value, place in rows:
+        assert VALIDATORS[kind][0](value) == [], f'{name}: refused as a matter of form'
+        if SCHEMA_VALID:
+            assert SCHEMA_VALID[kind](value), f'{name}: the schema refuses it'
+        found = own[kind](value)
+        assert len(found) == 1 and place in found[0], f'{name}: {found}'
 
 
 def test_a_repeated_key_is_refused_at_any_depth():
@@ -462,7 +505,14 @@ def test_check_says_ok_or_why():
                 write_json(home / 'b2.json', table(schema='model-routes.file/2')),
                 b'model-routes.file/2',
             ),
-            'an unusable date': (write_json(home / 'b3.json', table(registry='x')), b'registry'),
+            'a date that is a word': (
+                write_json(home / 'b3.json', table(registry='x')),
+                b'registry',
+            ),
+            'a date in no calendar': (
+                write_json(home / 'b7.json', table(registry='2027-02-30')),
+                b'registry',
+            ),
             'a missing file': (home / 'absent.json', b'absent.json'),
             'an id twice': (
                 write_json(home / 'b5.json', table(route('a'), route('a'))),
@@ -1163,9 +1213,17 @@ def test_a_request_refused_at_step_0():
         ('another version', request(), newer, None, 'unknown_file_version', {'file': 'routes'}),
         ('a broken file', request(), table(1), None, 'invalid_file', {'file': 'routes'}),
         (
-            'a file whose date is none',
+            'a file whose date is a word',
             request(),
             table(route('a'), registry='soon'),
+            None,
+            'invalid_file',
+            {'file': 'routes'},
+        ),
+        (
+            'a file whose date is no day of the calendar',
+            request(),
+            table(route('a'), registry='2027-02-30'),
             None,
             'invalid_file',
             {'file': 'routes'},
