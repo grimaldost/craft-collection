@@ -221,11 +221,12 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   put again, by a `Still open (since <date>): <the ask>?` line, or, in the turn that
   raised it, by two of its words. Only `Answered (<the ask>): "<words>"` and
   `Withdrawn (<the ask>): <reason>` take a decision off; one that fits two asks, or none,
-  closes nothing and is named, once a round. The labels are also read in Portuguese
+  closes nothing and is named, the lines that fit none once a round in all. The labels are also read in Portuguese
   (`Em aberto`, `Respondida`, `Retirada`). A list heading, a courtesy ("let me know if ...")
-  and a statement that opens with a negation ("Nothing needs your ok") leave at the next
-  owner-typed prompt. The detector guesses, so a sentence that asks nothing can enter the
-  list; a `Withdrawn` line takes it off, as it does any ask. More than a day after the last one, each ask is owed in full, once. At a stop
+  and a statement that opens with a negation and requests nothing after it ("Nothing is
+  waiting for your answer") leave at the next owner-typed prompt. The detector guesses, and
+  in a doubt it keeps the sentence, since a lost request costs more than a line. So one that
+  asks nothing can enter the list: a `Withdrawn` line takes it off, as it does any ask. More than a day after the last one, each ask is owed in full, once. At a stop
   with nothing in flight (`background_tasks` empty or absent), the asks the message left
   out are recorded, once per ask and round, as an `observed` event; with
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as `additionalContext`

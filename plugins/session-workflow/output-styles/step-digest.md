@@ -68,7 +68,7 @@ question like any ask.
 When the reader's last message, not one just received, is over a day old by the
 clock, the next message is the program state, with every open decision in full,
 once. Read it from branches, pull requests and runs, and the decisions still open
-in this session from its anchor.
+in this session from its anchor (the file that keeps this session's state).
 
 With a next-step box, the box carries the question. The message still holds each
 new decision in full, question included, and no second final question. If the
