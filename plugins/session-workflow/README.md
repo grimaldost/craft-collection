@@ -331,14 +331,21 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   `is_owner_typed_payload`: a prompt the adapter sent itself (`toolframe.prompt_origin`
   `adapter`) is never the owner's, and neither is one with any other origin, no origin, or a
   `toolframe` that is not an object; a `harness` or `command` prompt, and a Claude Code
-  payload, are read by the text rule as before. The owner-acts gate records no prompt the
+  payload, are read by the text rule as before. Origins compare exactly (`Harness` is not
+  `harness`). `harness` means the harness delivered the prompt, not that a person typed it:
+  opencode does not tell a typed prompt from one an API client sent, a loss written in
+  ADR-0015 (`prompt-origin-unproved`). The owner-acts gate records no prompt the
   adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
   sentence; the pending-asks gate keeps its ledger across it, as across a task
   notification; the feedback nudge does not ride it and keeps its once-per-session slot.
+  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`) drops
+  the previous authorization: the owner-acts gate clears its record for the session, logs
+  the origin received (never the prompt), and says so in the refusal that follows.
 - **The anchor hooks**: the post-write arm reads a call under any tool name other than
   Claude Code's through the shared call reader (`hooks/tool_call.py`), so a `file.modify`
   write, edit or patch to an open anchor gets the size warning and records the anchor's
-  owner; a deleted anchor and a move's source count as no write. The adapter supplies no
+  owner; a deleted anchor and a move's source count as no write. A call with a profile is
+  read by the profile alone, even beside a `tool_input.file_path`. The adapter supplies no
   `transcript_path`, so a continuing session takes the folder it started in from
   `toolframe.start_folder` (an absolute path; a relative one is ignored).
 - **The feedback nudge and the stale skill-body check** read Claude Code's transcript and
