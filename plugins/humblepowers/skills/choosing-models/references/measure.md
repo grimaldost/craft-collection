@@ -128,7 +128,7 @@ carries `first_attempt_only`: it never runs the repair.
 | `exclude_families`, `avoid_families` | model families that may not be used, and families to use only after the rest. Example: exclude the implementer's family for a reviewer that has to be of another. Letter case and surrounding space do not matter; an excluded name that no family of the routes file has gets a line on standard error, and then excludes nothing |
 | `subscription_headroom` | false once the harness has reported its usage limit, true when you have seen there is room; absent, `headroom.assume_when_absent` applies. When false, subscription routes move to `waiting` and only paid routes stay candidates |
 | `max_usd`, `spent_usd` | a ceiling for this task, and what the task has spent. A request can lower the policy's ceilings, never raise them |
-| `spent_today_usd` | what the `spend` subcommand prints, for a list that may hold paid routes |
+| `spent_today_usd` | the field of that name in what the `spend` subcommand prints, for a list that may hold paid routes. Its `outcomes_without_cost` counts the outcomes of the day recorded without `cost_usd`; when a line on standard error says some were on paid routes, the sum is too low |
 | `task_ref` | your reference for the task, unique in the environment: a series name with the task number, or a repository with a branch. A bare task number is not enough. Letters, digits and `._:/#-`, at most 80 |
 
 ## Repairs and escalations
@@ -152,6 +152,17 @@ request's id would be counted at the wrong class.
   escalation has no second one. Give the task back to the user. To leave a
   record of it, run `record --owner-wait` with
   `{"kind": "open_class_failure", "subject": "<task_ref>"}`.
+
+## The ledger
+
+`resolve` and `record` each append a line to a ledger on this machine. It is no
+place for the text of a task: in what you record, and in names such as
+`task_ref`, write names only. Of a request that is refused, the line keeps only
+the valid part.
+
+`resolve` prints its answer first and may then wait up to 5 seconds for the lock
+of the ledger. A caller with a shorter limit passes `--no-record`, which leaves
+no line of that resolution.
 
 ## Policy and files
 

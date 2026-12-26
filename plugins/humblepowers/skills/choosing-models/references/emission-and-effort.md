@@ -45,8 +45,21 @@ engine that uses one model for a task and its repairs needs a route that may run
 both: resolve with `attempt` `repair`, which lists no `first_attempt_only` route.
 
 Before a run that starts days after the file was written,
-`model_routes.py verify FILE` says whether the recorded candidates are still
-admitted. It does not check the escalation recorded with each of them.
+`model_routes.py verify FILE` says whether the recorded lists still hold. It exits
+0 when they do, 2 when it cannot read FILE, and 1 with the problems it found, each
+under a `code`:
+
+| Code | What it means |
+|---|---|
+| `not_admitted` | the candidate is no longer admitted for the recorded request, or only for a first attempt or as a second reader now |
+| `list_too_old` | the list is older than `verify.max_list_age_days` of the policy |
+| `resolved_in_the_future` | the list is dated more than one day ahead of this clock |
+| `no_routes_file` | the list came from a routes file, and this machine has none |
+| `invalid_file` | the routes file or the policy here cannot be used, so the candidates were not checked |
+
+Resolve again for the first three; for the other two, tell the user which file is
+missing or broken. `verify` does not check the escalation recorded with a
+candidate: resolve again before escalating.
 
 While an engine takes one model for the whole series: resolve every task anyway,
 give the series the pair of the task with the highest `effective_class`, and
@@ -82,8 +95,7 @@ a brief cannot see, so every launch still carries an explicit `model`.
   older than `stale_file.after_days` of the policy, `defaults_review_due` when the
   date to review its default admissions has passed. Both leave the list usable
   unless the policy says otherwise. Tell the user the file is due for an update.
-  A recorded answer ages too: `verify` refuses one older than
-  `verify.max_list_age_days`.
+  A recorded answer ages too: `verify` reports it as `list_too_old`.
 - **The tier rows.** `models.toml` carries `review_by`. Past that date, offer
   `/refresh-models` (without slash commands, the refresh-models skill by name)
   before trusting a tier word. `scripts/lineup_check.py <model id>` exits 1 when

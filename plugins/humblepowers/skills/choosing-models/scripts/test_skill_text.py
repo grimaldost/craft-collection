@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Docs-truth checks for SKILL.md and references/measure.md (no pytest required).
+"""Docs-truth checks for SKILL.md and its references (no pytest required).
 
 An agent reads the skill cold and copies what it shows, so what it shows is run here: the
 request and the outcome line go through `model_routes.py` in a temporary home, every field
 and value named is one the command knows, and every policy key is one a policy file may set.
-Neither file names a model or a family alias: the answer of the command does.
+SKILL.md and measure.md name no model and no family alias: the answer of the command does.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import model_routes as mr  # noqa: E402 - sys.path set up first
 
 SKILL = SCRIPTS.parent / 'SKILL.md'
 MEASURE = SCRIPTS.parent / 'references' / 'measure.md'
+EMISSION = SCRIPTS.parent / 'references' / 'emission-and-effort.md'
 FACTORY = SCRIPTS.parent / 'factory-routes.json'
 
 FENCE = re.compile(r'^```(\w+)\n(.*?)^```$', re.M | re.S)
@@ -167,6 +168,21 @@ def test_an_escalation_paid_in_money_sends_the_spend():
         in section
     )
     assert '`spent_usd` updated if money was spent' in flat(SKILL)
+
+
+def test_the_problems_of_verify_are_the_ones_listed():
+    source = text(SCRIPTS / 'model_routes.py')
+    given = set(re.findall(r"problem\('(\w+)'|'code': '(\w+)'", source))
+    given = {code for pair in given for code in pair if code}
+    listed = re.findall(r'^\| `(\w+)` \|', text(EMISSION).split('| Code |', 1)[1], re.M)
+    assert given and sorted(listed) == sorted(given), (listed, given)
+
+
+def test_the_ledger_section_gives_the_wait_and_the_way_out():
+    section = flat(MEASURE).split('## The ledger', 1)[1].split(' ## ', 1)[0]
+    assert f'up to {mr.LOCK_WAIT_SECONDS} seconds for the lock' in section
+    assert '`--no-record`' in section
+    assert 'no place for the text of a task' in section
 
 
 def test_the_body_covers_a_harness_with_no_spawn_tool():
