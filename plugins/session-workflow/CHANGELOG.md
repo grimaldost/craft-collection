@@ -124,6 +124,12 @@ tagged.
   those commands first, so it never runs there, and they now say so. Taken out: 0.3 s on
   arguments of 8 MB and on 500,000 words, and every mention of harness-kit's owner-acts pack,
   which left this repository (ADR-0015), in the gate and in its test file.
+- **The stale skill-body notice is one short line per plugin** (T421a). It reads `Stale skill
+  bodies (installed <plugin> <version>): <skill>, <skill>. Invoke one again before its next
+  use.` and still names every stale skill. When it appears, and what it is based on, did not
+  change. Taken out of the notice: the version each body was loaded from, that decisions
+  already taken stand unless the newer body's CHANGELOG entry changes them, and the restart
+  when a reload still serves the old version; the docstring of `stale_body_lines` holds them.
 
 ### Removed
 
