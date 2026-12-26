@@ -19,6 +19,7 @@ Stdlib-runnable: `python plugins/session-workflow/hooks/test_owner_acts_gate.py`
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import itertools
 import json
@@ -1622,8 +1623,9 @@ _PLUGIN_OK = 'pode atualizar o claude plugin.'
 
 def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
-    harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
-    reading, which runs the new reader again and decides without the hook's deadline."""
+    the replay that compares the hook with its run through the opencode adapter sends the
+    calls made through `Sandbox.run` to the hook again (`scripts/test_parity_seams.py`), as a
+    new process, where the readers and the clock that these tests put in place are absent."""
     return _pre_tool_use_inproc(box, command)
 
 
@@ -1853,8 +1855,7 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
     limit of its own, so `ls //192.0.2.1/x/CLAUDE.md` after `git config --global user.name foo`
     took the hook past its 10 s and the git config act went undecided (2026-11-22
     verification). The copy's bytes do not change; the gate replaces its loaded `_same_path`.
-    Direct `shell_acts` and `_frozen_acts` calls only, no hook: harness-kit's owner-acts pack
-    replays this module's tests and counts the hook runs it skips."""
+    Direct `shell_acts` and `_frozen_acts` calls only, no hook."""
     measured = 'git config --global user.name foo\nls //192.0.2.1/x/CLAUDE.md'
     assert gate._frozen_reader() is not None, 'the gate did not load the frozen reader'
     with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
@@ -2192,6 +2193,54 @@ def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
         assert [(e['key'], e['decision']) for e in box.log()] == [
             (key, 'deny') for _, _, key in cases
         ], box.log()
+
+
+def test_a_lone_surrogate_in_a_prompt_does_not_keep_the_earlier_authorization():
+    """The record of such a prompt could not be encoded: the write raised, main() swallowed it
+    and the earlier prompt went on authorizing."""
+    revoking = 'n\u00e3o edite mais o CLAUDE.md \ud83d'
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt('pode editar o CLAUDE.md')
+        _allowed_silently(box.edit_claude_md())
+        box.prompt(revoking)
+        _denied(box.edit_claude_md())
+        box.prompt('pode editar o CLAUDE.md \ud83d')
+        _allowed_silently(box.edit_claude_md())
+
+
+def _write_to_a_full_disk(self, *args, **kwargs):
+    raise OSError(errno.ENOSPC, 'no space left')
+
+
+def _replace_a_held_file(source, target):
+    raise PermissionError(errno.EACCES, 'held open by another process')
+
+
+def test_a_prompt_that_cannot_be_stored_does_not_keep_the_earlier_authorization():
+    """With the temporary file's write or the replace failing, the earlier prompt went on
+    authorizing; the record is now made unreadable in place, and one log line says so."""
+    revoking = 'n\u00e3o edite mais o CLAUDE.md'
+    for owner, name, failure, error in (
+        (Path, 'write_text', _write_to_a_full_disk, 'OSError'),
+        (os, 'replace', _replace_a_held_file, 'PermissionError'),
+    ):
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt('pode editar o CLAUDE.md')
+            _allowed_silently(box.edit_claude_md())
+            saved = getattr(owner, name)
+            setattr(owner, name, failure)
+            try:
+                box.prompt(revoking)
+            finally:
+                setattr(owner, name, saved)
+            _denied(box.edit_claude_md())
+            (line,) = [e for e in box.log() if 'event' in e]
+            assert line['event'] == 'prompt-not-stored' and line['cleared'] is True, line
+            assert line['error'] == error and 'edite' not in json.dumps(line), line
+            box.prompt('pode editar o CLAUDE.md')
+            _allowed_silently(box.edit_claude_md())
 
 
 class _WordCopies:
@@ -2701,6 +2750,8 @@ if __name__ == '__main__':
     test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
+    test_a_lone_surrogate_in_a_prompt_does_not_keep_the_earlier_authorization()
+    test_a_prompt_that_cannot_be_stored_does_not_keep_the_earlier_authorization()
     test_long_words_are_denied_in_work_linear_in_their_length()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_work_linear_in_their_number()
     test_every_pass_of_the_new_reader_checks_its_deadline_often()

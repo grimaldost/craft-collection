@@ -538,13 +538,23 @@ def stale_body_lines(transcript_path: str) -> list[str]:
     installed version of it, read from the install registry beside the cache the
     body was served from. Silent (an empty list) for a body at an installed
     version, one served from outside a cache, a plugin the registry does not
-    list, a version that does not parse, and a missing registry."""
+    list, a version that does not parse, and a missing registry.
+
+    The line names the plugin, its newest installed version and every stale
+    skill, and asks for a reload; what it leaves out is here. The session holds
+    those bodies from an older copy of the plugin, and invoking a listed skill
+    again loads the current one; only a skill about to be used needs it. The
+    version a body was loaded from is in the path on the `Base directory for
+    this skill:` line in front of it.
+    Decisions already taken stand, unless the newer body's CHANGELOG entry
+    changes them. If a reload still serves the old version, the process predates
+    the update: restart, and resume from the anchor."""
     # Imported here, not at module top: a failure in this arm must not reach the
     # Stop nudge, which shares the module.
     from plugin_version import _version_key, read_registry
 
     registries: dict[str, dict | None] = {}
-    stale: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    stale: dict[tuple[str, str], list[str]] = {}
     for (plugin, skill), load in last_skill_loads(transcript_path).items():
         if load.version is None or load.root is None or load.marketplace is None:
             continue
@@ -559,16 +569,11 @@ def stale_body_lines(transcript_path: str) -> list[str]:
             continue  # nothing installed to compare with, or a version that does not parse
         if loaded < min(keys):
             newest = max(installed, key=_version_key)
-            stale.setdefault((plugin, newest), []).append((skill, load.version))
+            stale.setdefault((plugin, newest), []).append(skill)
     return [
-        f'Stale skill body: {plugin} {newest} is installed, but this session holds skill '
-        'bodies loaded from an older copy: '
-        + ', '.join(f'{skill} ({version})' for skill, version in sorted(bodies))
-        + '. Invoke a listed skill again before its next use in this session to load the '
-        "current body; decisions already taken stand unless the newer body's CHANGELOG "
-        'entry changes them; if it still loads the old version, this process predates the '
-        'update: restart and resume from the anchor.'
-        for (plugin, newest), bodies in sorted(stale.items())
+        f'Stale skill bodies (installed {plugin} {newest}): {", ".join(sorted(skills))}. '
+        'Invoke one again before its next use.'
+        for (plugin, newest), skills in sorted(stale.items())
     ]
 
 

@@ -2,14 +2,16 @@
 try to measure their auto-activation.
 
 `disable-model-invocation: true` keeps a skill or command out of the model's
-reach: only the owner runs it, as a slash command. Two things drift silently
+reach: only the owner runs it, as a slash command. Three things drift silently
 without a check:
 
 - a later frontmatter edit drops the flag, and the model starts invoking a
   maintenance pass (or the /anchor snapshot) on its own again;
 - a manual-only skill stays in `evals/config.json`'s `plugin_of_skill`, so the
   trigger arm scores its by-design silence as a recall failure. The rule is
-  prose in evaluate-skill's references/eval-harness.md; this makes it a check.
+  prose in evaluate-skill's references/eval-harness.md; this makes it a check;
+- feedback-triage's description stops saying that a brief cannot start the
+  skill (T323a): it is what a reader who has not started the skill sees.
 
 Stdlib-runnable: `python scripts/test_manual_only_skills.py` prints `ok:`.
 """
@@ -40,9 +42,16 @@ def frontmatter(path: Path) -> str:
     return text.split('---', 2)[1]
 
 
-def manual_only_skill_names(root: Path = ROOT) -> set[str]:
+def folded_description(path: Path) -> str:
+    """The `description: >` block of the frontmatter, joined to one line."""
+    block = re.search(r'^description:\s*>\s*\n((?:[ \t]+\S.*\n)+)', frontmatter(path), re.M)
+    assert block, f'{path} has no folded description'
+    return ' '.join(block.group(1).split())
+
+
+def manual_only_skill_names(root: Path = ROOT, plugin: str = '*') -> set[str]:
     names = set()
-    for skill in sorted(root.glob('plugins/*/skills/*/SKILL.md')):
+    for skill in sorted(root.glob(f'plugins/{plugin}/skills/*/SKILL.md')):
         block = frontmatter(skill)
         if FLAG.search(block):
             match = NAME.search(block)
@@ -69,8 +78,19 @@ def test_the_scan_sees_the_known_manual_only_skills():
     assert {'refresh-stack', 'refresh-models'} <= manual_only_skill_names()
 
 
+def test_the_triage_description_says_a_brief_cannot_start_it():
+    description = folded_description(SW / 'skills' / 'feedback-triage' / 'SKILL.md')
+    statements = (
+        'A brief cannot start this skill',
+        'in a delegated pass the owner types `/feedback-triage` in the child session',
+    )
+    missing = [s for s in statements if s not in description]
+    assert not missing, f'the feedback-triage description does not say: {missing}'
+
+
 if __name__ == '__main__':
     test_the_four_manual_only_files_carry_the_flag()
     test_no_plugin_of_skill_key_names_a_manual_only_skill()
     test_the_scan_sees_the_known_manual_only_skills()
+    test_the_triage_description_says_a_brief_cannot_start_it()
     print('ok: manual-only skills carry the flag and are out of plugin_of_skill')

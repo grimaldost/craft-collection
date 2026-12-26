@@ -4,9 +4,10 @@ An adapter that runs this hook on another harness marks each prompt it delivers 
 `toolframe.prompt_origin`: `adapter` for a prompt it sent itself (a continuation, a plugin's
 message), `command` for a command the person ran, `harness` for a prompt the harness delivered.
 A prompt the adapter sent wakes the session inside the same turn, as a task notification does,
-so the asks raised before it are still owed and the ledger is kept. `harness` and `command`
-prompts open a new turn when the owner-typed rule of `prompt_kind.py` says the owner wrote
-them, and a Claude Code payload, which has no `toolframe` object, is read as before.
+so an ask named before it is not named again. `harness` and `command` prompts open a new turn,
+in which each open ask is owed a line again, when the owner-typed rule of `prompt_kind.py` says
+the owner wrote them, and a Claude Code payload, which has no `toolframe` object, is read by
+that rule alone.
 
 Stdlib-runnable: `python plugins/session-workflow/hooks/test_final_block_gate_prompt_origin.py`
 prints `ok:`.
@@ -77,6 +78,14 @@ def _advice_after(origin: str | None, text: str = OWNER_TEXT) -> dict | None:
     return gate.handle_stop(_stop(NO_ASK))
 
 
+def _named_again_after(origin: str | None, text: str = OWNER_TEXT) -> bool:
+    """Whether an ask already named in this turn is named again after the prompt."""
+    gate.handle_stop(_stop(ASK))
+    assert gate.handle_stop(_stop(NO_ASK)) is not None
+    gate.handle_prompt_submit(_prompt(text, origin))
+    return gate.handle_stop(_stop(NO_ASK)) is not None
+
+
 def test_an_adapter_prompt_keeps_the_ledger():
     with _state():
         advice = _advice_after('adapter')
@@ -87,7 +96,9 @@ def test_an_adapter_prompt_keeps_the_ledger():
 def test_harness_and_command_prompts_open_a_new_turn():
     for origin, text in (('harness', OWNER_TEXT), ('command', '/anchor close')):
         with _state():
-            assert _advice_after(origin, text) is None, origin
+            assert _named_again_after(origin, text), origin
+    with _state():
+        assert not _named_again_after('adapter')
 
 
 def test_a_synthetic_harness_prompt_keeps_the_ledger():
@@ -99,9 +110,9 @@ def test_a_synthetic_harness_prompt_keeps_the_ledger():
         assert _advice_after('harness', hand_back) is not None
 
 
-def test_a_claude_code_payload_reads_as_before():
+def test_a_claude_code_payload_opens_a_new_turn():
     with _state():
-        assert _advice_after(None) is None
+        assert _named_again_after(None)
 
 
 MALFORMED_EXTENSIONS = (
@@ -125,6 +136,8 @@ def test_a_malformed_origin_keeps_the_ledger():
             advice = gate.handle_stop(_stop(NO_ASK))
             assert advice is not None, extension
             assert ASK_HEAD in advice['hookSpecificOutput']['additionalContext'], extension
+            gate.handle_prompt_submit(payload)  # still the same turn: not named twice
+            assert gate.handle_stop(_stop(NO_ASK)) is None, extension
 
 
 def test_subprocess_an_adapter_prompt_keeps_the_turn_open():
@@ -156,7 +169,7 @@ if __name__ == '__main__':
     test_an_adapter_prompt_keeps_the_ledger()
     test_harness_and_command_prompts_open_a_new_turn()
     test_a_synthetic_harness_prompt_keeps_the_ledger()
-    test_a_claude_code_payload_reads_as_before()
+    test_a_claude_code_payload_opens_a_new_turn()
     test_a_malformed_origin_keeps_the_ledger()
     test_subprocess_an_adapter_prompt_keeps_the_turn_open()
     print('ok: the pending-asks gate keeps its ledger across a prompt the adapter sent')

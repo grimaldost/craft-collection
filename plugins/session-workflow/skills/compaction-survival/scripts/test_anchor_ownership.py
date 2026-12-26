@@ -203,7 +203,7 @@ def test_step_leaves_the_recorded_owner_unchanged():
         before = (run.parent / '.owners.json').read_bytes()
         proc = _run(['--step', str(run), 'did the next thing'], '')
         assert proc.returncode == 0, proc.stderr
-        assert 'Step 1: did the next thing' in run.read_text(encoding='utf-8')
+        assert '- [1] did the next thing' in run.read_text(encoding='utf-8')
         assert (run.parent / '.owners.json').read_bytes() == before
 
 

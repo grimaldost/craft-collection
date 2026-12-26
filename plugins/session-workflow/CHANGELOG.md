@@ -6,6 +6,289 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.34.0] - 2026-12-26
+
+### Added
+
+- **`triage_audit.py open-rows --table` prints the backlog table** (T376a): a Markdown
+  table of id, promotion, home, status and set by, over exactly the rows of plain
+  `open-rows`, then their count. Pasted into a triage document the table changes no
+  row, and a row whose status is then edited moves that row. Promotion and status are cut
+  to at most 160 characters. The delta form's bullet in `feedback-triage/references/mechanics.md` says to
+  paste it.
+- **`triage_audit.py coverage --emit --untriaged <dir>` prints the checklist before a
+  triage document exists** (T376e): the finding lines of every report that no triage
+  document's Inputs or addendum covers, read from the documents and never from
+  `INDEX.md`. A report that declares no finding is still named. Step 1 of the skill
+  names it; the sentence is paid for by dropping "capture is tuned for recall; triage is
+  tuned for precision" and "nothing makes those meet on its own" from the body, neither of
+  them a rule. `--untriaged` without
+  `--emit`, or `--table` outside `open-rows`, is a usage error.
+- **The design persona pack has a security lens** (T379b). review-panel's
+  `references/personas-design.md` frames it as a defensive coverage review: each gap is a
+  missing or wrong row (source, asset, missing control, evidence), with no exploitation
+  steps, commands or payloads, and for a confinement or boundary design the reviewer builds
+  the smallest stand-in and lists what can be reached from inside it. It builds in a new
+  temporary folder outside the artifact, the one place where the reviewer brief, which
+  still says "Modify nothing", lets a lens write. The table of packs in the skill's body
+  names the lens. Nothing was taken out of the pack.
+- **`anchor_inject.py --set-cursor <anchor> [id ...]` rewrites the Cursor in one edit**
+  (T433a): the text on stdin replaces the section, and the same write moves to the end of
+  the TAIL, word for word under a dated heading, each old entry named by id and all old
+  text that belongs to no entry and is not in the new text. That text moves in units: a
+  bullet with its indented and wrapped lines, a fenced block, a table, or one line of
+  prose with the indented lines under it; a unit stays out of the tail only when all of it
+  stands in the new text. A bullet
+  with the same id keeps an entry and replaces its old text, and the output counts and
+  names those entries; an id may be kept and folded at once. It exits 2 with the file
+  unchanged on an empty stdin; a heading, the tail marker, a bullet with no id, an id twice
+  or an indented entry in the text; an unknown id to fold; an old entry neither kept nor
+  folded (two old entries with one id included); anything to move and no tail marker; more
+  than one heading that names a cursor; a sub-heading in the section; a heading indented by
+  one to three spaces; and a code fence left open or not written as plain three backticks.
+  Line endings, a byte-order mark and every other byte stay.
+  The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
+  exception.
+- **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
+  answered and withdrawn, the headings and courtesies that left at a prompt, the shorter text
+  of two joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
+  message, from a record outside the cap on events. It also prints the `maybe answered`
+  hints: a statement that reads like the answer to an ask the message left out, which changes
+  nothing. A character the console cannot encode is escaped.
+- **The series guard watches for a leading `cd` out of the start folder** (T431a). In the
+  Bash tool a `cd` outside parentheses can become the session's folder. A call named `Bash`
+  that opens with a `cd` out of the folder the session started in is now logged as
+  `observe-deny`, with `rule` set to `leading-cd` and no path, and nothing is printed.
+  `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the rule refuse the call and name the two
+  forms that work: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`; `=0` turns it
+  off, and any other value observes. It observes by default because, replayed over 253
+  recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those (29%) had
+  moved the session's folder. `SESSION_WORKFLOW_SERIES_GUARD=0` turns off both rules, and
+  `=observe` keeps both from refusing.
+  - Each opening `cd` is read in turn, and folders are compared by whole names, as written
+    and after links are resolved, a network path only as written. A `cd` inside the start
+    folder or the session's current folder passes, and so do `cd` alone, a target the text
+    does not give, a `cd` in parentheses or a pipeline, `cd <folder> &`, and a call with
+    `run_in_background`. `cd <folder> && server &` is matched although it moves nothing.
+    PowerShell and calls from another harness are not judged.
+  - A call made inside a subagent passes and is not logged. All 3,993 foreground subagent
+    calls replayed that opened with a `cd` elsewhere left the folder unchanged. The field that
+    tells them apart, `agent_id`, is read from the hooks documentation; it was not seen in a
+    captured payload.
+  - The series rule, its default and its log lines are unchanged; four of its tests, which
+    open with a `cd` to another repository, now start in a folder that holds both. Nothing was
+    taken out.
+
+### Changed
+
+- **A copy of a closed anchor in a linked worktree is no longer open** (T418b). A tool that
+  makes a worktree can copy `.claude/anchors/` into it; when the anchor is then closed in
+  the main checkout, the copy went on being counted, warned about and pointed to. The
+  hook and both sweeps now leave it out when the same folder of the main checkout holds
+  `<name>.closed.md` and no `<name>.md`, nobody has written the copy since the worktree
+  was made (its time is at most 10 seconds later), and the closed file is later or has
+  the same bytes. A copy that anyone went on working in is live, before the close or
+  after it: `--step` records no owner and a restart after a crash has a new session id. A
+  copy that the running session owns is always shown to it. The main checkout is found
+  from the worktree's `.git` file, with no process; when that cannot be read, in a
+  submodule, or on any other doubt, the copy is shown as before. Nothing is renamed or
+  written for it. An empty sweep says how many copies it left out. Taken out of the
+  reference to make room: a second statement of what a session's own old anchor gets.
+- **The size output of an anchor says what to shorten** (T432a). `--head-fit` and the
+  warning after a write print one line per HEAD section with its size in characters, a
+  long heading cut to 18, and the Cursor's line names its longest entry by id with its
+  size. Past 16 sections the Cursor and the largest of the others keep their lines and
+  the rest are counted. The warning repeats the text of an entry only when the head is
+  over the budget. Inside the last 10% it names the entries to fold by id, says where to
+  move text when there is none to rank, and no longer prints that the tail is on disk,
+  that no section is reserved or that nothing would drop. On the fixtures of its test 401
+  characters became 320, 817 became 337 and 346 became 322; with several tracks, where no
+  text was repeated, 319 became 353. Over the budget it is longer than before. No size of a section or an entry
+  is judged, since nothing measured a limit. The README and `/anchor` say so. Taken out
+  of `/anchor`: the anecdote of the head counted by hand; of the reference: the second
+  mention of why a restart after a crash gets a pointer.
+- **One line shape for a Cursor entry, in any language** (T301a): a top-level bullet that
+  opens with its id in brackets, `- [12] text` for a numbered entry and
+  `- [parser] state | next action | who acts` for a live track. `--step` writes it, and
+  the pointer, the count and the fold ranking read it; a track is never offered for
+  folding. An older anchor's `Step N` is read as the number N and the count goes on from
+  it. A bullet inside a closed code fence is no entry. `--step` now puts its entry above
+  the first top-level bullet, so a nested list in the prose above is not split, and both
+  arms flush the new file to the disk before it replaces the old one. `anchor-spec.md` and `/anchor` teach the one shape. Taken out:
+  the `- Step N:` shape and the unnumbered track line from both texts, and from the
+  reference six asides: on an anchor that cannot be found, on counting the head by hand,
+  on when the file is read, on the plan being a separate document, on what a session with no
+  anchor pays, and on the size at which sections drop. The size warning says "no `- [N]`
+  entries to rank" where it said "no `Step N` bullets".
+- **`step-digest` has five forms in place of the four-field block** (T378a, T422a, T547a):
+  turn reply, decision request, program state, closing report and hand-back, each with its
+  moment, the questions it answers and its limit. The style describes its reader. A new
+  decision goes in full, once, as a question to the reader; every later message gives it one
+  line, `Still open (since <date>): <the ask>? <recommendation>`, until
+  `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>` closes
+  it, with the labels also in Portuguese. After a notice with nothing new, one or two
+  sentences and those lines; after more than a day without the reader, the program state,
+  with every open decision in full. Beside a next-step box the message still holds each new
+  decision in full. Taken out: the fields Outcome, Decisions, Next and Ask; the rule that
+  every ask is repeated in full in every closing message; the rule against pointing to an
+  earlier message; the note that the block has no total word cap; the limit of three
+  sentences for Outcome and for Next; the line "Decisions: none"; the Ask line under a
+  next-step box; the list of what counts as a turn that did real work; "Synthesis is saved
+  for the final block"; and the closing test of a good final block. The description changed
+  with it. A reader's own instruction file may already define these forms; then two rules
+  govern the final message until one of them goes.
+- **The pending-asks gate keeps an open ask until a line closes it** (T378a, T422a, T547a).
+  The list outlives the turn: an owner-typed prompt starts a round in which each ask is owed
+  a line again, and an ask that nothing carries is named once a round. Only an `Answered`
+  line with a quotation or a `Withdrawn` line with a reason takes a decision off; one that
+  fits two asks, or none, closes nothing and is named in the advice (the lines that fit none
+  once a round in all). A question carries one ask, and only the same one; two shared words of four letters or more, or
+  numbers, count only for an ask raised in the same turn. More than 24 hours after the
+  last owner-typed prompt, each ask is owed in full, once. The words compared are those of
+  three letters or more and numbers, and bold, list markers and item numbers are not part of
+  an ask. A heading "Decisions" alone, a list label followed by "none" and no request, and
+  "Decision recorded: ..." are not asks. A list heading and a courtesy leave at the next
+  owner-typed prompt; any other false ask leaves only by a `Withdrawn` line. A line with two
+  pipes is skipped as a table row only when it starts with one. The gate stays in observe
+  mode by default, and a ledger of an earlier version loads as it is.
+  Taken out: the reset of the list at an owner-typed prompt, and two shared words as proof
+  that two asks are the same.
+- **The anchor reference states facts with their source, one line per track and one line
+  per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
+  clock in ISO form, and a fact about external state carries the time and source it was
+  read from and is read again before an ask or an act rests on it (T306a); in a run with
+  several tracks the Cursor holds one line per track, the next to act first, with no
+  `Step N`, so the newest-two-steps rule (there and in the body of
+  `compaction-survival`) and `--step` are now scoped to a run with one
+  track, and a claim about a peer lives in Parallel tracks, never in the Invariants
+  (T374a); In-flight work is one fixed line per item, "running" is unverified until its
+  proof command shows a result, and a verdict is quoted from its file (T311a). The
+  matching bullets and the `--step` paragraph of `/anchor` follow it in short form, naming
+  the reference for the shapes; the Cursor bullet no longer says that the fold-candidate
+  warning offers only numbered entries. Taken out of the reference to keep its size:
+  rationale and restatements in the introduction, Mission, Cursor, Resume steps, Invariants, In-flight work and the injection section (among them
+  the byte-counter anecdote, the cost comparison behind the crash-restart pointer and the
+  note that moving a section up demotes another). No rule was removed.
+- **The triage scripts read every row id** (T410a): one to four capital letters, digits and
+  an optional lower-case letter, where only `T<n>` rows were read. A feedback folder now
+  lists more open rows than before. keel's `E`, `Q`, `SW` and `W` rows are keyed by id, as
+  craft-collection's `T` rows from 67 are; every other pair is still keyed by id and
+  description. A `superseded` status closes an id-keyed row only when it names an id that
+  is keyed by id in that folder, and `waiting` is an open status. Rows sort by prefix,
+  number and letter. A folder is keel's or craft-collection's when the feedback-targets
+  file registers it for that target, whatever its name, and by its name when it is
+  registered for none; a relative `feedback_dir` is read under its target's `repo`. The
+  skill's status vocabulary lists `waiting`. A row of any prefix whose status opens
+  "routed" is a routed row, so
+  `coverage` run again on an older document can report route-outs it did not read before.
+- **A status is read under the table's `status` header** (T410a), where the last cell was
+  read whatever its header. A header that has the word (`new status`) counts, and a table
+  with no header line is still read by its last cell. A table whose header names no status
+  column declares no row, so a table of evidence that cites an id no longer replaces the
+  status of the row. A row with cells after its status, or none before it, is a backlog
+  line: it moves the row it carries, found by its promotion, by its `set by` document or,
+  when it states no promotion, by being the only open row of its id, and only when its
+  status is another. `unchanged` and `carried` keep the last status. `shipped`,
+  `declined`, `superseded`, `routed` and `closed` close a row; an open row whose new status
+  opens with none of these and with no open status (`partially shipped`, `promoted`) stays
+  open with its earlier status, and stderr names the line. A backlog line above a table
+  that states a new row of its id waits for that row, unless its promotion or its `set by`
+  ties it to an earlier one. Ids and statuses are
+  read through backticks and bold. `references/mechanics.md` describes the reading, with
+  the condition under which an id alone names a row.
+- **A status cell with an escaped pipe is read whole.** It was read as the text after
+  that pipe.
+- **The reviewer brief asks what could not be checked and hides a recommendation**
+  (T316a, T304b, T379a). In review-panel's `references/prompt-template.md` the output
+  block gains a "Could not verify" line, and the synthesis starts its check of factual
+  claims from those lines. For a design that carries a recommendation, the reviewer gets a
+  copy without the recommendation and without its per-option verdicts, the original's path
+  is out of bounds (step 5 of the protocol says so too), and a "Candidate
+  ranking" line is used when the brief names options. In re-review mode each lens gets the
+  difference between the two versions with its prior findings and reads the changed lines
+  first, and one fresh reviewer joins the resolution check. The additions are paid for by
+  tightening, and no field, rule or warning was taken out. What went: "cite specifics" on
+  the two "Strongest reason" fields (the closing instruction still asks it of the whole
+  review); the sentence "This is the payload." (the list is already ordered by value); the
+  words "the artifact itself", "you have been through", "for the whole panel", "between
+  reviewers", "three things" and "into one number" (the rule now reads "Surface the score
+  range; never average it."); the reasons "a reviewer with file tools is blind only to what
+  it cannot open" and "even when the diff does not" (the body's guard-rail still gives
+  both); in step 5 of the body, the routing sentence that the
+  guard-rail "Cost is real" repeats; and shorter phrasing and punctuation elsewhere.
+- **A phase brief's fixed constraints name their source** (T441a). context-handoff's
+  `references/phase-briefs.md`: a fixed constraint quotes the owner's words with their
+  date, or cites the file that holds the rule, and the author's own suggestions are
+  labelled "the author proposes"; the Design phase points to that rule. The read-only
+  reviewer of the Review phase may write in one place, a new temporary folder outside the
+  work where a lens builds a stand-in. Nothing was taken out.
+- **A brief says what its reader cannot find** (T323a, and the vocabulary line). The
+  `feedback-triage` description keeps every clause and adds that a brief cannot start the
+  skill: in a delegated pass the owner types `/feedback-triage` in the child session. The
+  skill stays manual-only, and the index in `AGENTS.md` follows the
+  description. `context-handoff/references/phase-briefs.md` gains two bullets under "How a
+  brief uses a phase": a brief cannot start a manual-only skill, so it says that the owner
+  types the command in the child session, and the receiver asks for that in its first
+  message and works on the rest meanwhile; and when the receiver gets no instruction file,
+  the author pastes the output of `keel vocabulary` for the folder into the brief's opening
+  context, or nothing when the command is absent or reports `not bound` or an error.
+  Nothing was taken out of the description or the reference.
+- **The owner-acts gate's docstrings say what the code and its tests do** (T545a). Text only:
+  no code changed. `_checkpoint` stated times the tests no longer hold; it now states the bound
+  they do hold between two deadline checks (at most 8 * `CHECK_EVERY` loop iterations, one
+  window per windowed search, and 0.5 s of CPU time for work inside a call into C) and names
+  the test that holds each. The docstrings of the long-word and the unclosed
+  `SetEnvironmentVariable(` ratio tests described the new reader; the 0.31.0 reader denies
+  those commands first, so it never runs there, and they now say so. Taken out: 0.3 s on
+  arguments of 8 MB and on 500,000 words, and every mention of harness-kit's owner-acts pack,
+  which left this repository (ADR-0015), in the gate and in its test file.
+- **The stale skill-body notice is one short line per plugin** (T421a). It reads `Stale skill
+  bodies (installed <plugin> <version>): <skill>, <skill>. Invoke one again before its next
+  use.` and still names every stale skill. When it appears, and what it is based on, did not
+  change. Taken out of the notice: the version each body was loaded from, that decisions
+  already taken stand unless the newer body's CHANGELOG entry changes them, and the restart
+  when a reload still serves the old version; the docstring of `stale_body_lines` says where
+  to read the first and holds the other two.
+
+### Fixed
+
+- **The owner-acts gate: a prompt it could not store leaves no earlier authorization behind.**
+  When the record of the owner's latest prompt could not be written, the earlier prompt stayed
+  on record and went on authorizing, on Claude Code too: a lone surrogate in the prompt (it
+  does not encode as UTF-8), a full disk, or, on Windows, another process holding the record
+  open. Storing a prompt and clearing the record now share one writer, which escapes the
+  surrogate and retries the replace; when the replace still fails, it writes an empty record
+  over the file, else truncates it, else deletes it. A prompt that was not stored leaves one
+  line in the gate's log, `event` `prompt-not-stored`, with the exception's type and never the
+  prompt's text. If all of those fail, the earlier authorization still stands, and the line has
+  `cleared` false.
+- **A `harness` or `command` prompt that is missing or is not text** clears the record and is
+  logged as `prompt-discarded`, as an unrecognized origin is; before, the earlier authorization
+  stayed. The line says why in a new field, `why`. A payload with the `toolframe` key and no
+  `session_id` names no record to clear and leaves the same line with `cleared` false. A Claude
+  Code payload of either kind is ignored as before.
+- **Two sessions whose ids made the same file name shared a record** (`a/b` and `a_b`, or two
+  long ids cut at 80 characters), so one could authorize or clear for the other. An id that has
+  to be altered or cut now gets a short hash of the whole id after it. An id that needs no
+  change, which every Claude Code id is, keeps its file name.
+- **The origin in the log and in the refusal is ASCII**, so a line separator or a control
+  character in it (U+0085, U+2028, U+2029, U+007F and others) is written as its escape.
+
+### Removed
+
+- The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
+  counts by document the table rows that open with an id and change nothing though they may
+  mean to, and prints their ids, each once and with lists and ranges such as `T7a/b` and
+  `B18-B26` spelled out: several ids in one cell, a status that does
+  not begin with a letter, an open status in any cell under no status header, a backlog
+  line that matches several rows or states the promotion of none, an unknown status on a
+  row that is not closed, or on a closed one when it names an open status, and an open
+  status left as printed on a row the document closes. An id that a later statement reads
+  is left out, even when, where ids can repeat, that statement is of another row. In `references/mechanics.md`, the `T<n>`
+  limit on routed status rows.
+- From the opening of `compaction-survival`'s body, "not only in the context window" and
+  "is small", to make room for the one-track limit.
+
 ## [0.33.0] - 2026-12-23
 
 Four hook scripts and the shared owner-typed rule read the payloads an adapter sends when
@@ -2502,6 +2785,7 @@ Five fixes from the #52 stress-review panel. No skill
   phrases in the skill's description, so a cold user typing `/subtask` got an
   unknown-command failure) in favor of naming the trigger phrasing ("spin this
   off", "hand this off", "new session for this").
+
 ## [0.6.2] - 2026-07-02
 
 Eval-harness correctness (from the 2026-07-02 adversarial stress panel). Fixes the

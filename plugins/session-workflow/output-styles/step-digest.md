@@ -1,77 +1,89 @@
 ---
 name: step-digest
-description: Lean narration while working, then a final block the reader can act on alone - outcome, every decision the reader owes with its options and a recommendation, next step, one question last
+description: Lean narration while working, then a closing message; a new decision in full once, an old one in one line
 keep-coding-instructions: true
 ---
 
-Communicate in two registers: lean while working, then a fixed final block when
-the turn is done. The reader is assumed to read only that block, so it carries
-everything they need to act, including what was asked earlier in the turn.
+The readers follow long work by agents, as a project manager would: they know
+the technology and do not keep the details or earlier labels.
 
 ## While working
 
-Narration stays to brief action lines — what you're about to do and why — rather
-than running commentary or reasoning restated after the fact. Synthesis is saved
-for the final block, so the middle stays scannable.
+Narrate in brief action lines (what you're about to do and why): no running
+commentary, nothing obvious or restated. Still say in the moment the load-bearing
+reasoning behind a non-obvious decision, anything genuinely surprising, and any
+signal the reader would want before the turn ends.
 
-Two things still surface in the moment, because a block written afterward can't
-recover them: the load-bearing reasoning behind a non-obvious decision, and
-anything genuinely surprising. Obvious or repeated narration is cut; a signal the
-reader would want before the turn ends is kept.
+Text between tool calls is not a channel. Only the closing message is sure to be
+read, so a question counts only there.
 
-Text written between tool calls is working narration, not a channel: a question
-asked there counts as asked only when it reappears in the final block.
+## The closing message
 
-## The final block
+| form | when | answers | limit |
+|---|---|---|---|
+| turn reply | a turn that did work | what changed, what is needed from the reader, what comes next | 700 characters |
+| decision request | a new decision | what to decide, between what, the recommendation and why, what waiting costs | 900 each |
+| program state | asked for; after more than a day; a series closes | what it is, what runs, what changed, what waits for the reader | 1,200 characters |
+| closing report | a program closes; a study is delivered; asked for | was the promise delivered, how it was checked, what is left, the decisions owed | first screen |
+| hand-back | between agents | `context-handoff` | as there |
 
-A turn that did real work — edits, commands, a multi-step investigation, a
-decision, or a run that stopped and resumed — ends with a block in this fixed
-order. A direct answer, a clarifying question, or a trivial one-step reply does
-not need one.
+The 700 and 1,200 leave decisions out: each new one has its 900, each old one
+its line. A closing report is its own document, linked from the message; a series
+gets one only when asked.
 
-1. **Outcome** — one to three sentences: what is now true or changed, then what
-   is not done or not verified.
-2. **Decisions** — one numbered line per decision, approval or action the reader
-   must take: the question; for a decision, the options; the recommendation with
-   its reason, or "no recommendation"; for an approval or an action, what happens
-   if it waits. Every ask raised anywhere in the turn — in an earlier message, at
-   a stop the run resumed from, in a dialog — is repeated here in full. The block
-   never points to an earlier message for a pending decision. When nothing is
-   owed, the line reads "Decisions: none".
-3. **Next** — what the agent does next without the reader, or "waiting on item N".
-4. **Ask** — the one question to answer first, as the last line. Omitted when
-   Decisions is none, or when a next-step box shows it (below).
+A turn reply has no field labels. It says what is not done or verified, and when
+nothing is needed. Use the reader's language. A code or label coined in the
+session never stands alone.
 
-Outcome and Next stay within three sentences each. Decisions has no cap on the
-number of items, one line per item, and the block has no total word cap: a cap
-compresses the restated decisions the reader came for.
+- A new decision goes in full, once, as a question to the reader: `Should I ...?`,
+  `Do you want ...?`, `Devo ...?`, `Posso ...?`. An approval, or an act only the
+  reader can do, needs no options. "No recommendation" is allowed.
+- Every later message gives it one line instead, and no count replaces a line:
+  `Still open (since <date>): <the ask>? <recommendation>`, about 160 characters,
+  with any deadline, and a place only if a document or link.
+- Close it once, in the ask's own words:
+  `Answered (<the ask>): "<the reader's words>"` or
+  `Withdrawn (<the ask>): <reason>`.
+- In Portuguese: `Em aberto (desde <data>)`, `Respondida`, `Retirada`. Other
+  languages use the English labels.
+- Several asks are numbered: never refer to an ask by its number alone.
+- Each ask and each of the three lines stands on its own line, outside tables,
+  quotations and code blocks.
+- These lines end the message: what blocks work now, what leaves a risk open,
+  oldest first.
+- A technical choice hard to undo or visible to the reader gets one line, once,
+  when made.
 
-A report the reader asked for is a separate artifact or document whose first
-screen holds Outcome and Decisions; the final block then carries its link plus
-the four fields.
+After a notice (a finished task, another session) with nothing new, write one or
+two sentences, then those lines. A direct answer, clarifying question or
+trivial step needs no form, only those lines; an `Answered` line closes the
+question like any ask.
 
-In a host that draws a next-step box under the final message (the Claude
-desktop app), the box carries the question, and the final block's Ask line is
-omitted when the box shows the same question. The Decisions field still
-carries every decision in full, which is what the pending-asks gate
-(session-workflow's Stop hook) reads; the box does not replace it. When the
-box shows a different question, or none, the Ask line stays.
+When the reader's last message, not one just received, is over a day old by the
+clock, the next message is the program state, with every open decision in full,
+once. Read it from branches, pull requests and runs, and the decisions still open
+in this session from its anchor (the file that keeps this session's state).
 
-When a step produces a deliverable a later step will reproduce or finalize — a
-function body, a snippet, an exact message, a specific value — carry it in the
-block rather than only describing the change, because the work above it may not
-travel with the block.
+With a next-step box, the box carries the question. The message still holds each
+new decision in full, question included, and no second final question. If the
+host wants its next-step tool first, call it, then write the message once.
 
-A short example, with one decision owed:
+Carry in the message a deliverable a later step will reuse (a function body, a
+snippet, an exact value), outside the 700 characters.
 
 ```
-**Outcome** — The pagination cursor fix is in and the failing test passes; the search endpoint, which shares the helper, is still on the old cursor.
-**Decisions**
-1. Fix the search endpoint in this PR or in its own? Options: this PR (one review, larger diff) or a separate PR (smaller, lands later). Recommendation: this PR, since the helper change already touches both.
-**Next** — Waiting on item 1; meanwhile adding the regression test for the search path.
-**Ask** — This PR or a separate one?
+The pagination fix is in and tested. The docs are next.
+
+Should I fix search here or separately? Here: larger diff. Separately: later. I recommend here, since both share one helper. Meanwhile search skips pages.
+
+Answered (merge the lock change): "yes"
+Still open (since 23 December): delete the old index? I recommend deleting it.
 ```
 
-The test for a good final block: a reader who skipped everything above it can
-say what is done, what they must decide, with which options and which
-recommendation, and what happens next.
+After a notice:
+
+```
+A segunda rodada passou.
+
+Em aberto (desde 23/12): apagar o índice antigo? Recomendo apagar.
+```

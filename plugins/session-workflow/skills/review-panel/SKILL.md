@@ -69,10 +69,9 @@ subagent that did not see the session, briefed to refute. Escalate to Level 2 or
    counts as the go-ahead: show the plan, cite the grant, and fire — an
    autonomous session that insists on a fresh ask deadlocks the panel. Snapshot
    the artifact to an immutable path at fire time and point every lens and refuter
-   at the snapshot, so the author can keep editing the working copy. Before
-   firing, route each lens through the installed capacity-dispatch policy
-   (e.g. humblepowers' choosing-models) and pass model and effort explicitly per
-   lens.
+   at the snapshot, so the author can keep editing. A recommending design is
+   snapshotted without its recommendation, the original's path out of bounds.
+   Route each lens before firing (guard-rails).
 6. **Persist raw output before synthesis.** Write each reviewer's structured
    output to disk as it lands, at a destination named in the plan (the reviewed
    tool's own feedback intake is often right). A max-effort panel returns more
@@ -90,7 +89,7 @@ subagent that did not see the session, briefed to refute. Escalate to Level 2 or
 
 | Artifact | Pack | Lenses |
 |---|---|---|
-| design / spec / architecture | `references/personas-design.md` | architect · skeptic · user · ops |
+| design / spec / architecture | `references/personas-design.md` | architect · skeptic · user · ops · security |
 | code / a diff | `references/personas-code.md` | security · performance · correctness · maintainability |
 | writing / docs | `references/personas-writing.md` | editor · fact-checker · audience · misreader |
 | plan / decision | `references/personas-plan.md` | premortem · dependencies · cost · stakeholder |

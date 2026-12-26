@@ -27,11 +27,10 @@ description: >
 A long autonomous run loses most often to this — the context that
 held the plan gets compacted or reset, and the next turn resumes from a summary
 that dropped the load-bearing detail. The defense is an anchor on disk that the
-run re-reads and rewrites as it goes, so the plan lives in a file, not only in
-the context window.
+run re-reads and rewrites as it goes, so the plan lives in a file.
 
 This is a **flexible** skill: the anchor's schema and update cadence adapt to
-the task. What stays firm is small — the anchor is the single source of truth
+the task. What stays firm: the anchor is the single source of truth
 for run state, re-read at the start of each turn and updated before the state
 it describes can be lost. New anchor features are frozen as of 0.26.0: fixes and
 documentation still land, and a new capability first needs evidence that the
@@ -57,8 +56,8 @@ everything except the cursor, and putting one above another demotes that other.
    *mechanism* as dated, literal quotes with a stable id: a record of what the
    owner said and when, never a grant the anchor makes itself.
 2. **Cursor** — done / in progress / **next action on resume**, rewritten in
-   place. The newest two steps, newest first; older ones fold into the TAIL at
-   each boundary.
+   place. With one track, the newest two steps, newest first; older ones fold
+   into the TAIL at each boundary. Otherwise one line per live track.
 3. **Resume steps** — how a cold reader re-orients, in absolute paths.
 4. **Invariants** — decisions about the task that a post-compaction turn must
    not relitigate.

@@ -32,10 +32,10 @@ and the triage doc it came from), and the routed row names that file's path,
 absolute or relative to the target's `feedback_dir`. `triage_audit.py coverage`
 reads three shapes as routed rows: a bullet or table row under `## Routed out`
 (a bullet opening "Nothing" or "None" routes nothing), a cluster heading whose
-disposition says ROUTE OUT, with its body to the next heading, and a `T<n>` row
-whose status opens "routed". A relative path is tried against the feedback dir of
-each registered target the row names, or of every registered target when it names
-none. A row none of whose paths exists fails coverage.
+disposition says ROUTE OUT, with its body to the next heading, and a row of any
+id prefix whose status opens "routed". A relative path is tried against the
+feedback dir of each registered target the row names, or of every registered
+target when it names none. A row none of whose paths exists fails coverage.
 
 ## Later passes — the delta form
 
@@ -46,13 +46,56 @@ each other, and an edited baseline erases the audit trail. The delta doc:
 - lists only the new reports under **Inputs**;
 - states that it supersedes the prior promotion table as the status of record;
 - carries a consolidated current-backlog table — every open row, its current
-  status, and which pass set it;
+  status, and which pass set it; paste the output of `triage_audit.py open-rows
+  --table <dir>` rather than write the table by hand, and edit the status of each
+  row this pass moves (the next section says how it is read back);
 - continues the baseline's cluster-ID namespace (a baseline ending at T4 makes
   the next new cluster T5), so statuses track across passes.
 
 One new report over a baseline is a valid delta pass — statuses move and watch
 rows get their corroboration. "Nothing to cluster" prohibits only a corpus of
 one with no baseline.
+
+## How `open-rows` reads a row
+
+A row's status is the cell under the table's `status` header, or under a header that
+has the word (`new status`); a table with no header line is read by its last cell. A
+table whose header names no status column declares no row, so a table of decisions or
+of evidence can cite a row id without moving the row. Ids and statuses are read
+through backticks and bold.
+
+Where an id names one row for good, a later statement of the id moves that row however
+it is worded: `T` from 67 on in craft-collection's folder, and `E`, `Q`, `SW` and `W`
+in keel's. The folder is known by the target the feedback-targets file registers it
+for, whatever it is called; a folder registered for none is known by its own name.
+Everywhere else an id can be minted twice, so a row is its id with its wording, and a
+reworded row is a second row.
+
+A backlog line, one with cells after its status or none before it, is matched to the
+row it carries by its promotion (whole, or as `--table` cuts it), then by the doc its
+`set by` names, then, when it states no promotion, by being the only open row of that
+id. It changes that row when its status is another; `unchanged`, `carried` or the
+beginning of the status already there changes nothing, and neither does the status the
+row had before this doc, so a pasted line left as printed never undoes a row that
+another table of the doc moves. Rows are read in document order, so an addendum has
+the last word. The one exception is a backlog line tied to no known row by its promotion
+or its `set by`, above a table that states a new row of the same id: it waits for that
+row, since an outcome table on top of a doc speaks of the rows below it.
+
+`shipped`, `declined`, `superseded`, `routed` and `closed` close a row. An open row
+whose new status opens with none of these and with no open status (`partially shipped`,
+`passed`, `promoted`) stays open with its earlier status, and the line is not read. A row
+first stated with such a status is not listed, and its line is not read either.
+
+stderr counts by doc the table rows that were not read and prints their ids, each once,
+with a list or a range in one cell (`T7a/b`, `T1a-c`, `B18-B26`) spelled out: those with
+an unknown status (on a closed row, only when it names an open one, as `certain -
+proposed` does), several ids in one cell, a status that does not open with a letter, an open status in a table that names no status column, a backlog line that
+could be more than one row or whose promotion is that of no known row, and an open status
+left as printed on a row the doc closes. An id that a later statement reads, in the same
+doc or a later one, is left out. What remains is read by eye. One limit is kept: where an
+id can be minted twice, any later row of that id takes the line out of the note, even
+when it is another row.
 
 ## Why step 2 checks the checkout, and step 5 checks the row set
 

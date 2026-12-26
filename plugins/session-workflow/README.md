@@ -84,13 +84,17 @@ them as slash commands, and the model does not invoke them on its own.
 
 ## Output style
 
-- **step-digest** — lean narration while working, then a final block the reader
-  can act on alone: outcome, every decision the reader owes with its options and
-  a recommendation, next step, one question last. In a host that draws a
-  next-step box, the box carries the question and the block's Ask line is
-  omitted when the box shows the same one. Off by default; select it
-  under `/config` or set `"outputStyle": "session-workflow:step-digest"` in your
-  user or project settings.
+- **step-digest** — lean narration while working, then a closing message in one of
+  five forms, each with its moment and its limit: turn reply, decision request,
+  program state, closing report, hand-back. A new decision goes in full, once, as a
+  question to the reader; every later message gives it one line,
+  `Still open (since <date>): <the ask>? <recommendation>`, until
+  `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
+  closes it. After more than a day without the reader, the next message is the program
+  state, with every open decision in full. In a host that draws a next-step box, the box
+  carries the question and the message still holds each new decision in full. Off by
+  default; select it under `/config` or set
+  `"outputStyle": "session-workflow:step-digest"` in your user or project settings.
 
 ## Hooks
 
@@ -99,7 +103,8 @@ in observe mode, or it does not ship.** A hook whose gate nobody sets has never
 run, which is worse than an honest line of prose — it looks like enforcement in
 the manifest and is absent in the session. Observe mode is for a heuristic
 trigger: by default it records what it would have done and prints nothing (the
-pending-asks gate below). Opt-outs, and `=on` for an observe-mode hook, go in the `env` block of your settings file
+pending-asks gate and the leading-`cd` rule below). Opt-outs, and the value that makes an
+observe-mode hook act (`=on`, or `=deny` for the leading-`cd` rule), go in the `env` block of your settings file
 (`~/.claude/settings.json` for every project, `<repo>/.claude/settings.json` for
 one):
 
@@ -117,7 +122,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   control anchor's HEAD (`.claude/anchors/*.md`; content above the
   `<!-- anchor:tail -->` marker, whole file when marker-less) so a run survives
   compaction and process restarts; warns and names the others when several
-  anchors are open in one directory. On `compact`, `resume` and `clear` it looks
+  anchors are open in one directory. In a linked git worktree it leaves out an untouched
+  copy of an anchor that was then closed in the main checkout, unless the session owns
+  it; the sweeps do too. On `compact`, `resume` and `clear` it looks
   in both the directory the session started in (the first `cwd` in its
   transcript) and the current one, uses the better-ranked anchor (a live track
   beats a stale, parked, finished or non-anchor file; the start directory wins a
@@ -161,10 +168,13 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   skill:` line in front of each served body, the last load per skill winning)
   and compares each body served from a plugin cache directory with the versions
   `installed_plugins.json` beside that cache lists. For each plugin with an
-  older body it adds one line naming both versions and the fix: invoke a listed
-  skill again before its next use to load the current body (decisions already
-  taken stand unless the newer body's CHANGELOG entry changes them), or restart
-  and resume from the anchor if it still loads the old one.
+  older body it adds one line naming the plugin, its installed version and every
+  stale skill, and asking to invoke one again before its next use, which loads the
+  current body. The version a body was loaded from is in the path on the `Base
+  directory for this skill:` line in front of it.
+  Decisions already taken stand unless the newer body's CHANGELOG
+  entry changes them; if a skill still loads the old body, restart and resume from
+  the anchor.
   Silent when every body is current, for a body served from outside a cache (a
   `--plugin-dir` checkout), for a plugin the registry does not list, and when
   the transcript or the registry cannot be read. **On by default**; opt out
@@ -172,14 +182,15 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
 - **PostToolUse (Write/Edit/MultiEdit)** — anchor size warning: after a write to an
   open anchor (`.claude/anchors/*.md`, not `*.closed.md`) whose HEAD is over the
   8000-character injection budget or within 10% of it (7,200 characters and up), adds
-  the head-fit lines (characters, budget, `OVER by X` or `headroom Y`, the sections
-  that would drop) and the Cursor's oldest entries as candidates to fold below
-  `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the next
-  injection. It is silent for every other path and for a HEAD with room, and it
+  the head's size (characters, budget, `OVER by X` or `headroom Y`), each section's size
+  with the Cursor's longest entry, and the Cursor's oldest entries as candidates to fold
+  below `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the
+  next injection. Only over the budget does it also name the sections that would drop and
+  repeat the candidates' text; near it they are named by id. It is silent for every other path and for a HEAD with room, and it
   creates `.claude/anchors/.gitignore` (content `*`) when that file is missing, the
   write-time half of the SessionStart behaviour above. Every write to an open anchor
   also records the writing session as its owner in `.claude/anchors/.owners.json`,
-  replaced atomically; `--step` leaves the record alone, and an entry whose anchor was
+  replaced atomically; `--step` and `--set-cursor` leave the record alone, and an entry whose anchor was
   renamed to `*.closed.md` is dropped, and each write appends an `anchor-write` record
   (session, file, HEAD size, whether it warned) to the same central log. It costs one
   Python start per
@@ -206,28 +217,41 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   plugin-MCP call so this nudge had something to read; the transcript already
   carried that, so the nudge reads it directly and the second write path is
   gone.
-- **UserPromptSubmit / Stop** — pending-asks gate: the asks a turn raised reach its
-  final block. At every stop the hook reads `last_assistant_message` (never the
+- **UserPromptSubmit / Stop** — pending-asks gate: an open ask reaches every closing
+  message until a line closes it. At every stop the hook reads `last_assistant_message` (never the
   transcript, which may lag) and records the sentences that ask the operator for a
   decision, approval, answer or action in a per-session ledger under
-  `CLAUDE_PLUGIN_DATA/final-block-gate/`. An owner-typed prompt empties it; a task
-  notification, a subagent hand-back or a peer message does not, because it wakes the
-  session inside the same turn (`hooks/prompt_kind.py` is the rule). At a stop with
-  nothing in flight (`background_tasks` empty or absent) whose message does not restate
-  an earlier ask of the same turn, it records the dropped asks, once per ask, as an
-  `observed` event; with `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` it also returns them as
-  `additionalContext` (UTF-8, whatever the console codepage), so the model restates
-  each with its options and a recommendation or says it is resolved, and an ask counts
-  as advised only once that advice was written; it never blocks. Measured cause
+  `CLAUDE_PLUGIN_DATA/final-block-gate/`. The list outlives the turn. An owner-typed
+  prompt starts a new round, in which each ask is owed a line again; a task notification,
+  a subagent hand-back or a peer message does not, because it wakes the session inside
+  the same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask
+  put again, by a `Still open (since <date>): <the ask>?` line, or, in the turn that
+  raised it, by two of its words. Only `Answered (<the ask>): "<words>"` and
+  `Withdrawn (<the ask>): <reason>` take a decision off; one that fits two asks, or none,
+  closes nothing and is named, the lines that fit none once a round in all. The labels are
+  also read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading and a
+  courtesy ("let me know if ...") leave at the next owner-typed prompt. The detector guesses,
+  and in a doubt it keeps the sentence, since a lost request costs more than a line. So one
+  that asks nothing can enter the list: a `Withdrawn` line takes it off, as it does any ask.
+  More than a day after the last owner-typed prompt, each ask is owed in full, once. At a stop
+  with nothing in flight (`background_tasks` empty or absent), the asks the message left
+  out are recorded, once per ask and round, as an `observed` event; with
+  `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as `additionalContext`
+  (UTF-8, whatever the console codepage) with the lines that carry or close each, and an
+  ask counts as advised only once that advice was written; it never blocks. Measured cause
   (2026-10-25, 499 turns): 36% of the asks first raised before the final block were
   absent from it. **Observe by default** since 0.29.0 (it records and prints nothing): the ask
   detector is a heuristic, and a heuristic trigger ships in observe mode.
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` turns the advice on and
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off;
-  `python hooks/final_block_gate.py --health` prints the counts. Since 0.29.0 there is no hook on
-  the desktop next-step box (`mcp__ccd_turn__wrap_up`): the collection hooks none of
-  the desktop app's own tools, and the final block's Decisions field carries every
-  ask in text, so a question shown only in the box does not count as carried.
+  `python hooks/final_block_gate.py --health` prints the counts, each ask that left the list
+  and why (a cap of 40 asks, and of ten new ones a message, included), and, as `maybe
+  answered`, each statement that reads like the answer to an ask left out, which changes
+  nothing. The quotation and the reason of a closing line are not stored; a line that lacks
+  them is no closing line, and is read, and may be stored, as any other sentence. Since
+  0.29.0 there is no hook on the desktop next-step box (`mcp__ccd_turn__wrap_up`): the
+  collection hooks none of the desktop app's own tools, so a question shown only in the box
+  does not count as carried, and the style keeps it in the message.
 - **PostToolUse / PreToolUse (Bash/PowerShell)** — series guard: the owner's rule that a
   series of two or more PR-sized changes goes through keel's Definition of Ready and runs
   with convoy's gate as the judge of each change, enforced at the moment a session turns
@@ -245,8 +269,26 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   PowerShell as `$env:KEEL_SERIES='v'; gh pr create ...`. Each decision appends one line,
   without the command text, to `series-guard/log.ndjson` in `CLAUDE_PLUGIN_DATA`. A
   subagent counts with its parent session; a separate `claude -p` process counts on its
-  own. **On by default**; opt out with `SESSION_WORKFLOW_SERIES_GUARD=0`;
-  `SESSION_WORKFLOW_SERIES_GUARD=observe` logs the would-be deny and prints nothing.
+  own. **On by default**; opt out with `SESSION_WORKFLOW_SERIES_GUARD=0`, which turns off
+  the leading-`cd` rule below too; `SESSION_WORKFLOW_SERIES_GUARD=observe` logs the would-be
+  deny and prints nothing, for both rules.
+- **PreToolUse (Bash), in the series guard's script** — a leading `cd` out of the start
+  folder. In the Bash tool a `cd` outside parentheses can become the folder of the session's
+  later commands, so the rule matches a command that opens with `cd <folder>` when the folder
+  is outside the one the session started in (the first `cwd` of its transcript, else the
+  payload's `cwd`). **Observes by default**: each match appends one line, without the folder,
+  to the series guard's log (`rule` is `leading-cd`, `decision` is `observe-deny`), and
+  nothing is printed. `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes it refuse the call,
+  naming the two forms that do the same work and move nothing: `git -C "<folder>" ...`, and
+  `( cd "<folder>" && <command> )` with the whole command inside the parentheses, and with the
+  closing parenthesis on its own line when the command ends in a heredoc or a comment.
+  `SESSION_WORKFLOW_LEADING_CD_GUARD=0` turns this rule off alone. It observes because, over
+  253 recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those had moved
+  the session's folder. A `cd` that stays inside the start folder or the session's current one
+  passes, and so do one that is not the first command, one in a pipeline, `cd <folder> &`, a
+  call with `run_in_background`, one whose folder the text does not give (`cd "$DIR"`), `cd`
+  alone, a call made inside a subagent, and every PowerShell call. Known false match:
+  `cd <folder> && server &`, which moves nothing because `&` runs the whole list in a subshell.
 - **SessionStart / UserPromptSubmit** — governance-change notice: a running session
   hears once that the owner's global `CLAUDE.md` changed. A session reads that file at
   its start, and the supervising session edits it while others keep running, many of
@@ -315,6 +357,10 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   one line (family, key, decision; never a value) to
   `CLAUDE_PLUGIN_DATA/owner-acts-gate/log.ndjson`, and so does a reader that fails or runs
   out of time (`reader-failed` or `reader-timeout`: the reader and the exception's type).
+  A prompt that cannot be stored leaves no earlier authorization behind: the record is made
+  unreadable in place and one line says so (`prompt-not-stored`), and only when every way to
+  change the file fails, which that line shows as `cleared` false, does the earlier
+  authorization stand.
   **On by default** (an exact trigger); `SESSION_WORKFLOW_OWNER_ACTS_GATE=0` turns it off,
   and `SESSION_WORKFLOW_OWNER_ACTS_GATE=observe` logs without denying. Measured cause
   (2026-10-25): the global CLAUDE.md and settings.json were edited, `claude plugin update`
@@ -336,11 +382,13 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   opencode does not tell a typed prompt from one an API client sent, a loss written in
   ADR-0015 (`prompt-origin-unproved`). The owner-acts gate records no prompt the
   adapter sent, so such a prompt neither authorizes an act nor replaces the owner's
-  sentence; the pending-asks gate keeps its ledger across it, as across a task
+  sentence; the pending-asks gate starts no new round of lines on it, as on a task
   notification; the feedback nudge does not ride it and keeps its once-per-session slot.
-  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`) drops
-  the previous authorization: the owner-acts gate clears its record for the session, logs
-  the origin received (never the prompt), and says so in the refusal that follows.
+  A prompt with an unrecognized origin (none of `harness`, `command` and `adapter`), or a
+  `harness` or `command` prompt that is missing or not text, drops the previous
+  authorization: the owner-acts gate clears its record for the session and logs the origin
+  received (never the prompt), with `cleared` false when the record could not be changed and
+  the authorization still stands. The refusal that follows an unrecognized origin names it.
 - **The anchor hooks**: the post-write arm reads a call under any tool name other than
   Claude Code's through the shared call reader (`hooks/tool_call.py`), so a `file.modify`
   write, edit or patch to an open anchor gets the size warning and records the anchor's
@@ -348,6 +396,8 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   read by the profile alone, even beside a `tool_input.file_path`. The adapter supplies no
   `transcript_path`, so a continuing session takes the folder it started in from
   `toolframe.start_folder` (an absolute path; a relative one is ignored).
+- **The series guard** judges a leading `cd` only in a call named `Bash`: whether a `cd`
+  outlives the call on another harness is not measured. Its series rule reads such calls.
 - **The feedback nudge and the stale skill-body check** read Claude Code's transcript and
   plugin cache. With no readable transcript, which is every payload from a harness that
   keeps none, both print nothing and spend nothing, and the adapter lists them as not

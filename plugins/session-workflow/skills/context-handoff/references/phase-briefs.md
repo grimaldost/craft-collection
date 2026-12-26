@@ -18,6 +18,9 @@ How a brief uses a phase:
 - Copy the phase's list into the brief's constraints, in order, with the line
   that says what each one governs there. A discipline marked "when" is listed
   only when its condition holds for this work.
+- A fixed constraint quotes the owner's words with their date, or cites the file
+  that holds the rule; the author's own suggestions are labelled "the author
+  proposes" and never listed as fixed.
 - A brief that spans two phases (design, then specification) lists both, and
   the receiver loads each list at its phase boundary, not all at the start.
 - At a direction change inside the phase, the receiver ranks the installed
@@ -26,6 +29,14 @@ How a brief uses a phase:
 - A run that will cross a compaction or restart also loads
   `session-workflow:compaction-survival` first, and its anchor's invariants
   repeat the list.
+- A brief cannot start a manual-only skill (`feedback-triage`, `evaluate-skill`,
+  `consolidate-knowledge`). When the work needs one, the brief says that the
+  owner types the command in the child session, and the receiver asks for that
+  in its first message and does the work that does not need it meanwhile.
+- When the receiver gets no instruction file, the author pastes the output of
+  `keel vocabulary` for the folder into the brief's opening context, so that the
+  project's words for units of work reach it. When the command is absent, or
+  reports `not bound` or an error, nothing is pasted.
 
 ## Design
 
@@ -35,7 +46,7 @@ How a brief uses a phase:
    reverse: a reviewer blind to the session reads it before it is handed on.
 
 The brief also states the decision the design serves, the constraints already
-fixed, and who approves the design.
+fixed (as "How a brief uses a phase" says), and who approves the design.
 
 ## Specification
 
@@ -119,7 +130,8 @@ the release on the owner's machine are owner questions in the closing block.
 4. `humblepowers:receiving-code-review`, for the author who receives the
    findings: each one is checked against the code before it is acted on.
 
-The brief also states that the reviewer is read-only and the conditions a
+The brief also states that the reviewer is read-only, save for a new temporary
+folder outside the work where a lens builds a stand-in, and the conditions a
 passing verdict requires.
 
 ## The closing block
