@@ -30,13 +30,13 @@ Before stating any status — done, fixed, passing, ready, complete:
 | Build succeeds | Build command: exit 0 | Linter passing, logs looking fine |
 | Bug fixed | Symptom re-tested gone **and** a regression test that red-greens | Symptom gone, no test left behind |
 | Regression test works | Red-green verified (below) | The test passing once |
-| Delegated work done | The diff inspected (with none, the artifact, whole output or cited source), checks re-run | Another actor's report by any channel: a subagent, a peer session, a workflow's summary |
+| Delegated work done | The diff inspected (with none, the artifact, raw output or cited source), checks re-run | Another actor's report by any channel: a subagent, a peer session, a workflow's summary |
 | Claim handed on or recorded (a command someone will run, a figure, a fact in a document) | The reading that shows it, with the condition it was measured in; a recommendation about existing work cites that work's record | Recall |
 | Operation applied (a rebase, merge, upgrade, deploy or data move) | The end state read back on each target the request named | A success line or exit 0 |
 | Requirements met | Line-by-line check against the request in the user's words and the plan | Tests passing |
-| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; output generated to be run, run once: on its real target if that can be undone, else on a throwaway copy or as a dry run; with neither, the claim says it was not run | A green editable/CI run; a green suite over a double |
+| Artifact ships right (wheel, image, bundle; generated SQL, script, query or infrastructure plan) | The built artifact inspected directly; generated output, new or changed in behavior, run once: on its real target if that can be undone, else on a throwaway copy or as a dry run; the claim says which, or that it was not run | A green editable/CI run; a green suite over a double |
 
-No row orders or authorizes an irreversible operation: it stays a proposal.
+No row authorizes an operation: unless the user asked for it, it stays a proposal.
 
 ## Regression tests are red-green verified
 
@@ -67,7 +67,7 @@ wording that signals an unverified claim.
 
 A subagent's "success", like another actor's report by any channel (a peer
 session, a workflow's summary), is a claim, not evidence. Inspect the diff or,
-with none, the artifact, whole output or cited source; run the verification
+with none, the artifact, raw output or cited source; run the verification
 yourself; and report what you observed, including any gap from the report.
 
 ## Finishing a change
@@ -83,5 +83,5 @@ the suite, or by running it at the base commit.
 
 ## Boundaries
 
-Designing what to verify is test-strategy work. The reproducing-test cycle for a
-fix belongs to test-driven-development, whose evidence this skill takes.
+The reproducing-test cycle for a fix belongs to test-driven-development, whose
+evidence this skill takes.

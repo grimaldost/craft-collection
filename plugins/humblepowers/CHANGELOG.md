@@ -26,19 +26,24 @@ tagged.
   recommendation about existing work included (T395a). A new row covers an operation
   applied, read back on each target the request named, and "Requirements met" is
   checked against the request in the user's words and the plan (T331a). "Artifact
-  ships right" covers output generated to be run (SQL, a script, a query or
-  infrastructure plan): it is run once, on its real target if that can be undone,
-  else on a throwaway copy or as a dry run, and with neither the claim says it was
-  not run (T109a). No row orders or authorizes an irreversible operation, which
-  stays a proposal, as in "Irreversible operations" of `data-engineering-discipline`.
-  A report with no diff is checked at its artifact, its whole output or the source it
-  cites.
-- **Not measured:** neither new row ("Claim handed on or recorded", "Operation
-  applied") has a false-positive reading. Both rest on field reports. The rule of the
-  experimental arm, `evals/arms/verification-vnext/`, asks for that reading for any
-  new "requires" row of this skill, so both rows owe it. The arm's README names them,
-  and now marks the arm stale: it was built from an earlier body and has to be rebuilt
-  from this one before it is run.
+  ships right" covers generated output (SQL, a script, a query or infrastructure
+  plan) that is new or changed in behavior, so an edited comment asks for no run: it
+  is run once, on its real target if that can be undone, else on a throwaway copy or
+  as a dry run, and the claim says which, or that it was not run (T109a). No row
+  authorizes an operation: unless the user asked for it, it stays a proposal. A
+  production backfill nobody asked for is proposed even when a snapshot could undo
+  it, as in "Irreversible operations" of `data-engineering-discipline`, and a release
+  the user asked for is not sent back as a proposal. A report with no diff is checked
+  at its artifact, its raw output or the source it cites, not at the report itself.
+- **Not measured:** no row this release adds or widens has a false-positive reading:
+  neither the two new ones ("Claim handed on or recorded", "Operation applied") nor
+  the three widened ones ("Delegated work done", "Requirements met", "Artifact ships
+  right"). "Artifact ships right" weighs most, because it gained an obligation to run
+  something. They rest on field reports. The experimental arm,
+  `evals/arms/verification-vnext/`, asks for that reading of its own rows, because
+  "requires" rows on a rigid skill over-triggered once before; the same reason applies
+  to these five. The arm's README names them, and now marks the arm stale: it was
+  built from an earlier body and has to be rebuilt from this one before it is run.
 - **Left out of T395a:** the row also asks for a wider description. The description
   does not change here, because a trigger change needs a trigger measurement and none
   was run; until then the skill may not load where someone only records a figure or
@@ -53,13 +58,15 @@ tagged.
   end of "Boundaries" that repeated the bug-fix rule; the three examples of a check
   that tests nothing, now in the reference beside the detection signals for a
   fail-open gate; stated reasons and restatements ("mechanism outlasts intention",
-  "is how a fixed bug comes back later", "Evidence before claims", "not a remembered
-  result or partial check", which the table's rows say, a true "still failing" against
-  a false "done", "it may never build it", a regression test never seen failing, which
-  the next section says of any verifier, and, in "Boundaries", what the description
-  already says); and tighter wording of rules that stay, the bug-fix paragraph
-  included. The three procedures that `evals/arms/verification-vnext/` displaces stay
-  in the body.
+  "is how a fixed bug comes back later", "however 'obvious' the fix", beside "even a
+  one-line fix", which stays, "Evidence before claims", "not a remembered result or
+  partial check", which the table's rows say, a true "still failing" against a false
+  "done", "it may never build it", a regression test never seen failing, which the
+  next section says of any verifier, and, in "Boundaries", what the description
+  already says: that designing what to verify is test-strategy work and that this
+  skill governs the moment of claiming); and tighter wording of rules that stay, the
+  bug-fix paragraph included. The three procedures that
+  `evals/arms/verification-vnext/` displaces stay in the body.
 
 ## [0.18.5] - 2026-12-20
 

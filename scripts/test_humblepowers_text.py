@@ -6,8 +6,8 @@ references, and neither reads what a rule says.
   asserts or asks about, not only the area's decision records.
 - verification-before-completion, the claims table: a report by any channel
   (T395a), a claim handed on or recorded, an operation applied (T331a) and
-  output generated to be run (T109a) each say what they require. No row is an
-  order to execute: an irreversible operation stays a proposal, as in
+  generated output (T109a) each say what they require. No row authorizes an
+  operation: one the user did not ask for stays a proposal, which agrees with
   "Irreversible operations" of data-engineering-discipline.
 - the section on wording lives in the evidence reference, with the command
   behind a delegated proof (T95a) and the pipe into `tail` (T71b).
@@ -97,11 +97,12 @@ def test_delegated_work_covers_a_report_by_any_channel():
 
 
 def test_a_report_with_no_diff_is_checked_at_its_artifact():
-    """A research, measuring or review run hands back no diff to inspect."""
+    """A research, measuring or review run hands back no diff to inspect. Its output is
+    the raw one: the report it wrote does not verify itself."""
     required, _ = _row('Delegated work done')
     section = _section(VERIFICATION, '## Delegated work')
     for where, text in (('row', required), ('section', section)):
-        wanted = ('with none', 'the artifact', 'whole output', 'cited source')
+        wanted = ('with none', 'the artifact', 'raw output', 'cited source')
         assert not _lacks(text, wanted), f'{where} lacks {_lacks(text, wanted)}'
 
 
@@ -130,27 +131,38 @@ def test_requirements_met_is_checked_against_the_request():
     assert "against the request in the user's words and the plan" in required, required
 
 
-def test_output_generated_to_be_run_is_run_once_where_that_is_safe():
+def test_generated_output_is_run_once_where_that_is_safe():
+    """Output that is new or behaves differently: a typo mended in a comment of a script
+    obliges no run. A dry run or a copy is not the real target, so the claim says which."""
     required, insufficient = _row('Artifact ships right')
     wanted = (
         'generated SQL, script, query or infrastructure plan',
-        'output generated to be run, run once',
+        'generated output, new or changed in behavior, run once',
         'on its real target if that can be undone',
         'else on a throwaway copy or as a dry run',
-        'with neither, the claim says it was not run',
+        'the claim says which, or that it was not run',
     )
     assert not _lacks(required, wanted), f'row lacks {_lacks(required, wanted)}'
-    assert 'suite over a double' in insufficient, insufficient
+    assert 'green suite over a double' in insufficient, insufficient
 
 
-def test_no_row_orders_an_irreversible_operation():
-    """The table asks for evidence. Read alone, a row that wants output run once would
-    contradict the sibling skill, which proposes such operations and does not run them."""
+def test_no_row_authorizes_an_operation_the_user_did_not_ask_for():
+    """The table asks for evidence. The guard under it turns on permission, not on whether
+    the operation can be undone, so neither of two misreadings survives:
+
+    - "is the backfill ready?", with a snapshot to restore from: it can be undone and
+      nobody asked for it to be run, so it stays a proposal, as in the sibling skill;
+    - "publish the release": it cannot be undone and the user asked for it, so it does
+      not go back to being a proposal."""
     section = _section(VERIFICATION, '## What claims require')
-    rule = 'No row orders or authorizes an irreversible operation: it stays a proposal.'
-    assert rule in section, f'the section lacks {rule!r}'
+    found = re.findall(r'No row [^.]*\.', section)
+    rule = 'No row authorizes an operation: unless the user asked for it, it stays a proposal.'
+    assert found == [rule], f'the guard under the table reads {found}'
+    for word in ('undo', 'revers'):
+        assert word not in found[0], f'the guard turns on whether it can be undone: {found}'
     sibling = _section(DATA_DISCIPLINE, '## Irreversible operations')
-    assert 'propose these, do not execute them' in sibling, sibling
+    wanted = ('production backfill', 'propose these, do not execute them')
+    assert not _lacks(sibling, wanted), sibling
 
 
 def test_the_wording_section_moved_to_the_reference():

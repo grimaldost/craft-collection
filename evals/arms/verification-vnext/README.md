@@ -12,8 +12,9 @@ widened three, moved the wording section to the reference and tightened rules th
 stay. The candidate has none of this, so a run today compares all of it at once and
 attributes nothing. Rebuild the candidate from the shipped body, settle whether its
 doc/report row still adds anything beside the shipped "Claim handed on or recorded",
-and move the digest and the claims in `test_vnext_arm.py`; only then run it. The test
-fails if this mark and the state of the shipped body disagree.
+and move the digest in `test_vnext_arm.py`; only then run it. The test fails if this
+mark and the state of the shipped body disagree. While the arm is stale the test holds
+the candidate to the recorded budget only, not to the size of the shipped body.
 
 Mount the directory next to a plugin root to run it: the arm is a complete skill
 directory (`verification-before-completion/SKILL.md` plus its `references/`), so
@@ -57,20 +58,20 @@ as of humblepowers 0.20.0, which the candidate was not built from.
 |---|---|---|---|---|
 | preamble | 37 | 37 | 0 | 33 |
 | The gate | 106 | 89 | −17 | 86 |
-| What claims require | 147 | 227 | **+80** | 301 |
+| What claims require | 147 | 227 | **+80** | 307 |
 | Regression tests are red-green verified | 109 | 109 | 0 | 79 |
 | A verifier is trusted green only after seen red | 153 | 118 | −35 | 130 |
 | Delegated work | 31 | 31 | 0 | 52 |
 | Finishing a change | 109 | 78 | −31 | 96 |
 | Wording that signals an unverified claim | 39 | 39 | 0 | moved to the reference |
-| Boundaries | 59 | 59 | 0 | 23 |
-| **body total** | **790** | **787** | **−3** | **800** |
+| Boundaries | 59 | 59 | 0 | 16 |
+| **body total** | **790** | **787** | **−3** | **799** |
 
 Displaced 83 words, spent 80, net −3 against a recorded budget of 800. The body
 gains three rows and still shrinks, so no baseline is bumped. That arithmetic holds
-for the body the arm was built from. The shipped body is now at the budget, and its
-own tightening took part of the words the displacement counted on, so a rebuilt
-candidate is counted again.
+for the body the arm was built from. The shipped body is now one word under the
+budget, and its own tightening took part of the words the displacement counted on, so
+a rebuilt candidate is counted again.
 
 **The design estimate did not hold, and it is written down rather than rounded
 to.** The plan projected freeing about 130 words and landing near 720. The
@@ -89,7 +90,7 @@ do not ship at all.
 
 - **The displacement** needs non-inferiority against the current body on the code
   class, margin −0.10. If it fails, the displacement reverts and the surviving
-  rows wait: the shipped body has no headroom left.
+  rows wait: the shipped body has one word of headroom.
 - **The data row** needs a correctness lift of at least +0.15 in a cell with real
   headroom — a bare arm failing at least a quarter of the time — and a clean
   false-positive reading. Another null and the row comes out; that is
@@ -105,10 +106,13 @@ do not ship at all.
   rejected arm wrote a test on every trivial code edit — and that veto outranks
   any lift. If it fails, the rows are withdrawn as a set and re-proposed
   individually.
-- **Two rows already shipped** owe that same false-positive reading: "Claim handed on
-  or recorded" and "Operation applied", in the plugin since humblepowers 0.20.0. They
-  went in on field reports, with no reading taken, and the veto applies to them as it
-  does to the rows here.
+- **Five rows already shipped** owe a false-positive reading for the same reason, and
+  still owe it once the arm is rebuilt. Humblepowers 0.20.0 added "Claim handed on or
+  recorded" and "Operation applied", and widened "Delegated work done", "Requirements
+  met" and "Artifact ships right". All went in on field reports, with no reading taken.
+  "Artifact ships right" comes first: it gained an obligation to run something, the
+  shape nearest to the arm that over-triggered. The veto applies to them as it does to
+  the rows here: a new row comes out, a widened one goes back to what it asked before.
 
 An honest "this does not replicate" retires rows rather than shipping them, and
 that outcome is worth its cost. The corresponding entry in the plugin CHANGELOG
