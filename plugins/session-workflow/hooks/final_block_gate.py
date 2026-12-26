@@ -23,7 +23,8 @@ English or Portuguese, and are never asks themselves:
     Answered (<the ask>): "<the reader's words>"               Respondida (...)
     Withdrawn (<the ask>): <reason>                            Retirada (...)
 
-- `Answered` and `Withdrawn` are the only way an ask leaves the ledger. A line that fits
+- An ask leaves the ledger by an `Answered` or a `Withdrawn` line, when a longer text of
+  the same ask takes its place, or, the oldest first, past the cap of 40. A line that fits
   two asks equally, or none, closes nothing, and the ask is owed again in the next round.
   The quotation is not checked: that would mean storing the prompts.
 - An ask is carried by the same question put again, by a `Still open` line, or, in the
@@ -135,7 +136,15 @@ _NONE = re.compile(
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
 # Each label of the three exact lines, its kind, and what has to follow its colon.
-_QUOTED = r'\s*["\u201c\u201e\u00ab\'\u2018]\s*[^\s"\u201d\u00bb\'\u2019]'
+_CLOSING = {  # the mark that closes each quotation mark
+    '"': '"',
+    "'": "'",
+    '\u201c': '\u201d',  # ascii-ok
+    '\u201e': '\u201c',  # ascii-ok
+    '\u00ab': '\u00bb',  # ascii-ok
+    '\u2018': '\u2019',  # ascii-ok
+}
+_QUOTED = rf'\s*[{"".join(_CLOSING)}]\s*[^\s{"".join(_CLOSING.values())}]'
 _LABELS = {
     'Still open': ('open', ''),
     'Em aberto': ('open', ''),
@@ -297,7 +306,12 @@ def load_ledger(session_id: object) -> dict:
     if isinstance(data, dict) and isinstance(data.get('asks'), list):
         data.pop('box_asks', None)  # a 0.28.0 ledger; the box channel is gone
         if 'left' not in data:  # a ledger of 0.33.0 or before also listed what asks nothing
-            data['asks'] = [a for a in data['asks'] if ask_sentences(a['text'])]
+            data['asks'] = [
+                a
+                for a in data['asks']
+                if ask_sentences(a['text'])
+                and (_is_ask(a['text']) or not _plain(a['text']).endswith(':'))
+            ]
         return {**_empty_ledger(session_id), **data}
     return _empty_ledger(session_id)
 
@@ -392,12 +406,16 @@ def read_message(text: str) -> Message:
             message.closings.append((kind, name))
             if kind == 'withdrawn':
                 continue
-            # What follows the quotation is read like any text.
-            line = re.split(r'["\u201d\u00bb]', line.strip()[1:], maxsplit=1)[-1]
+            # What follows the quotation is read like any text; an apostrophe does not close it.
+            mark, line = line.strip()[0], line.strip()[1:]
+            line = ''.join(re.split(_CLOSING[mark] + r'(?!\w)', line, maxsplit=1)[1:])
         sentences = [_plain(part) for part in _SENTENCE.split(line)]
         asks = [s for s in sentences if _is_ask(s)]
         below = ''.join(lines[number : number + 1]).replace('**', '')
-        has_items = _LEAD.match(below)[0].replace('#', '').strip()
+        item = _plain(below)
+        has_items = _LEAD.match(below)[0].replace('#', '').strip() or (
+            line.endswith(':') and (_exact_line(item) or any(map(_is_ask, _SENTENCE.split(item))))
+        )
         marker = len(line) < 140 and _LIST_MARKER.search(line) and not _NONE.match(line)
         if marker and len(re.findall(r'\w+', line)) > 1 and not asks and not has_items:
             asks = [line]

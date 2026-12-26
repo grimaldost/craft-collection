@@ -305,6 +305,16 @@ def test_a_heading_followed_by_items_is_not_an_ask():
                 assert named == [index, ASK], (heading, items, named)
 
 
+def test_a_heading_above_an_unmarked_decision_is_not_an_ask():
+    index = 'Posso apagar o índice antigo?'
+    line = 'Em aberto (desde 23/12): apagar o índice antigo? Recomendo apagar.'
+    for below, named in ((line, []), (f'{index} Recomendo apagar.', [index])):
+        with rig() as r:
+            r.stop(f'Decisões em aberto:\n{below}')
+            r.owner()
+            assert _asks_named(r.stop(PLAIN_END)) == named, below
+
+
 def test_a_label_followed_by_a_request_is_an_ask_and_stays():
     asks = [
         'Approval needed: delete the old index tonight.',
@@ -1006,7 +1016,8 @@ def _write_old_ledger(r: Rig, asks: list[str]) -> None:
 
 
 def test_a_ledger_of_the_old_gate_loads_and_loses_no_ask():
-    old = [ASK, f'- **{OTHER}**', '**Decisions**', '**Decisions**: none']
+    old = [ASK, f'- **{OTHER}**', '**Decisions**', '**Decisões pendentes:**']
+    old.append('**Decisions**: none')
     old.append('Let me know if you want more detail.')
     with rig() as r:
         _write_old_ledger(r, old)
@@ -1274,6 +1285,14 @@ def test_a_number_and_a_word_carry_an_ask_in_the_same_turn():
         assert r.stop('The merge of 214 waits for the nightly run.') == ''
 
 
+def test_shared_words_do_not_carry_an_ask_of_an_earlier_round():
+    ask = 'Posso fazer o merge do PR 214?'
+    with rig() as r:
+        r.stop(ask)
+        r.owner()
+        assert _asks_named(r.stop('Fiz o merge do PR 214 no main.')) == [ask]
+
+
 def test_a_tie_goes_to_the_ask_still_owed():
     asks = 'Should I merge the lock change now?\nShould I merge the index change now?'
     line = 'Still open (since 23 December): the merge.'
@@ -1303,6 +1322,17 @@ def test_a_question_after_the_quotation_is_recorded():
             assert r.stop(f'Answered (merge pull request 214): {words}. {question}') == ''
             r.owner()
             assert _asks_named(r.stop(PLAIN_END)) == [question], words
+
+
+def test_the_words_of_the_quotation_are_not_read():
+    words = 'sim, e me diga quando terminar'
+    for quotation in (f"'{words}'", f'\u2018{words}\u2019', f'"{words}"', f'"{words}'):
+        with rig() as r:
+            r.stop(ASK)
+            r.owner(words)
+            r.stop(f'Respondida (merge pull request 214): {quotation}')
+            r.owner()
+            assert _asks_named(r.stop(PLAIN_END)) == [], quotation
 
 
 def test_the_style_can_be_followed_by_who_has_only_that_file():
@@ -1335,6 +1365,7 @@ if __name__ == '__main__':
     test_a_request_beside_or_inside_a_courtesy_is_an_ask()
     test_words_that_can_hold_a_decision_are_an_ask()
     test_a_heading_followed_by_items_is_not_an_ask()
+    test_a_heading_above_an_unmarked_decision_is_not_an_ask()
     test_a_label_followed_by_a_request_is_an_ask_and_stays()
     test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches()
     test_the_new_decision_of_the_style_example_is_seen()
@@ -1420,9 +1451,11 @@ if __name__ == '__main__':
     test_a_lone_item_number_closes_nothing()
     test_short_words_do_not_carry_an_ask_in_the_same_turn()
     test_a_number_and_a_word_carry_an_ask_in_the_same_turn()
+    test_shared_words_do_not_carry_an_ask_of_an_earlier_round()
     test_a_tie_goes_to_the_ask_still_owed()
     test_a_spaced_dash_counts_like_the_colon()
     test_a_question_after_the_quotation_is_recorded()
+    test_the_words_of_the_quotation_are_not_read()
     test_the_style_can_be_followed_by_who_has_only_that_file()
     test_the_readme_says_how_a_false_ask_leaves()
     print('ok: the style states the five forms and the gate keeps an ask until a line closes it')

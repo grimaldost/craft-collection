@@ -159,8 +159,8 @@ tagged.
   ("se você quiser", or "let me know if" or "me avise se" before a short list of words such
   as "you want", "anything" or "houver") are not asks; any other "let me know" is one. A
   false ask leaves only by a `Withdrawn` line. The gate stays in observe mode by default,
-  and a ledger of an earlier version loads without the headings and courtesies it had
-  listed.
+  and a ledger of an earlier version loads without the headings that end in a colon and the
+  courtesies it had listed.
   Taken out: the reset of the list at an owner-typed prompt, the limit of ten asks a
   message, and two shared words as proof that two asks are the same.
 - **The anchor reference states facts with their source, one line per track and one line
