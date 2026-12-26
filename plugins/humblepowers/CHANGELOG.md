@@ -78,6 +78,19 @@ tagged.
   bug-fix paragraph included. The three procedures that
   `evals/arms/verification-vnext/` displaces stay in the body.
 
+## [0.19.0] - 2026-12-23
+
+The dispatch hook reads the prompt-origin marker of a harness bridge. Minor bump: a payload
+field the hook did not read before now changes what it does.
+
+### Changed
+
+- **choosing-tools:** `inject_dispatch.py` injects nothing and logs nothing for a payload
+  whose `toolframe.prompt_origin` is `adapter`, a prompt the bridge sent itself. A payload
+  marked `harness`, and one with no marker, as on Claude Code, is handled as before. A
+  command a person ran (`command`) carries its command line as the prompt, which the hook
+  already skips because it starts with `/`.
+
 ## [0.18.5] - 2026-12-20
 
 Each harness-bound capability in the skills now states what the skill does where the
