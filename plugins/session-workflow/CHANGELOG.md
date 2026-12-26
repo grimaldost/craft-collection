@@ -73,7 +73,9 @@ tagged.
   status is another. `unchanged` and `carried` keep the last status. `shipped`,
   `declined`, `superseded`, `routed` and `closed` close a row; an open row whose new status
   opens with none of these and with no open status (`partially shipped`, `promoted`) stays
-  open with its earlier status, and the line is counted on stderr. Ids and statuses are
+  open with its earlier status, and stderr names the line. A backlog line above a table
+  that states a new row of its id waits for that row, unless its promotion or its `set by`
+  ties it to an earlier one. Ids and statuses are
   read through backticks and bold. `references/mechanics.md` describes the reading, with
   the condition under which an id alone names a row.
 - **A status cell with an escaped pipe is read whole.** It was read as the text after
@@ -117,11 +119,13 @@ tagged.
 ### Removed
 
 - The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
-  and counts by document the table rows that open with an id and change nothing though they
-  may mean to: several ids in one cell, a status that does not begin with a letter, an open
-  status in any cell under no status header, a backlog line that matches several rows or
-  states the promotion of none, an unknown status on an open row, and an open status left
-  as printed on a row the document closes. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
+  counts by document the table rows that open with an id and change nothing though they may
+  mean to, and prints their ids, ten at most: several ids in one cell, a status that does
+  not begin with a letter, an open status in any cell under no status header, a backlog
+  line that matches several rows or states the promotion of none, an unknown status on a
+  row that is not closed, and an open status left as printed on a row the document closes.
+  An id that a later statement reads is left out. In `references/mechanics.md`, the `T<n>`
+  limit on routed status rows.
 - From the opening of `compaction-survival`'s body, "not only in the context window" and
   "is small", to make room for the one-track limit.
 

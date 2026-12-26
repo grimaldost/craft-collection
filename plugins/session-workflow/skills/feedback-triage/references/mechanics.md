@@ -78,17 +78,21 @@ id. It changes that row when its status is another; `unchanged`, `carried` or th
 beginning of the status already there changes nothing, and neither does the status the
 row had before this doc, so a pasted line left as printed never undoes a row that
 another table of the doc moves. Rows are read in document order, so an addendum has
-the last word.
+the last word. The one exception is a backlog line tied to no known row by its promotion
+or its `set by`, above a table that states a new row of the same id: it waits for that
+row, since an outcome table on top of a doc speaks of the rows below it.
 
 `shipped`, `declined`, `superseded`, `routed` and `closed` close a row. An open row
 whose new status opens with none of these and with no open status (`partially shipped`,
-`passed`, `promoted`) stays open with its earlier status, and the line is counted.
+`passed`, `promoted`) stays open with its earlier status, and the line is not read. A row
+first stated with such a status is not listed, and its line is not read either.
 
-What changes nothing though it may mean to is counted on stderr, by doc: several ids
-in one cell, a status that does not open with a letter, an open status in a table that
-names no status column, a backlog line that could be more than one row or whose
-promotion is that of no known row, and an open status left as printed on a row the doc
-closes. Those rows are read by eye.
+stderr counts by doc the table rows that were not read and prints their ids, ten at
+most: those with an unknown status, several ids in one cell, a status that does not open
+with a letter, an open status in a table that names no status column, a backlog line that
+could be more than one row or whose promotion is that of no known row, and an open status
+left as printed on a row the doc closes. An id that a later statement reads, in the same
+doc or a later one, is left out. What remains is read by eye.
 
 ## Why step 2 checks the checkout, and step 5 checks the row set
 

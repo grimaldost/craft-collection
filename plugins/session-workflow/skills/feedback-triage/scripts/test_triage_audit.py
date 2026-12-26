@@ -1050,6 +1050,92 @@ def test_a_status_with_no_known_word_leaves_an_open_row_open_and_is_counted():
                     assert _counted(corpus) == {'2026-02-01-triage-b': 1}, case
 
 
+def test_a_line_above_a_new_row_of_a_known_id_does_not_move_the_older_row():
+    # Ids can repeat here: the line speaks of the row its own doc states below it.
+    minted = _rows('| T1a | unrelated | there | proposed |')
+    old, new = (
+        ('T1a', 'proposed', '2026-01-01-triage-a'),
+        ('T1a', 'proposed', '2026-02-01-triage-b'),
+    )
+    for line, header, want, note in (
+        ('| T1a | shipped(0.2) |', '| id | status |', [old, new], {'2026-02-01-triage-b': 1}),
+        ('| T1a | shipped(0.2) | this pass |', '| id | status | set by |', [old], {}),
+        ('| T1a | shipped(0.2) | 2026-01-01-triage-a |', '| id | status | set by |', [new], {}),
+    ):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(
+                Path(d),
+                'other-tool',
+                a=_rows('| T1a | one | here | proposed |'),
+                b=f'{_rows(line, header=header)}\n{minted}',
+            )
+            assert ta.open_rows(corpus) == want, line
+            assert _counted(corpus) == note, line
+
+
+def test_a_line_tied_to_its_row_does_not_wait_past_an_addendum():
+    # A new row of the same id further down is no reason to hold a pasted line back.
+    addendum = _rows('| T1a | one | here | proposed - reverted |', '| T1a | new | there | watch |')
+    line = '| `T1a` | one | here | shipped(0.2) | 2026-01-01-triage-a |'
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'other-tool',
+            a=_rows('| T1a | one | here | proposed |'),
+            b=f'{_rows(line, header=_BACKLOG)}\n{addendum}',
+        )
+        assert [r[1] for r in ta.open_rows(corpus)] == ['proposed - reverted', 'watch']
+
+
+def test_the_note_names_the_ids_no_later_statement_reads():
+    first = _rows(
+        '| T1 | x | here | 2026 |',  # read below, in this doc
+        '| T2 | x | here | 2026 |',  # read by the next doc
+        '| T3 | x | here | 2026 |',
+        '| T4, T5 | x | here | watch |',  # T4 is read by the next doc, T5 by none
+        '| T1 | x | here | watch |',
+    )
+    later = _rows(
+        '| T2 | x | here | proposed |',
+        '| T4 | x | here | shipped(0.1) |',
+        '| T3 | x | here | 2027 |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'other-tool', a=first, b=later)
+        assert run_cli('open-rows', str(corpus)).stderr.splitlines() == [
+            '2026-01-01-triage-a: 2 table row(s) not read: T3, T5',
+            '2026-02-01-triage-b: 1 table row(s) not read: T3',
+        ]
+
+
+def test_the_note_prints_ten_ids_at_most():
+    rows = _rows(*(f'| T{n} | x | here | 2026 |' for n in range(1, 13)))
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'other-tool', a=rows)
+        ids = ', '.join(f'T{n}' for n in range(1, 11))
+        want = f'2026-01-01-triage-a: 12 table row(s) not read: {ids}, ...\n'
+        assert run_cli('open-rows', str(corpus)).stderr == want
+
+
+def test_a_first_statement_with_an_unknown_status_is_counted_until_one_is_read():
+    marked = _rows(
+        '| SW85 | p | here | certain - proposed |',
+        header='| id | promotion | home | mark, status |',
+    )
+    for name in ('keel', 'other-tool'):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            corpus = _folder(root, name, a=marked, b=marked)
+            assert ta.open_rows(corpus) == [], name
+            assert _counted(corpus) == {'2026-01-01-triage-a': 1, '2026-02-01-triage-b': 1}, name
+            settled = _rows('| SW85 | p | here | proposed |')
+            (corpus / '2026-03-01-triage-c.md').write_text(
+                f'# Triage - c\n\n{settled}', encoding='utf-8'
+            )
+            assert ta.open_rows(corpus) == [('SW85', 'proposed', '2026-03-01-triage-c')], name
+            assert _counted(corpus) == {}, name
+
+
 def test_closed_closes_an_open_row_and_promoted_does_not():
     # `promoted` can also mean a watch row raised to a proposal.
     for name in ('keel', 'other-tool'):
@@ -1293,6 +1379,11 @@ if __name__ == '__main__':
     test_a_row_minted_in_a_table_that_names_its_setter_is_a_new_row()
     test_a_backlog_line_with_the_promotion_of_no_known_row_moves_none_and_is_counted()
     test_a_status_with_no_known_word_leaves_an_open_row_open_and_is_counted()
+    test_a_line_above_a_new_row_of_a_known_id_does_not_move_the_older_row()
+    test_a_line_tied_to_its_row_does_not_wait_past_an_addendum()
+    test_the_note_names_the_ids_no_later_statement_reads()
+    test_the_note_prints_ten_ids_at_most()
+    test_a_first_statement_with_an_unknown_status_is_counted_until_one_is_read()
     test_closed_closes_an_open_row_and_promoted_does_not()
     test_an_addendum_below_a_backlog_table_has_the_last_word()
     test_a_backlog_line_above_the_first_statement_of_its_row_waits_for_it()
