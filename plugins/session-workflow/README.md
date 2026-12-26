@@ -168,10 +168,13 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   skill:` line in front of each served body, the last load per skill winning)
   and compares each body served from a plugin cache directory with the versions
   `installed_plugins.json` beside that cache lists. For each plugin with an
-  older body it adds one line naming both versions and the fix: invoke a listed
-  skill again before its next use to load the current body (decisions already
-  taken stand unless the newer body's CHANGELOG entry changes them), or restart
-  and resume from the anchor if it still loads the old one.
+  older body it adds one line naming the plugin, its installed version and every
+  stale skill, and asking to invoke one again before its next use, which loads the
+  current body. The version a body was loaded from is in the path on the `Base
+  directory for this skill:` line in front of it.
+  Decisions already taken stand unless the newer body's CHANGELOG
+  entry changes them; if a skill still loads the old body, restart and resume from
+  the anchor.
   Silent when every body is current, for a body served from outside a cache (a
   `--plugin-dir` checkout), for a plugin the registry does not list, and when
   the transcript or the registry cannot be read. **On by default**; opt out
