@@ -34,9 +34,9 @@ Lifecycle gates (T22a hardening):
   carries one.
 
 In a linked git worktree, a copy of an anchor that is closed in the main checkout is not
-open: every arm that lists or selects anchors leaves it out, unless it was written after
-the close (`is_closed_copy`) or the payload's session owns it. Nothing is renamed or
-written for it.
+open while nobody has written it since the worktree was made (`is_closed_copy`): every
+arm that lists or selects anchors leaves it out, unless the payload's session owns it.
+Nothing is renamed or written for it.
 
 When the anchors directory exists it also creates `<anchors>/.gitignore` containing `*`
 if that file is missing (never touching one that exists), so anchors and this hook's
@@ -112,6 +112,10 @@ STALE_AFTER_S = (
 )  # older than this -> pointer tier (the session's own anchor: full body + age)
 STARTUP_RECENT_S = 6 * 3600  # source=startup injects only within this window
 DORMANT_AFTER_S = 72 * 3600  # --list-dormant threshold: still active, long untouched
+# A worktree's copy of an anchor is untouched when its time is at most this long after the
+# worktree was made. On the seven real ones measured the copying ended within 6 s, and a
+# session next wrote an open anchor hours later.
+COPY_SLACK_S = 10
 MAX_NAMED_OPEN = 5  # cap the multi-track warning's name list; count the rest
 MAX_NAMED_DROPPED = 6  # cap the dropped-section name list the same way
 MAX_SECTION_NAME_CHARS = 18  # clip a long heading in the size lines, the dots included
@@ -202,14 +206,23 @@ def _first_line(f: Path) -> str:
     return f.read_text(encoding='utf-8').partition('\n')[0].strip()
 
 
-def main_checkout_twin(anchors_dir: Path) -> Path | None:
-    """The same relative folder in the main checkout when `anchors_dir` lies in a linked
-    git worktree, else None. Read from the files git keeps, with no process: the
-    worktree's `.git` file names its own git folder, whose `commondir` leads to the
-    repository's `.git`, and the main checkout is the folder that holds it. A submodule
-    has a `.git` file and no `commondir`; a worktree of a submodule or of a bare
-    repository has a common folder that is not named `.git`. Those, and anything missing
-    or unreadable, are None."""
+class LinkedFolder(NamedTuple):
+    """What the anchors folder of a linked worktree is compared with: the same relative
+    folder of the main checkout, and the time at which git made the worktree."""
+
+    main_dir: Path
+    made: float
+
+
+def linked_folder(anchors_dir: Path) -> LinkedFolder | None:
+    """The `LinkedFolder` of `anchors_dir` when it lies in a linked git worktree, else None.
+    Read from the files git keeps, with no process: the worktree's `.git` file names its
+    own git folder, whose `commondir` leads to the repository's `.git`, and the main
+    checkout is the folder that holds it. git writes both files as it makes the worktree;
+    the earlier time counts, since a repair can write `.git` again. A submodule has a
+    `.git` file and no `commondir`; a worktree of a submodule or of a bare repository has
+    a common folder that is not named `.git`. Those, and anything missing or unreadable,
+    are None."""
     try:
         here = Path(os.path.abspath(anchors_dir))
         root = next((p for p in here.parents if os.path.lexists(p / '.git')), None)
@@ -223,47 +236,53 @@ def main_checkout_twin(anchors_dir: Path) -> Path | None:
         common = Path(os.path.normpath(admin / back))
         if not back or common.name != '.git' or not common.is_dir():
             return None
-        return common.parent / here.relative_to(root)
+        made = min((root / '.git').stat().st_mtime, (admin / 'commondir').stat().st_mtime)
+        return LinkedFolder(common.parent / here.relative_to(root), made)
     except (OSError, ValueError):
         return None
 
 
-def is_closed_copy(anchor: Path, main_dir: Path) -> bool:
-    """True when `anchor`, in a linked worktree, is a leftover copy of an anchor that is
-    closed in `main_dir`: `<name>.closed.md` is there, `<name>.md` is not, and nothing was
-    written here after the close.
+def is_closed_copy(anchor: Path, linked: LinkedFolder) -> bool:
+    """True when `anchor`, in a linked worktree, is an untouched copy of an anchor that is
+    closed in the main checkout: `<name>.closed.md` is there and `<name>.md` is not,
+    nobody has written the copy since the worktree was made, and the closed file is later
+    or has the same bytes (a rename keeps the time of the last write, which can be before
+    the copy).
 
-    "Written after" is a later time and other content than the closed file. Time alone is
-    not enough: a rename keeps the time of the last write, so a copy made between that
-    write and the rename is later than its twin, with the same bytes. A later write counts
-    whoever made it: `--step` records no owner, and a restart after a crash has a new
-    session id. Any doubt is False: hiding a live anchor costs more than showing a dead
-    one. What a session owns is settled before this, in `split_closed_copies`."""
+    Untouched is told by time alone, up to COPY_SLACK_S after the worktree. The owner
+    record cannot tell it: `--step` leaves none, it travels with a copied folder, and a
+    restart after a crash has a new session id. Any doubt is False: hiding a live anchor
+    costs more than showing a dead one."""
     try:
-        if os.path.lexists(main_dir / anchor.name):
+        if os.path.lexists(linked.main_dir / anchor.name):
             return False
-        twin = main_dir / f'{anchor.stem}.closed.md'
+        written = anchor.stat().st_mtime
+        if written > linked.made + COPY_SLACK_S:
+            return False
+        twin = linked.main_dir / f'{anchor.stem}.closed.md'
         same = twin.read_bytes() == anchor.read_bytes()
-        return same or anchor.stat().st_mtime < twin.stat().st_mtime
+        return same or written < twin.stat().st_mtime
     except (OSError, ValueError):
         return False
 
 
 def split_closed_copies(anchors_dir: Path, session_id: str = '') -> tuple[list[Path], list[Path]]:
-    """(open anchors, leftover copies of closed ones) of a directory, newest first. An
+    """(open anchors, untouched copies of closed ones) of a directory, newest first. An
     anchor `session_id` last wrote is always open: hiding the running session's own anchor
     after a compaction would lose its state, and one old copy shown costs little. The
-    sweeps know no session, so there the copy's time and bytes decide alone."""
+    sweeps know no session, so there `is_closed_copy` decides alone."""
     if not anchors_dir.is_dir():
         return [], []
     candidates = [f for f in anchors_dir.glob('*.md') if not f.name.endswith('.closed.md')]
     candidates.sort(key=_mtime, reverse=True)
-    main_dir = main_checkout_twin(anchors_dir) if candidates else None
-    if main_dir is None:
+    linked = linked_folder(anchors_dir) if candidates else None
+    if linked is None:
         return candidates, []
+    # By normcase: a write can have named the same file in another letter case.
     owners = read_owners(anchors_dir) if session_id else {}
+    own = {os.path.normcase(name) for name, sid in owners.items() if sid == session_id}
     copies = [
-        f for f in candidates if owners.get(f.name) != session_id and is_closed_copy(f, main_dir)
+        f for f in candidates if os.path.normcase(f.name) not in own and is_closed_copy(f, linked)
     ]
     return [f for f in candidates if f not in copies], copies
 

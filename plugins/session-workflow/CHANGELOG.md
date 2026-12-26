@@ -56,10 +56,11 @@ tagged.
   makes a worktree can copy `.claude/anchors/` into it; when the anchor is then closed in
   the main checkout, the copy went on being counted, warned about and pointed to. The
   hook and both sweeps now leave it out when the same folder of the main checkout holds
-  `<name>.closed.md` and no `<name>.md`, and the copy is older than that file or has the
-  same bytes. A copy written after the close is live, whoever wrote it: `--step` records
-  no owner and a restart after a crash has a new session id. A copy that the running
-  session owns is always shown to it, even when it is older. The main checkout is found
+  `<name>.closed.md` and no `<name>.md`, nobody has written the copy since the worktree
+  was made (its time is at most 10 seconds later), and the closed file is later or has
+  the same bytes. A copy that anyone went on working in is live, before the close or
+  after it: `--step` records no owner and a restart after a crash has a new session id. A
+  copy that the running session owns is always shown to it. The main checkout is found
   from the worktree's `.git` file, with no process; when that cannot be read, in a
   submodule, or on any other doubt, the copy is shown as before. Nothing is renamed or
   written for it. An empty sweep says how many copies it left out. Taken out of the

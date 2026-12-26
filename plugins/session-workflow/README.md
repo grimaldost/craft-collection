@@ -117,7 +117,9 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   control anchor's HEAD (`.claude/anchors/*.md`; content above the
   `<!-- anchor:tail -->` marker, whole file when marker-less) so a run survives
   compaction and process restarts; warns and names the others when several
-  anchors are open in one directory. On `compact`, `resume` and `clear` it looks
+  anchors are open in one directory. In a linked git worktree it leaves out an untouched
+  copy of an anchor that was then closed in the main checkout, unless the session owns
+  it; the sweeps do too. On `compact`, `resume` and `clear` it looks
   in both the directory the session started in (the first `cwd` in its
   transcript) and the current one, uses the better-ranked anchor (a live track
   beats a stale, parked, finished or non-anchor file; the start directory wins a

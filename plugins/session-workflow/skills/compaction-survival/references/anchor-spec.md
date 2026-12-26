@@ -150,8 +150,8 @@ The hook runs at SessionStart and emits the HEAD of the newest **active** anchor
 An anchor marked done in-content, or one that does not read as an anchor at all,
 is de-ranked below live tracks, and the injection names any other open anchors;
 the rename to `*.closed.md` is the only signal that stops injection entirely. In a
-linked worktree, a copy of an anchor closed in the main checkout counts as closed,
-unless written after the close or owned by the starting session. An
+linked worktree, a copy of an anchor later closed in the main checkout counts as closed,
+unless edited since or owned by the starting session. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
 command, and the cursor it still asserts. The exception is the session that last
 wrote that anchor: it comes back to its own track, so it gets the HEAD with a line giving

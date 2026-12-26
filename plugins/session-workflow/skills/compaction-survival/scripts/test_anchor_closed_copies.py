@@ -1,8 +1,8 @@
 """Tests of the copies of closed anchors in a linked worktree (T418b).
 
 A tool that makes a worktree can copy `.claude/anchors/` into it. When the anchor is then
-closed in the main checkout, the copy still looks open. `anchor_inject.py` leaves it out,
-and shows it again as soon as it was written after the close, or on any doubt.
+closed in the main checkout, the copy still looks open. `anchor_inject.py` leaves it out
+while nobody has written it since the worktree was made, and shows it on any doubt.
 
 `python test_anchor_closed_copies.py` runs every test and prints `ok:`.
 """
@@ -52,8 +52,22 @@ class Trees:
         (self.admin / 'commondir').write_text('../..\n', encoding='utf-8')
         (self.admin / 'gitdir').write_text(f'{self.git_file.as_posix()}\n', encoding='utf-8')
 
-    def closed_copy(self, name: str = 'run', copy_h: float = 3, closed_h: float = 1) -> Path:
-        """`<name>.md` copied into the worktree, then closed with a stub in the main one."""
+    def made(self, age_h: float) -> None:
+        """Set the time at which git made the worktree."""
+        at = time.time() - age_h * HOUR
+        for f in (self.git_file, self.admin / 'commondir'):
+            os.utime(f, (at, at))
+
+    def closed_copy(
+        self,
+        name: str = 'run',
+        copy_h: float = 3,
+        closed_h: float = 1,
+        made_h: float | None = None,
+    ) -> Path:
+        """`<name>.md` last written in the worktree `copy_h` hours ago, with the worktree
+        itself unless `made_h` says earlier, and closed with a stub in the main checkout."""
+        self.made(copy_h if made_h is None else made_h)
         put(self.main, f'{name}.closed.md', STUB.format(name), closed_h)
         return put(self.tree, f'{name}.md', OPEN.format(name), copy_h)
 
@@ -150,6 +164,7 @@ def test_an_anchor_closed_by_a_bare_rename_is_known_by_its_content():
         text = OPEN.format('run')
         put(t.main, 'run.closed.md', text, 48)
         put(t.tree, 'run.md', text, 1)
+        t.made(1)
         t.owner('run.md', 'someone')  # the owner record travels with the folder
         assert t.open_names() == []
 
@@ -191,9 +206,64 @@ def test_a_copy_the_session_owns_is_never_left_out_even_when_older_than_the_clos
         assert 'anchor-size-warning' in proc.stdout, 'the write warning'
 
 
+def test_an_owned_copy_is_known_in_another_letter_case():
+    one_file = os.path.normcase('Run.md') == os.path.normcase('run.md')
+    for name, recorded in (('run', 'Run.md'), ('Run', 'run.md')):
+        with trees() as t:
+            t.closed_copy(name)
+            t.owner(recorded, 'me')
+            assert (f'{name} goes on' in t.context()) == one_file, recorded
+
+
+def test_an_owned_copy_in_the_start_directory_is_live_after_a_move():
+    with trees() as t:
+        t.closed_copy()
+        t.owner('run.md', 'me')
+        log = t.root / 'transcript.jsonl'
+        log.write_text(json.dumps({'cwd': str(t.root / 'tree')}) + '\n', encoding='utf-8')
+        elsewhere = t.root / 'elsewhere'
+        elsewhere.mkdir()
+        assert 'run goes on' in t.context(cwd=str(elsewhere), transcript_path=str(log))
+
+
+def test_a_copy_worked_on_in_the_worktree_is_live_even_when_closed_later():
+    # The session that works there can be unknown: `--step` records no owner, and a restart
+    # after a crash has a new session id.
+    with trees() as t:
+        t.closed_copy(made_h=5, copy_h=3, closed_h=1)
+        assert 'run goes on' in t.context(), 'no owner record'
+        assert t.open_names() == ['run.md'], 'the sweeps too'
+        t.owner('run.md', 'before-the-crash')
+        assert 'last written by session before-the-crash' in t.context()
+
+
+def test_untouched_means_within_seconds_of_the_making_of_the_worktree():
+    # On seven real worktrees the copies followed `.git` by at most 6 s, and the next write
+    # of an open anchor by hours.
+    for after_s, names in ((-HOUR, []), (0, []), (8, []), (60, ['run.md'])):
+        with trees() as t:
+            t.closed_copy(made_h=3, copy_h=3 - after_s / HOUR)
+            assert t.open_names() == names, after_s
+
+
+def test_a_git_file_written_again_does_not_make_a_worked_copy_look_untouched():
+    with trees() as t:
+        t.closed_copy(made_h=5, copy_h=3, closed_h=1)
+        os.utime(t.git_file)  # as `git worktree repair` can do
+        assert t.open_names() == ['run.md']
+
+
+def test_the_same_time_and_other_bytes_is_a_doubt():
+    with trees() as t:
+        copy = t.closed_copy()
+        at = copy.stat().st_mtime_ns
+        os.utime(t.main / 'run.closed.md', ns=(at, at))
+        assert t.open_names() == ['run.md']
+
+
 def test_a_copy_written_after_the_close_is_live_for_its_owner():
     with trees() as t:
-        t.closed_copy(copy_h=1, closed_h=3)
+        t.closed_copy(made_h=5, copy_h=1, closed_h=3)
         t.owner('run.md', 'me')
         text = t.context()
         assert 'run goes on' in text and 'OWNER' not in text, text
@@ -203,7 +273,7 @@ def test_a_copy_written_after_the_close_is_live_whoever_wrote_it():
     # A restart after a crash has a new session id, and `--step` records no owner: a rule
     # that asked for the owner would hide both.
     with trees() as t:
-        t.closed_copy(copy_h=1, closed_h=3)
+        t.closed_copy(made_h=5, copy_h=1, closed_h=3)
         assert 'run goes on' in t.context(), 'no owner record'
         t.owner('run.md', 'before-the-crash')
         assert 'last written by session before-the-crash' in t.context()
