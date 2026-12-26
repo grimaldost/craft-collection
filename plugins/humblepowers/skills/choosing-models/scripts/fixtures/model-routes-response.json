@@ -1,0 +1,156 @@
+{
+  "schema": "model-routes.response/1",
+  "resolved_at": "2027-01-12T14:03:00Z",
+  "request": {
+    "measure": {
+      "role": "implement",
+      "class": "bounded",
+      "effort": "standard",
+      "reversible": true,
+      "public": false,
+      "judge": "independent_gate",
+      "attempt": "first"
+    },
+    "context": {
+      "environment": "personal",
+      "harnesses": [
+        "claude-code",
+        "opencode"
+      ],
+      "launch": "subagent",
+      "data": "public",
+      "exclude_families": [],
+      "avoid_families": [],
+      "subscription_headroom": true,
+      "max_usd": 5.0,
+      "spent_usd": 0
+    }
+  },
+  "candidates": [
+    {
+      "route": "claude-code/anthropic/claude-sonnet-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-sonnet-5-6",
+      "launch_model": "sonnet",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "status": "inherited",
+      "basis": "operating_default",
+      "class": "bounded",
+      "currency": "subscription",
+      "expected_cost_usd": null,
+      "cost_basis": "subscription",
+      "first_attempt_only": false,
+      "reason": "operating default at the class asked",
+      "escalation": {
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited",
+        "class": "open",
+        "currency": "subscription"
+      }
+    },
+    {
+      "route": "claude-code/anthropic/claude-opus-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-opus-5-6",
+      "launch_model": "opus",
+      "model_key": "anthropic/claude-opus-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "status": "inherited",
+      "basis": "operating_default",
+      "class": "open",
+      "currency": "subscription",
+      "expected_cost_usd": null,
+      "cost_basis": "subscription",
+      "first_attempt_only": false,
+      "reason": "operating default above the class asked",
+      "escalation": {
+        "route": null,
+        "empty_reason": "open_class"
+      }
+    },
+    {
+      "route": "claude-code/anthropic/claude-haiku-5-5@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-haiku-5-5",
+      "launch_model": "haiku",
+      "model_key": "anthropic/claude-haiku-5-5",
+      "family": "anthropic",
+      "effort": "high",
+      "status": "inherited",
+      "basis": "operating_default",
+      "class": "enumerated",
+      "currency": "subscription",
+      "expected_cost_usd": null,
+      "cost_basis": "subscription",
+      "first_attempt_only": true,
+      "reason": "one class below, first attempt under an independent gate",
+      "escalation": {
+        "route": "claude-code/anthropic/claude-sonnet-5-6@high",
+        "status": "inherited",
+        "class": "bounded",
+        "currency": "subscription"
+      }
+    },
+    {
+      "route": "opencode/openrouter/openai/gpt-6.2-sol@medium",
+      "harness": "opencode",
+      "provider": "openrouter",
+      "endpoint": "openai",
+      "model": "openai/gpt-6.2-sol",
+      "launch_model": "openai/gpt-6.2-sol",
+      "model_key": "openai/gpt-6.2-sol",
+      "family": "openai",
+      "effort": "medium",
+      "status": "qualified",
+      "basis": "qualification",
+      "class": "bounded",
+      "currency": "usd",
+      "expected_cost_usd": 1.1,
+      "cost_basis": "measured",
+      "first_attempt_only": false,
+      "reason": "qualified for code change, within the ceiling",
+      "escalation": {
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited",
+        "class": "open",
+        "currency": "subscription"
+      }
+    }
+  ],
+  "waiting": [],
+  "effective_class": "bounded",
+  "class_basis": "measure",
+  "excluded": {
+    "reach": 1,
+    "expired": 0,
+    "stale": 0,
+    "data": 0,
+    "role_class": 0,
+    "effort": 0,
+    "families": 0,
+    "ceiling": 0
+  },
+  "warnings": [
+    {
+      "code": "daily_spend_unknown"
+    }
+  ],
+  "empty_reason": null,
+  "provenance": {
+    "registry": "2027-01-12",
+    "source_commit": "abc1234",
+    "rules": "v1",
+    "file_schema": "model-routes.file/1",
+    "policy_digest": "sha256:0f3a"
+  },
+  "prediction_id": "p-3f9c2a71d04e"
+}
