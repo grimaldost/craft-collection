@@ -1,7 +1,8 @@
 # Base gate run - 1be3d81, 2026-12-25
 
 A copy of the outputs, with folder paths removed. The repository checks are green on the base; each judge
-of new behaviour is red there, and the first three FAIL lines of each are only the empty branch.
+of new behaviour is red there. The lines on the branch, on `[Unreleased]` and on the unmoved version only say that the branch
+is empty; the others are the behaviour that is missing.
 
 ## repo-suite-and-gates: exit 0
 
@@ -216,4 +217,18 @@ FAIL CONTRIBUTING.md names the harness
 FAIL evals/README.md names the harness
 FAIL red_proofs.json classifies both files
 FAIL evals/harness/test_hook_differential.py exists
+```
+
+## judge-pr12: exit 1, 9 FAIL lines
+
+```
+FAIL branch is cut from the base and has commits
+FAIL exactly one opening marker with a digest: 0
+FAIL only the block was added to AGENTS.md: 0 lines
+FAIL the nouns
+FAIL the rule and the command
+FAIL the block is in the preamble, before the first plugin section
+FAIL a comment beside the block says how to renew it
+FAIL keel vocabulary --check: rc 1 AGENTS.md: no vocabulary block (resolved 4302f69a8d4a)
+FAIL red proof: evals/harness/test_gen_agents_md.py fails on the base (AGENTS.md is stale or hand-edited \ufffd regenerate with `uv run --no-project -- python scripts/gen_agents_md.py`)
 ```

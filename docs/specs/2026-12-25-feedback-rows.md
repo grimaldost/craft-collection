@@ -320,8 +320,8 @@ stays valid for `scripts/validate_plugins.py`, with `disable-model-invocation: t
 
 ### §8 One comparison of a shell-reading hook with its last release (T530a)
 
-Two hooks decide by reading shell text: `plugins/engineering-discipline/hooks/uv_enforce.py` and
-`plugins/session-workflow/hooks/owner_acts_gate.py`. Their tests are lists of examples, and across the rounds that
+Three hooks decide by reading shell text. Two are compared here: `plugins/engineering-discipline/hooks/uv_enforce.py` and
+`plugins/session-workflow/hooks/owner_acts_gate.py`. The third, `plugins/session-workflow/hooks/series_guard.py`, is not yet, and the output says so. Their tests are lists of examples, and across the rounds that
 changed them only a comparison over generated commands found every regression. The two programs that did it lived
 outside the repository. They come in as one harness, reworked, not copied: `evals/harness/hook_differential.py` (to
 be created), `evals/harness/hook_corpora.py` (to be created) with the generators, and
@@ -454,7 +454,7 @@ placeholder names of the present tests.
 - A closing report is its own document, linked from the message; a series gets one only when asked.
 - A next-step box carries the question. The message still holds each new decision in full, question included, with no second final one: the gate sees only a question addressed to the reader. When the host wants its next-step tool first, the message is written once, after it.
 
-**The owner's words.** The question put on 2026-12-25 was option (a): "Sem decisão nova, uma ou duas frases; pedido já feito vira uma linha, e a lista completa volta depois de um dia sem conversa" (no new decision, one or two sentences; an ask already made becomes one line, and the full list returns after a day without conversation). The answer, "Aceito as 12" (I accept the 12), took it as written and wins over the design of 2026-12-20:
+**What the owner answered.** The question put on 2026-12-25 was option (a): one or two sentences when there is no new decision, one line for an ask already made, and the full list again after a day without conversation. The answer (paraphrased, 2026-12-25) accepted it as written and wins over the design of 2026-12-20:
 
 | Point | Design | Specified |
 |---|---|---|
@@ -604,7 +604,7 @@ together on a local integration branch.
   judge, run by the build session and not by the implementer, and a reviewer who did not write it has run its checks and one adversarial mutation.
 - The whole suite and the repository gates pass in the CI of each of the five pull requests, on its final head, whose only commit after the judged ones and
   their merges is the release commit.
-- The eight branches merge together in a scratch integration branch, and there the tests that any of them
+- The nine branches merge together in a scratch integration branch, and there the tests that any of them
   touches, `gen_agents_md.py --check` and `validate_plugins.py` pass.
 - Every CI job of the five pull requests is green on their final head, `release-discipline` and `gate` included.
 - They stay open. The merges and the tags belong to the supervising session and wait for the owner's yes.
@@ -637,7 +637,7 @@ the owner, which came the same day, after the last review: PR12 is built in this
   PR11 join the session-workflow one, since the port's bridge lists each entry by plugin version, and its release
   commit is made again after the last of them. One that is not ready when the owner approves the merge goes into the
   next session-workflow release. The titles are `release(<plugin>): X.Y.Z`, which the release check accepts from any
-  branch; the `release/` names belong to the port this week.
+  branch (run on 2026-12-25 with the pinned railform: `is_release_pull` answered yes for the three titles from these branches); the `release/` names belong to the port this week.
 
 ### Acceptance tests of the held sections
 
@@ -647,7 +647,7 @@ They are written and kept with the series, outside the repository, until the cha
 
 ### Open points of the held sections
 
-The owner's answers settle the direction of the three sections. The text above takes the recommendation in each point below. Points 1, 2, 9, 10 and 11 are settled: on 2026-12-25 the owner read the two readings of §9 and the three choices of §10, each with its alternative and its recommendation, and answered "siga como voce recomenda" (go on as you recommend). The others are defaults the implementer follows.
+The owner's answers settle the direction of the three sections. The text above takes the recommendation in each point below. Points 1, 2, 9, 10 and 11 are settled: on 2026-12-25 the owner read the two readings of §9 and the three choices of §10, each with its alternative and its recommendation, and answered that the work should go on as recommended (paraphrased). The others are defaults the implementer follows.
 
 For §9:
 
@@ -684,15 +684,15 @@ For §11:
 - **Certification artifact:** `docs/specs/2026-12-25-feedback-rows.premortem-r7.md`; the earlier rounds are saved beside it
 - **Date:** 2026-12-25
 - **Reviewed against:** `1be3d81`
-- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, only the state of section 12 changed, from held to released.
-- **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one; nothing else in them was edited.
+- **Post-fold coherence:** the reviewer read the whole amended text in round 7 and certified sections 1 to 12 on two conditions, FM-54 and FM-55, each one sentence, and asked for no further round. Both are folded, with five of its six smaller notes and one new acceptance test; the sixth, an unexplained id, is a word in the ledger. So the saved hash is the one of the text the reviewer read, and `check-ready` warns that the hash moved. After that, the state of section 12 changed from held to released, and an independent reading of the open pull request corrected four statements: the owner's words became a paraphrase, the third hook that reads shell text is named, the branches are nine, and the title check cites its run.
+- **Failure modes considered & folded in:** FM-1 to FM-17 (rounds 1 to 3, sections 1 to 6), FM-18 to FM-30 (round 4), FM-31 to FM-39 (round 5), FM-40 to FM-53 (round 6), FM-54 and FM-55 (round 7). FM-23 and FM-29 were folded into section 9 before it was written again. In the saved passes a private folder path was replaced by a neutral one and the names of private feedback documents by a description; nothing else in them was edited.
 
 ### Series review
 
 - **Series reviewer:** pre-mortem-review@0.27.1, subagents that wrote neither the spec nor the series: one for the first two passes, another for the third and fourth
 - **Series verdict:** CONDITIONAL-CERTIFY
 - **Operator:** the build session of this series, which applied the conditions before the tasks they concern started: for PR01 to PR06, the one of the second pass; for PR07 and PR08, the two of the fourth (the refused forms and their tests in the brief of PR08)
-- **Series artifact:** `docs/specs/2026-12-25-feedback-rows.series-premortem-r4.md`, over PR07 and PR08; the third pass, and the two over PR01 to PR06, are saved beside it
+- **Series artifact:** `docs/specs/2026-12-25-feedback-rows.series-premortem-r4.md`, over PR07 and PR08; the third pass, and the two over PR01 to PR06, are saved beside it. PR12 was released after the fourth pass and had no series pass; its judge was seen red on the base
 - **Base gate run:** docs/specs/2026-12-25-feedback-rows.base-gate.md
 
 ### Fold ledger

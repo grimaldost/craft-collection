@@ -10,7 +10,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-1
   severity: MAJOR
   title: "Keying convoy `B` rows by id closes open rows in silence, because their last cell is a note and not a status"
-  evidence: "triage_audit.py takes the LAST cell as status (plugins/session-workflow/skills/feedback-triage/scripts/triage_audit.py:68). Convoy's two newest B tables end in a note column after `status`: headers at FB/convoy/2026-10-06-triage-convoy-delta.md:450 and FB/convoy/2026-10-19-triage-convoy-delta.md:494. B38 reads `proposed | owner to classify (ADR-0011)` (10-19:496), so its status becomes `owner to classify`. B39, B40, B60, B63 (10-19:497-503) and B10, B44, B46 (10-06:456, 459, 471) fail the same way. FB/convoy/2026-09-13-triage-delta-hooks-gate-and-recovery.md:600-622 states all eight as proposed or watch in the last cell. Keyed by id, the later note overwrites that status and the row leaves the open set. The spec measured id uniqueness only, not where the status sits, and its own rule says losing an open row in silence is the worse error."
+  evidence: "triage_audit.py takes the LAST cell as status (plugins/session-workflow/skills/feedback-triage/scripts/triage_audit.py:68). Convoy's two newest B tables end in a note column after `status`: headers at the convoy triage document of 2026-10-06:450 and the convoy triage document of 2026-10-19:494. B38 reads `proposed | owner to classify (ADR-0011)` (10-19:496), so its status becomes `owner to classify`. B39, B40, B60, B63 (10-19:497-503) and B10, B44, B46 (10-06:456, 459, 471) fail the same way. the convoy triage document of 2026-09-13:600-622 states all eight as proposed or watch in the last cell. Keyed by id, the later note overwrites that status and the row leaves the open set. The spec measured id uniqueness only, not where the status sits, and its own rule says losing an open row in silence is the worse error."
   smallest_fix: "§3 T410a: remove convoy `B` from the unique-id table (keep id and description keying) and say why. Or: 'a row takes its status from the column headed `status` when its table has one, else from the last cell', with a fixture whose table ends in `status | note`."
   disconfirming_test: "Run the widened reader on FB/convoy and look for B38, B39, B40, B60 and B63."
   consumed_input: "The last pipe-delimited cell of each row, group 3 of `_ROW`"
@@ -19,7 +19,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-2
   severity: MAJOR
   title: "The rule 'superseded closes only with a successor of the row's own prefix' keeps a really superseded keel row open"
-  evidence: "FB/keel/2026-10-26-triage-keel-delta.md:194 gives E3b `superseded by SW57a`. SW57a shipped in 0.26.0, and keel's newest table of record (FB/keel/2026-12-25-triage-keel-delta.md:270-279) no longer lists E3b. Under §3 the E row is id-keyed and its successor is an SW id, so the skip branch (triage_audit.py:178-184) discards the closing statement. E3b then stays `proposed, held` from 2026-10-19:317. keel moved its rows from E, Q and W to SW, so cross-prefix succession is the normal case there."
+  evidence: "the keel triage document of 2026-10-26:194 gives E3b `superseded by SW57a`. SW57a shipped in 0.26.0, and keel's newest table of record (the keel triage document of 2026-12-25:270-279) no longer lists E3b. Under §3 the E row is id-keyed and its successor is an SW id, so the skip branch (triage_audit.py:178-184) discards the closing statement. E3b then stays `proposed, held` from 2026-10-19:317. keel moved its rows from E, Q and W to SW, so cross-prefix succession is the normal case there."
   smallest_fix: "§3: 'closes a row when it names an id of any prefix that is keyed by id in that folder', with a fixture `E3b ... superseded by SW57a` that closes and one naming an unlisted kind of id that does not."
   disconfirming_test: "Run the reader on FB/keel and check whether E3b is listed."
   target_section: "section 3"
@@ -36,7 +36,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-4
   severity: MAJOR
   title: "The moved wording section does not pay for the claims-table rows, and the criterion forbids any other move"
-  evidence: "The section is about 39 words with its heading (plugins/humblepowers/skills/verification-before-completion/SKILL.md:85-89; evals/arms/verification-vnext/README.md:52 counts 32 for its text). The ceiling is 800 (scripts/word_budget.json:15), and FB/craft-collection/2026-12-25-triage-craft-collection-delta.md:574 records the body at 799. §5 adds two rows and widens the relay row, the 'Delegated work' section, 'Requirements met' and 'Artifact ships right'. Table pipes count as words (scripts/word_budget.py:51-56). My estimate is 90 to 110 words added, so 50 to 70 must come from other rules. The criterion says every rule stays in the body except the moved section. An implementer must overrun, drop a rule, or thin a row."
+  evidence: "The section is about 39 words with its heading (plugins/humblepowers/skills/verification-before-completion/SKILL.md:85-89; evals/arms/verification-vnext/README.md:52 counts 32 for its text). The ceiling is 800 (scripts/word_budget.json:15), and the craft-collection triage document of 2026-12-25:574 records the body at 799. §5 adds two rows and widens the relay row, the 'Delegated work' section, 'Requirements met' and 'Artifact ships right'. Table pipes count as words (scripts/word_budget.py:51-56). My estimate is 90 to 110 words added, so 50 to 70 must come from other rules. The criterion says every rule stays in the body except the moved section. An implementer must overrun, drop a rule, or thin a row."
   smallest_fix: "§5: replace 'which pays for the rows' with the counted arithmetic, and name what else may move to the reference with its bright line kept in the body, for example the baseline-capture recipe (SKILL.md:79-83). Extend the criterion's exception to that text."
   disconfirming_test: "Draft the rows and run `word_budget.py --report verification-before-completion`."
   target_section: "section 5"
@@ -44,7 +44,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-5
   severity: MINOR
   title: "keel's `waiting` rows leave the open set"
-  evidence: "`_OPEN_STATUSES` is proposed, watch, accepted (triage_audit.py:69). E11a is `proposed` at FB/keel/2026-09-13-triage-post-0181-field.md:462 and `waiting - owner decision D4` in every later table, up to 2026-12-25:279. That document counts '2 waiting' among its open rows (line 198). Keyed by id, E11a disappears."
+  evidence: "`_OPEN_STATUSES` is proposed, watch, accepted (triage_audit.py:69). E11a is `proposed` at the keel triage document of 2026-09-13:462 and `waiting - owner decision D4` in every later table, up to 2026-12-25:279. That document counts '2 waiting' among its open rows (line 198). Keyed by id, E11a disappears."
   smallest_fix: "§3: add `waiting` to the open statuses with a fixture, or name the exclusion as a known limit."
   disconfirming_test: "Look for E11a in `open-rows` on FB/keel."
   target_section: "section 3"
@@ -60,7 +60,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-7
   severity: MINOR
   title: "Widening `routed_rows` changes `coverage` on existing documents, and the shipped mechanics text goes stale"
-  evidence: "Ten non-T rows with status `routed` sit in four keel documents (2026-06-06-tu-waves-triage.md:64-85, 2026-06-13-post-040-field-triage.md:335, 2026-06-14-post-050-field-triage.md:99 and 138, 2026-08-28-post-0150-delta-triage.md:280). Each becomes a routed row that needs a delivered path (triage_audit.py:313-316, 355-358). The spec does not say so. references/mechanics.md:35-36 still says 'a `T<n>` row whose status opens \"routed\"', while §3 limits the mechanics edit to the delta-form bullet and updates only docstrings."
+  evidence: "Ten non-T rows with status `routed` sit in four keel documents (of 2026-06-06, lines 64-85; 2026-06-13, line 335; 2026-06-14, lines 99 and 138; 2026-08-28, line 280). Each becomes a routed row that needs a delivered path (triage_audit.py:313-316, 355-358). The spec does not say so. references/mechanics.md:35-36 still says 'a `T<n>` row whose status opens \"routed\"', while §3 limits the mechanics edit to the delta-form bullet and updates only docstrings."
   smallest_fix: "§3: state that coverage of those four closed documents turns red and is accepted, and add the mechanics.md:35 phrase to the edit."
   disconfirming_test: "Run `coverage` on the four documents before and after."
   target_section: "section 3"
@@ -76,7 +76,7 @@ Directives read from `<home>/.claude/plugins/cache/keel/keel/0.27.1/src/keel/tem
 - id: FM-9
   severity: MINOR
   title: "Home resolution prints the wrong section for `same file, ...`, and may miss `Home` headers"
-  evidence: "T379a's home is `same file, \"Re-review mode\"` (FB/craft-collection/2026-12-25-triage-craft-collection-delta.md:176). The nearest stated home above it is T316a's, `prompt-template.md` Output (line 174), so the table would name Output. keel's June tables head the column `Home` (for example FB/keel/2026-06-09-backlog-triage.md:86), and the spec says a header 'whose name is `home`'."
+  evidence: "T379a's home is `same file, \"Re-review mode\"` (the craft-collection triage document of 2026-12-25:176). The nearest stated home above it is T316a's, `prompt-template.md` Output (line 174), so the table would name Output. keel's June tables head the column `Home` (for example the keel triage document of 2026-06-09:86), and the spec says a header 'whose name is `home`'."
   smallest_fix: "§3 T376a: 'text after `same` is kept after the resolved home; the header match ignores case'."
   disconfirming_test: "Run `--table` on the craft-collection folder and read T379a's home."
   target_section: "section 3"
