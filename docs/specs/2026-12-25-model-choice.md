@@ -183,7 +183,7 @@ Each task runs the gate of the repository it changes, as that repository's metho
 | Cross-system test job | `.github/workflows/ci.yml` |
 | The reduced skill | `plugins/humblepowers/skills/choosing-models/SKILL.md` |
 | The measure guide (the two questions, roles, effort, judge) | `plugins/humblepowers/skills/choosing-models/references/measure.md` (to be created) |
-| Retired in phase 2: score rubric and thresholds | `plugins/humblepowers/skills/choosing-models/references/scoring-rubric.md` |
+| Retired in phase 2: score rubric (`scoring-rubric.md`, line 1 at `1be3d81`) and thresholds; what they were | `plugins/humblepowers/skills/choosing-models/references/2026-12-25-calibration-history.md` |
 | Kept until phase 5, then retired: the in-skill table | `plugins/humblepowers/skills/choosing-models/models.toml` |
 | Emission to a series file | `plugins/humblepowers/skills/choosing-models/scripts/emit_lineup.py` |
 | Launch hook | `plugins/humblepowers/hooks/check_agent_launch.py` (to be created) |
