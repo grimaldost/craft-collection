@@ -44,7 +44,8 @@
       "plugins/experiment-discipline/skills/experiment-rigor/scripts/test_validate.py::test_er_schema_missing_required_field"
     ],
     "plugins/humblepowers/skills/choosing-models/scripts/emit_lineup.py": [
-      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_lineup.py::test_an_unknown_tier_names_the_known_ones_and_exits_one"
+      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_lineup.py::test_an_unknown_tier_names_the_known_ones_and_exits_one",
+      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_response.py::test_an_empty_list_is_refused_with_its_reason"
     ],
     "plugins/humblepowers/skills/choosing-models/scripts/lineup_check.py": [
       "plugins/humblepowers/skills/choosing-models/scripts/test_lineup_check.py::test_absent_model_reddens_and_names_the_refresh_command"
