@@ -174,9 +174,10 @@ _PARKED_LINE = re.compile(r'^\s*parked\s*:\s*(.*?)\s*$', re.I)
 # it must not be read as the name of a wait.
 _NOT_PARKED = frozenset({'false', 'no', 'none', '0'})
 # A cursor entry is a top-level bullet that opens with its id in brackets: `- [12] text`
-# is the numbered entry 12, `- [parser] text` the line of a live track. A link's text
-# (`[12](...)`) is no id; `entry_id` leaves out the checkbox.
-_BRACKET_ID = re.compile(r'^[-*]\s+\[(\w[^\s\[\]]*)\](?!\()')
+# is the numbered entry 12, `- [parser] text` the line of a live track. A name may hold
+# spaces, and the id may be in bold. A link's text (`[12](...)`) is no id; `entry_id` leaves
+# out the checkbox.
+_BRACKET_ID = re.compile(r'^[-*]\s+\**\[(\w[^\[\]]*)\](?!\()')
 # The label of an older anchor, `Step N` (optionally bolded), read as the number N.
 _CURSOR_STEP = re.compile(r'^\s*[-*]\s+\**step\s+(\d+)', re.I)
 _BULLET = re.compile(r'^\s*[-*]\s')
@@ -611,8 +612,9 @@ def entry_id(line: str) -> str:
     decimal form (`[07]` and an older anchor's `Step 7` are both '7'), or a track's name.
     A checkbox (`[x]`, `[ ]`) and a link are not ids."""
     m = _BRACKET_ID.match(line)
-    if m and m.group(1) not in ('x', 'X'):
-        return _plain_id(m.group(1))
+    name = m.group(1).rstrip() if m else ''
+    if name not in ('', 'x', 'X'):
+        return _plain_id(name)
     m = _CURSOR_STEP.match(line)
     return str(int(m.group(1))) if m else ''
 
@@ -1980,10 +1982,11 @@ def _read_exact(path: Path) -> str:
         return fh.read()
 
 
-def _replace_file(path: Path, text: str) -> None:
+def _replace_file(path: Path, was: str, text: str) -> None:
     """Write `text` over `path` in one replace: a complete temporary file in the same
     folder, flushed to the disk, then os.replace. A stop at any point leaves the old file
-    or the new one, never a part, and a failure removes the temporary file and raises."""
+    or the new one, never a part, and a failure removes the temporary file and raises, as
+    it does when the file no longer holds `was`, the text the edit was made from."""
     # Imported here, not at module top: the SessionStart hook never writes an anchor.
     import shutil
     import tempfile
@@ -1996,6 +1999,8 @@ def _replace_file(path: Path, text: str) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         shutil.copymode(path, tmp)
+        if path.read_bytes() != was.encode('utf-8'):
+            raise OSError('it changed after it was read; run the command again')
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -2024,13 +2029,13 @@ def step_main(argv: list[str]) -> int:
     if '\n' in entry or '\r' in entry:
         return usage(f'takes a one-line entry: it becomes one bullet (anchor: {path})')
     try:
-        new_text, new = bump_step(_read_exact(path), entry)
+        new_text, new = bump_step(was := _read_exact(path), entry)
     except (OSError, ValueError) as e:
         return usage(f'cannot edit {path}: {e}')
     try:
-        _replace_file(path, new_text)
+        _replace_file(path, was, new_text)
     except (OSError, ValueError) as e:
-        return usage(f'cannot write {path}: {type(e).__name__}')
+        return usage(f'cannot write {path}: {e}')
     print(f'Step {new} added to {path}')
     print(head_fit_report(path)[0])
     return 0
@@ -2057,13 +2062,13 @@ def set_cursor_main(argv: list[str]) -> int:
     except UnicodeDecodeError as e:
         return usage(f'needs stdin in UTF-8 (anchor: {path}): {e}')
     try:
-        edit = set_cursor(_read_exact(path), body, fold, _utc_now())
+        edit = set_cursor(was := _read_exact(path), body, fold, _utc_now())
     except (OSError, ValueError) as e:
         return usage(f'left {path} unchanged: {e}')
     try:
-        _replace_file(path, edit.text)
+        _replace_file(path, was, edit.text)
     except (OSError, ValueError) as e:
-        return usage(f'cannot write {path}: {type(e).__name__}')
+        return usage(f'cannot write {path}: {e}')
     named = f' ({", ".join(edit.replaced)})' if edit.replaced else ''
     print(
         f'Cursor replaced in {path}; lines moved below the tail marker: {edit.moved}; '

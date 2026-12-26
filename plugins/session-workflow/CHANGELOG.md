@@ -41,12 +41,16 @@ tagged.
   stands in the new text. A bullet
   with the same id keeps an entry and replaces its old text, and the output counts and
   names those entries; an id may be kept and folded at once. It exits 2 with the file
-  unchanged on an empty stdin; a heading, the tail marker, a bullet with no id, an id twice
-  or an indented entry in the text; an unknown id to fold; an old entry neither kept nor
-  folded (two old entries with one id included); anything to move and no tail marker; more
-  than one heading that names a cursor; a sub-heading in the section; a heading indented by
-  one to three spaces; and a code fence left open or not written as plain three backticks.
-  Line endings, a byte-order mark and every other byte stay.
+  unchanged on: stdin that is empty or not UTF-8; no Cursor section, more than one heading
+  that names a cursor, or a sub-heading in the section; in the new text, a heading, the tail
+  marker, an indented first line, a bullet with no id, an id twice or an indented entry under
+  a line that is not one; in that text or the present Cursor, an indented or fenced line that
+  could be a section's heading, a code fence left open or not written as plain three
+  backticks, or a fence in an entry with a line that is not indented; a code fence left open
+  below the Cursor; an unknown id to fold; an old entry neither kept nor folded (two old
+  entries with one id included); and anything to move with no tail marker.
+  Line endings, a byte-order mark and every other byte stay. `/anchor` passes the text as a
+  UTF-8 file: a Windows PowerShell 5.1 pipe turns accented letters into `?`.
   The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an
   exception.
 - **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
@@ -98,23 +102,27 @@ tagged.
   warning after a write print one line per HEAD section with its size in characters, a
   long heading cut to 18, and the Cursor's line names its longest entry by id with its
   size. Past 16 sections the Cursor and the largest of the others keep their lines and
-  the rest are counted. The warning repeats the text of an entry only when the head is
+  the rest are counted. `/anchor` says to shorten the largest section first, and in the
+  Cursor its longest entry. The warning repeats the text of an entry only when the head is
   over the budget. Inside the last 10% it names the entries to fold by id, says where to
   move text when there is none to rank, and no longer prints that the tail is on disk,
   that no section is reserved or that nothing would drop. On the fixtures of its test 401
   characters became 320, 817 became 337 and 346 became 322; with several tracks, where no
   text was repeated, 319 became 353. Over the budget it is longer than before. No size of a section or an entry
-  is judged, since nothing measured a limit. The README and `/anchor` say so. Taken out
+  is judged, since nothing measured a limit. Taken out
   of `/anchor`: the anecdote of the head counted by hand; of the reference: the second
   mention of why a restart after a crash gets a pointer.
 - **One line shape for a Cursor entry, in any language** (T301a): a top-level bullet that
-  opens with its id in brackets, `- [12] text` for a numbered entry and
-  `- [parser] state | next action | who acts` for a live track. `--step` writes it, and
+  opens with its id in brackets, in bold or not, `- [12] text` for a numbered entry and
+  `- [parser] state | next action | who acts` for a live track, whose name may hold spaces
+  (a check box and a link's text are no id). `--step` writes it, and
   the pointer, the count and the fold ranking read it; a track is never offered for
   folding. An older anchor's `Step N` is read as the number N and the count goes on from
   it. A bullet inside a closed code fence is no entry. `--step` now puts its entry above
   the first top-level bullet, so a nested list in the prose above is not split, and both
-  arms flush the new file to the disk before it replaces the old one. `anchor-spec.md` and `/anchor` teach the one shape. Taken out:
+  arms flush the new file to the disk before it replaces the old one, and exit 2 without
+  writing when the anchor changed after they read it. `anchor-spec.md` and `/anchor` teach
+  the one shape. Taken out:
   the `- Step N:` shape and the unnumbered track line from both texts, and from the
   reference six asides: on an anchor that cannot be found, on counting the head by hand,
   on when the file is read, on the plan being a separate document, on what a session with no
