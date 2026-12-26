@@ -6,6 +6,79 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.33.0] - 2026-12-23
+
+Four hook scripts and the shared owner-typed rule read the payloads an adapter sends when
+it runs these hooks on another harness. Minor bump: new behaviour for payloads that carry a
+`tool_profile` or the `toolframe` extension object; a Claude Code payload, which carries
+neither, gets every decision it got before except from anchor_inject's anchor-path check
+(under Fixed), which changes for Claude Code too, and no existing test file changed.
+
+### Added
+
+- **`prompt_kind.is_owner_typed_payload(payload)`**: the owner-typed rule read from the
+  whole payload. It fails closed: when the payload has a `toolframe` key, the prompt can be
+  the owner's only when `toolframe` is an object whose `prompt_origin` is exactly `harness`
+  or `command`, and then by `is_owner_typed` of the payload's `prompt`; `adapter` (a prompt
+  the adapter sent itself), any other value, a missing value or a `toolframe` that is not an
+  object is not the owner's. Origins compare exactly: `Harness`, `COMMAND`, ` harness `, an
+  empty string and `["harness"]` are not recognized. `is_owner_typed` keeps its name and
+  meaning.
+- **`prompt_kind.read_prompt_origin(payload)`**: the origin itself, `harness`, `command` or
+  `adapter`, `UNRECOGNIZED_ORIGIN` for any other value or shape, None without the key.
+- **Per-harness notes** in the README, section "On other harnesses".
+
+### Changed
+
+- **The owner-acts gate's prompt arm, the pending-asks gate and the feedback nudge** call
+  the payload form. A prompt the adapter sent is not recorded as the owner's latest
+  prompt, keeps the pending-asks ledger as a task notification does, and gets no feedback
+  nudge, which keeps its slot, and so does a prompt with any origin other than `harness` or
+  `command`. A `harness` or `command` prompt is read as before. `harness` means the harness
+  delivered the prompt, not that a person typed it: opencode does not tell a typed prompt
+  from one an API client sent (ADR-0015, `prompt-origin-unproved`).
+- **An unrecognized origin drops the previous authorization.** A prompt whose origin is none
+  of `harness`, `command` and `adapter` (absent, null, another type, another string, or a
+  `toolframe` that is not an object) clears the owner-acts gate's record for the session, so
+  nothing stays authorized until the next recognized prompt; the owner may have been
+  withdrawing an authorization. An `adapter` prompt keeps the record. The discarded prompt
+  leaves one line in the gate's log, `event` `prompt-discarded`, with the origin received and
+  never the prompt's text, and a refusal that follows says the prompt was set aside instead
+  of saying it names no act.
+- **anchor_inject's post-write arm** reads a call under any tool name other than Claude
+  Code's through the shared call reader (`hooks/tool_call.py`): each open anchor among a
+  `file.modify` profile's paths that exists after the call gets the size warning (one JSON
+  object for all of them) and its owner record; a deleted anchor and a move's source are
+  no write. Such a call is read by its profile alone, even beside a `tool_input.file_path`.
+  Claude Code's names, and a call with no profile, keep reading `tool_input.file_path`.
+- **anchor_inject's SessionStart arm** takes the folder a continuing session started in
+  from `toolframe.start_folder` when the payload has no `transcript_path`; a transcript
+  path, readable or not, is read as before. Only an absolute start folder counts, compared
+  with the payload's cwd, both with their `..` and `.` resolved; a relative one is ignored,
+  so no move is reported that did not happen.
+
+### Fixed
+
+- **anchor_inject's anchor-path check** resolves `..` and `.` before it decides, and counts a
+  path only when its folder is the `anchors` folder of a `.claude` folder. This also corrects
+  0.32.1 and earlier, where a write path with `..` after `.claude/anchors/` could make the
+  hook write a `.gitignore` containing `*` and an `.owners.json` into an ordinary folder,
+  hiding that folder from git. It changes Claude Code's Write and Edit too: such a path, a
+  file in a subfolder of `.claude/anchors/` (which the SessionStart arm never reads) and a
+  relative `./.claude/anchors/x.md` are no anchor write now.
+
+### Compatibility
+
+- On opencode, 0.33.0 runs only under a toolframe bridge whose list names this version; a
+  bridge whose list names only an earlier version runs none of its entries and refuses the
+  calls it watches.
+
+### Unchanged
+
+- feedback_nudge's two arms still read Claude Code's transcript and plugin cache; with no
+  readable transcript both stay silent and spend nothing, now tested on harness payloads.
+- governance_notice: no code change; it watches the same governed home as before.
+
 ## [0.32.1] - 2026-12-20
 
 The plugin's skills now say what each does on a harness that lacks the Claude Code
