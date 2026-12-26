@@ -17,6 +17,11 @@ tagged.
   and the headline belongs on the clustered scale. Taken out: the present tense that
   described those intervals as already there. One 136-character comment line is wrapped.
   Comments only: the parsed document is the same.
+- **The same header asks for the pooled contrast before the freeze.** It told the reader
+  to add the contrast once results exist, so a plan frozen from the skeleton named only
+  the Wilson method and not the headline. It now shows `analysis_plan.primary_contrast`
+  with the estimator, the interval and the sign test named, as `small-n-stats.md` asks,
+  and leaves only the numbers for after the results. Comments only here too.
 
 ## [0.3.8] - 2026-12-20
 

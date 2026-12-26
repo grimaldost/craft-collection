@@ -163,6 +163,33 @@ def test_the_measurement_skeleton_calls_its_per_arm_intervals_planned():
         assert warning in paragraph, warning
 
 
+def _commented_yaml(key: str) -> dict:
+    """The indented example under `#     <key>:` in the skeleton's header, parsed."""
+    lines = _measurement_skeleton_lines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f'#     {key}:'))
+    example = lines[start : next(i for i in range(start, len(lines)) if lines[i] == '#')]
+    return yaml.safe_load('\n'.join(line.removeprefix('#') for line in example))
+
+
+def test_the_measurement_skeleton_plans_its_contrast_before_the_freeze():
+    # small-n-stats.md: both statistics are named up front, not after seeing the deltas. A
+    # plan frozen with the Wilson method alone would not hold the contrast to be reported.
+    lines = _measurement_skeleton_lines()
+    text = ' '.join(line.removeprefix('#').strip() for line in lines)
+    asked = text.find('before you freeze the plan, write into it the pooled contrast')
+    after = text.find('What waits for the results is the numbers')
+    assert 0 <= asked < after, (asked, after)
+
+    skeleton = yaml.safe_load('\n'.join(lines))
+    planned = _commented_yaml('analysis_plan')['analysis_plan']['primary_contrast']
+    (reported,) = _commented_yaml('clusters')['contrasts']
+    assert planned['outcome'] in [outcome['name'] for outcome in skeleton['outcomes']]
+    assert planned['name'] == reported['name']
+    assert planned['estimator'] == reported['estimator']
+    assert planned['interval'] == reported['interval']['method']
+    assert 'sign_test' in planned and 'sign_test' in reported
+
+
 def test_the_measurement_skeleton_comment_lines_stay_within_100_characters():
     too_long = {
         number: len(line)
