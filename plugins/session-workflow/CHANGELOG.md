@@ -32,6 +32,19 @@ tagged.
   temporary folder outside the artifact, the one place where the reviewer brief, which
   still says "Modify nothing", lets a lens write. The table of packs in the skill's body
   names the lens. Nothing was taken out of the pack.
+- **The series guard refuses a leading `cd` out of the start folder** (T431a). In the Bash
+  tool a `cd` outside parentheses can become the session's folder. A call named `Bash` that
+  opens with a `cd` out of the folder the session started in is now denied, and the reason
+  names the two forms that work: `git -C <folder> ...` and `( cd <folder> && <command> )`.
+  Each opening `cd` is read in turn, and folders are compared by whole names, as written and
+  after links are resolved. A `cd` inside the start folder or the session's current folder
+  passes, and so do `cd` alone, a target the text does not give, and a `cd` that runs in a
+  subshell, a pipeline or the background, `run_in_background` calls included. PowerShell and
+  calls from another harness are not judged. The switch is the guard's own:
+  `SESSION_WORKFLOW_SERIES_GUARD=0` turns both rules off, and `=observe` logs
+  `observe-deny`. A refusal logs one line with `rule` set to `leading-cd` and no path. The
+  series rule and its log lines are unchanged; four of its tests, which open with a `cd` to
+  another repository, now start in a folder that holds both. Nothing was taken out.
 
 ### Changed
 

@@ -245,8 +245,18 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   PowerShell as `$env:KEEL_SERIES='v'; gh pr create ...`. Each decision appends one line,
   without the command text, to `series-guard/log.ndjson` in `CLAUDE_PLUGIN_DATA`. A
   subagent counts with its parent session; a separate `claude -p` process counts on its
-  own. **On by default**; opt out with `SESSION_WORKFLOW_SERIES_GUARD=0`;
-  `SESSION_WORKFLOW_SERIES_GUARD=observe` logs the would-be deny and prints nothing.
+  own. The PreToolUse arm also refuses a leading `cd` out of the start folder. In the Bash
+  tool a `cd` outside parentheses can become the folder of the session's later commands, so
+  a command that opens with `cd <folder>` is denied when the folder is outside the one the
+  session started in (the first `cwd` of its transcript, else the payload's `cwd`). Two
+  forms do the same work and move nothing: `git -C <folder> ...`, and
+  `( cd <folder> && <command> )` with the whole command inside the parentheses. A `cd` that
+  stays inside the start folder or the session's current one passes, and so do one that is
+  not the first command, one that runs in the background or in a pipeline, one whose folder
+  the text does not give (`cd "$DIR"`), `cd` alone, and every PowerShell call. A refusal
+  appends one line, without the folder, to the same log. **On by default**; opt out of both
+  rules with `SESSION_WORKFLOW_SERIES_GUARD=0`; `SESSION_WORKFLOW_SERIES_GUARD=observe` logs
+  the would-be deny and prints nothing.
 - **SessionStart / UserPromptSubmit** — governance-change notice: a running session
   hears once that the owner's global `CLAUDE.md` changed. A session reads that file at
   its start, and the supervising session edits it while others keep running, many of
@@ -348,6 +358,8 @@ and an extension object, `toolframe`. What each hook does with such a payload:
   read by the profile alone, even beside a `tool_input.file_path`. The adapter supplies no
   `transcript_path`, so a continuing session takes the folder it started in from
   `toolframe.start_folder` (an absolute path; a relative one is ignored).
+- **The series guard** judges a leading `cd` only in a call named `Bash`: whether a `cd`
+  outlives the call on another harness is not measured. Its series rule reads such calls.
 - **The feedback nudge and the stale skill-body check** read Claude Code's transcript and
   plugin cache. With no readable transcript, which is every payload from a harness that
   keeps none, both print nothing and spend nothing, and the adapter lists them as not
