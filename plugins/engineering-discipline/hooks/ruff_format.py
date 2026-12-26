@@ -17,6 +17,15 @@ project, or in a repository that never asked for ruff, keeps its bytes: another
 project's formatting, or a frozen file whose sha is recorded, is not ours to
 rewrite.
 
+On another harness, a call keeps that harness's own tool name and is read by its
+`tool_profile` (`tool_call.py`): of the files a `file.modify` call names, the
+`.py` files that exist after the batch are formatted, within the same scope.
+Such a batch carries a `toolframe` object whose `call_outcomes` holds one outcome
+per call, in the order of `tool_calls`; only a call whose outcome is `ok` (it ran
+and ended without error) names files to format. A refused, failed, interrupted or
+unknown call names none, and when `call_outcomes` is missing or does not match
+`tool_calls` one for one, no call does.
+
 The legacy single-payload shape (a top-level `tool_input`, as produced by a
 manual invocation or an older PostToolUse registration) is still accepted,
 with the same scope, so this script keeps working if re-registered on PostToolUse.
@@ -39,7 +48,11 @@ import sys
 from pathlib import Path
 
 import hook_log
+from tool_call import read_call
 
+# Claude Code's other file tools. Its names are read as before (`Write` and `Edit` alone
+# name files to format), so these two stay out although `read_call` reads them too.
+UNFORMATTED_NAMES = ('MultiEdit', 'NotebookEdit')
 RUFF_CONFIG_FILES = ('ruff.toml', '.ruff.toml')
 # A `[tool.ruff]` or `[tool.ruff.<sub>]` table header at the start of a line.
 # A line regex rather than tomllib: the hook's interpreter is not pinned (tomllib
@@ -60,11 +73,46 @@ def target_file(payload: dict) -> str | None:
     return None
 
 
+def call_files(call: dict) -> list[str]:
+    """The `.py` file paths one `tool_calls` element changes, in the order it names them.
+
+    `Write` and `Edit` are read from `tool_input`. Any other name is read through
+    `read_call`, which takes a `file.modify` profile's paths; a shell call names none.
+    A move's source and a deleted file are among them: `existing_files` drops those.
+    """
+    name = call.get('tool_name')
+    if name in ('Write', 'Edit'):
+        f = target_file(call)
+        return [f] if f else []
+    if name in UNFORMATTED_NAMES:
+        return []
+    read = read_call(call)
+    if read is None or read.kind != 'file':
+        return []
+    return [p for p in read.paths if p.endswith('.py')]
+
+
+def ended_calls(payload: dict, tool_calls: list) -> list:
+    """The elements of `tool_calls` whose files may be formatted.
+
+    A payload without a `toolframe` object (Claude Code's) keeps every call. One with
+    it keeps the calls whose entry in `toolframe.call_outcomes`, at the call's own
+    index, is `ok`; a missing, non-list or differently sized `call_outcomes` keeps none.
+    """
+    if 'toolframe' not in payload:
+        return tool_calls
+    toolframe = payload.get('toolframe')
+    outcomes = toolframe.get('call_outcomes') if isinstance(toolframe, dict) else None
+    if not isinstance(outcomes, list) or len(outcomes) != len(tool_calls):
+        return []
+    return [call for i, call in enumerate(tool_calls) if outcomes[i] == 'ok']
+
+
 def batch_files(payload: dict) -> list[str]:
     """Deduped `.py` file paths (first-seen order) from a PostToolBatch payload.
 
-    Only `Write`/`Edit` entries in `tool_calls` are considered; non-`.py` paths
-    are dropped by `target_file`. Does not touch the filesystem — see
+    Each element of `tool_calls` that `ended_calls` keeps is read by `call_files`,
+    which keeps `.py` paths only. Does not touch the filesystem — see
     `existing_files` for the existence filter.
     """
     tool_calls = payload.get('tool_calls')
@@ -73,12 +121,12 @@ def batch_files(payload: dict) -> list[str]:
         # nothing to format — never a traceback; the hook always exits 0.
         return []
     seen: list[str] = []
-    for call in tool_calls:
-        if not isinstance(call, dict) or call.get('tool_name') not in ('Write', 'Edit'):
+    for call in ended_calls(payload, tool_calls):
+        if not isinstance(call, dict):
             continue
-        f = target_file(call)
-        if f and f not in seen:
-            seen.append(f)
+        for f in call_files(call):
+            if f not in seen:
+                seen.append(f)
     return seen
 
 

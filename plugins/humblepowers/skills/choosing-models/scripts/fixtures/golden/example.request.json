@@ -1,0 +1,23 @@
+{
+  "measure": {
+    "role": "implement",
+    "class": "bounded",
+    "effort": "standard",
+    "reversible": true,
+    "public": false,
+    "judge": "independent_gate",
+    "attempt": "first"
+  },
+  "context": {
+    "environment": "personal",
+    "harnesses": [
+      "claude-code",
+      "opencode"
+    ],
+    "data": "public",
+    "exclude_families": [],
+    "avoid_families": [],
+    "subscription_headroom": true,
+    "max_usd": 5.0
+  }
+}

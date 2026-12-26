@@ -1,0 +1,6 @@
+# The machine-local layer, over the policy block of the routes file.
+[ceilings]
+per_day_usd = 10.0
+
+[families]
+exclude = ["façade"]

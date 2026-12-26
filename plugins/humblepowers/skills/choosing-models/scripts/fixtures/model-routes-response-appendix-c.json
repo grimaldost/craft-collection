@@ -1,0 +1,29 @@
+{
+  "candidates": [
+    {
+      "route": "claude-code/anthropic/claude-sonnet-5-6@high",
+      "status": "inherited",
+      "currency": "subscription",
+      "reason": "inherited route for this class"
+    },
+    {
+      "route": "opencode/openrouter/openai/gpt-6.2-sol@medium",
+      "status": "qualified",
+      "currency": "usd",
+      "expected_cost_usd": 1.1,
+      "reason": "qualified for code change, within the ceiling"
+    }
+  ],
+  "escalation": {
+    "route": "claude-code/anthropic/claude-opus-5-6@high",
+    "status": "inherited"
+  },
+  "warnings": [],
+  "empty_reason": null,
+  "provenance": {
+    "registry": "2027-01-12",
+    "bank_commit": "abc1234",
+    "rules": "v1"
+  },
+  "prediction_id": "p-20270112-0042"
+}

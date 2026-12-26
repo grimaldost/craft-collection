@@ -25,8 +25,10 @@ kept, inert, so a hooks.json from an older copy still exits clean.
 It speaks when all of these hold, and then only once per session:
   - a feedback-targets file exists (there is somewhere to report to);
   - the prompt is owner-typed (`hooks/prompt_kind.py`, the rule every hook of
-    this plugin shares): a hand-back, a notification or a peer message gets
-    nothing and leaves the once-per-session slot unspent;
+    this plugin shares, read from the whole payload): a hand-back, a notification,
+    a peer message or a prompt an adapter on another harness marks as its own
+    (`toolframe.prompt_origin` `adapter`) gets nothing and leaves the
+    once-per-session slot unspent;
   - the transcript shows a `Skill` or plugin-MCP tool call of a registered tool;
   - none of those calls was `tool-feedback` (invoking it is what clears the debt);
   - the transcript holds at least SESSION_WORKFLOW_NUDGE_MIN_TURNS (default 8)
@@ -41,7 +43,9 @@ prompt; the first read of a 65 MB transcript parses only the lines that can hold
 an owner prompt or a plugin tool call.
 
 The transcript is the native record and the single input. A report written
-WITHOUT the skill is still not detected (accepted imprecision, unchanged).
+WITHOUT the skill is still not detected (accepted imprecision, unchanged). A
+payload with no readable transcript, which is every payload from a harness that
+keeps no Claude Code transcript, gets nothing from either arm and spends no slot.
 
 House rules: stdlib only; ASCII-only runtime output (json.dumps escapes non-ASCII);
 every failure path exits 0; the nudge is printed and flushed before the marker
@@ -239,6 +243,19 @@ def _owner_rule() -> Callable[[object], bool] | None:
     return is_owner_typed
 
 
+def _owner_payload_rule() -> Callable[[object], bool] | None:
+    """`prompt_kind.is_owner_typed_payload`, the same rule read from the whole payload
+    (a prompt an adapter marks as its own is not the owner's), or None when it does not
+    import; the caller then stays silent, as it does without the string rule."""
+    if str(HOOKS_DIR) not in sys.path:
+        sys.path.append(str(HOOKS_DIR))
+    try:
+        from prompt_kind import is_owner_typed_payload
+    except Exception:
+        return None
+    return is_owner_typed_payload
+
+
 # Byte tests that decide, before any JSON parse, whether a line can matter. A
 # line is parsed only when it can carry a plugin tool call, or a user record that
 # is neither a tool result (`"tool_use_id"` appears only as a key, since a quote
@@ -385,8 +402,9 @@ def _prompt_nudge() -> int:
         return 0  # no registered tools: nothing to report to, so nothing to ask
     payload = _load_stdin_json()
     is_owner = _owner_rule()
-    if is_owner is None or not is_owner(payload.get('prompt')):
-        return 0  # a hand-back or a notification: no owner reads what is injected here
+    is_owner_payload = _owner_payload_rule()
+    if is_owner is None or is_owner_payload is None or not is_owner_payload(payload):
+        return 0  # a hand-back, a notification or the adapter's own prompt: no owner reads it
     safe = _safe_session(payload.get('session_id'))
     marker = _state_dir() / f'{safe}.nudged'
     with contextlib.suppress(Exception):

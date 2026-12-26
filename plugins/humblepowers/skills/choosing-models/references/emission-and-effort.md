@@ -32,9 +32,8 @@ session's setting. Say so rather than pretending a value was set, and count the 
 of such a spawn as inherited, not chosen: in one 2026-09-26 measure, before the
 parameter existed, 110 of 127 Agent spawns inherited `xhigh` or `max`, 46 of them
 sonnet. Where a request goes to the platform directly (a series file, direct API
-tooling), an omitted `effort` takes the MODEL's default, and the strong tier's model (Opus 5.5) defaults to
-`medium`, one level below its predecessor and below this table's default - emit the
-level. A workflow `agent()` that omits it inherits the session's effort instead.
+tooling), an omitted `effort` takes the MODEL's default, and the strong tier's model (Opus 5.6) defaults to
+`medium`, below this table's default - emit the level. A workflow `agent()` that omits it inherits the session's effort instead.
 
 ## Emission surfaces
 

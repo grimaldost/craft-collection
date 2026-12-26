@@ -1,0 +1,51 @@
+{
+  "candidates": [],
+  "class_basis": null,
+  "effective_class": null,
+  "empty_detail": {
+    "message": "measure.judge: missing; measure.class: not one of \"enumerated\", \"bounded\", \"open\"; note: unknown key"
+  },
+  "empty_reason": "incomplete_measure",
+  "excluded": {
+    "ceiling": 0,
+    "data": 0,
+    "effort": 0,
+    "expired": 0,
+    "families": 0,
+    "reach": 0,
+    "role_class": 0,
+    "stale": 0
+  },
+  "prediction_id": "p-764588882f82",
+  "provenance": {
+    "file_schema": null,
+    "policy_digest": "sha256:e34bea9c27b01d63773f12812073323ad5ed473f85f3d996948adb197beb7c20",
+    "registry": null,
+    "rules": "v1",
+    "source_commit": null
+  },
+  "request": {
+    "context": {
+      "data": "public",
+      "environment": "personal",
+      "harnesses": [
+        "claude-code"
+      ],
+      "spent_today_usd": 0,
+      "subscription_headroom": true
+    },
+    "measure": {
+      "attempt": "first",
+      "class": "medium",
+      "effort": "standard",
+      "public": false,
+      "reversible": true,
+      "role": "implement"
+    },
+    "note": "naïve"
+  },
+  "resolved_at": "2027-01-12T14:03:00Z",
+  "schema": "model-routes.response/1",
+  "waiting": [],
+  "warnings": []
+}
