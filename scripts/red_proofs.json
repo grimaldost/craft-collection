@@ -48,6 +48,9 @@
     "plugins/experiment-discipline/skills/experiment-rigor/scripts/validate.py": [
       "plugins/experiment-discipline/skills/experiment-rigor/scripts/test_validate.py::test_er_schema_missing_required_field"
     ],
+    "plugins/humblepowers/hooks/check_agent_launch.py": [
+      "plugins/humblepowers/hooks/test_check_agent_launch.py::test_deny_refuses_a_launch_with_a_missing_field_and_says_what_to_add"
+    ],
     "plugins/humblepowers/skills/choosing-models/scripts/emit_lineup.py": [
       "plugins/humblepowers/skills/choosing-models/scripts/test_emit_lineup.py::test_an_unknown_tier_names_the_known_ones_and_exits_one",
       "plugins/humblepowers/skills/choosing-models/scripts/test_emit_response.py::test_an_empty_list_is_refused_with_its_reason"
