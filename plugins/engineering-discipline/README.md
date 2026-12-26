@@ -59,17 +59,17 @@ importable for other harnesses' hook systems via `hooks/harness_adapters.py`.
   `CLAUDE_ALLOW_PIP=1`; never fires outside a uv project. Quoted text and
   comments are data and are not scanned. So is a heredoc body when its line is
   one simple command into `cat` or `tee` (`cat > b.md <<'EOF'`) and the body
-  cannot run code (a quoted delimiter, or no `$(` or backtick in it), unless a later
-  command of the same call runs the file it was written to (`bash f`, `sh f`,
-  `source f`, `. f`, or its path): its commands are then scanned too, up to the first
-  line the reader cannot follow, such as a function definition. A run in any other form
-  (behind `sudo`, on standard input, from another script, after a subshell) and what
-  `printf` or `echo` writes are not read. A carriage return is read as the system's
-  bash reads it: dropped on Windows, part of the word elsewhere.
-  The walk is fail-closed: from the first line it cannot follow exactly (a subshell, group,
-  loop or other compound, a command-redefining word such as `alias` or `hash`
-  even right after a `;`, `&` or `|`, an open quote, a continued line), the
-  rest of the command is scanned. The block message names the matched words.
+  cannot run code (a quoted delimiter, or no `$(` or backtick in it); after a line
+  that cannot be followed exactly (a compound, an open quote, a continued line, a
+  word such as `alias`), the rest of the call is scanned. A stored body is read as
+  commands when the same call then runs its file with `sh`, `bash`, `source` or `.`,
+  or by its path, spelled the same way in both places. Not read: a run in any other
+  form (behind `sudo` or `if`, on standard input, from another script); anything
+  after a line the reader cannot follow (a subshell, function, backtick, array,
+  arithmetic or nested `$(...)`); `$(...)` or `bash <<X` inside the script; what
+  `printf` or `echo` writes. `then pip install x` on one line is refused in such a
+  script, not in the call. A carriage return is dropped on Windows and part of the
+  word elsewhere, as in the system's bash. The block message names the matched words.
 
 Both hooks append one JSON line per firing to a local log, `hook-log.ndjson`:
 `uv_enforce` on each block (`ts`, `hook`, `verdict`, `matched` for the blocked

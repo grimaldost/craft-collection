@@ -20,6 +20,7 @@ import re
 import shlex
 import sys
 from dataclasses import dataclass, field
+from itertools import dropwhile
 from pathlib import Path
 
 import hook_log
@@ -50,7 +51,7 @@ _BLOCKED = re.compile(
     r'|python3?\s+-m\s+venv'
     r'|py' + _PY_LAUNCHER_VERSION + r'\s+-m\s+pip\s+install'
     r'|py' + _PY_LAUNCHER_VERSION + r'\s+-m\s+venv'
-    r')\b'
+    r')\b(?!\+?=)'  # `virtualenv=.venv` names a variable
 )
 
 # Strip quoted regions (their contents are data, not a command) and trailing
@@ -85,7 +86,8 @@ _QUOTED_OR_COMMENT = re.compile(
 # A carriage return is read as the bash of the system reads it (measured on bash 5.3
 # on Linux and 5.2 in Git Bash): Git Bash drops every one, so `EOF\r` ends a body;
 # elsewhere it is a character like any other, so `EOF\r` ends only a body opened by
-# `<<EOF\r`, which is what a call with CRLF line endings holds.
+# `<<EOF\r`, which is what a call with CRLF line endings holds. That a Python of
+# cygwin or msys runs beside a bash that drops it too is assumed, not measured.
 _DATA_SINKS = frozenset({'cat', 'tee'})
 _CR_DROPPED_ON = frozenset({'win32', 'cygwin', 'msys'})
 _STOP_WORDS = frozenset(
@@ -255,7 +257,9 @@ def _strip_heredoc_bodies(command: str) -> str:
 
 def _strip_noncommand(command: str) -> str:
     """Blank out data heredoc bodies, quoted spans and `#`-comments, leaving command text."""
-    return _QUOTED_OR_COMMENT.sub(' ', _strip_heredoc_bodies(command))
+    text = _QUOTED_OR_COMMENT.sub(' ', _strip_heredoc_bodies(command))
+    # `_BLOCKED` tries every line and skips the blank ones after it: N in a row cost N * N.
+    return re.sub(r'\n\s*\n', '\n', text)
 
 
 # A body written to a file is not only stored when a later command of the call runs
@@ -271,11 +275,12 @@ _STRING = (
 )
 _TOKEN = re.compile(
     r"""(?P<blank>(?:[ \t]|\\\n)+|\#[^\n]*)"""
-    r"""|(?P<redirect>\d*(?:&>>?|<<<|<<-?|<&|>&|<>|>>|>\||<|>))"""
+    r"""|(?P<redirect>\d*(?:<<<|<<-?|<&|>&|<>|>>|>\||<|>))"""
     r"""|(?P<end>\n|[;&|]+)"""
     r"""|(?P<word>(?:""" + _STRING + '|' + _SUBST + r"""|\\.|[^ \t\n;&|<>()`'"\\])+)""",
     re.DOTALL,
 )
+_BEFORE_A_COMMAND = frozenset(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{'])
 _QUOTING = re.compile(r"""\\(.)|'([^']*)'|"((?:[^"\\]|\\.)*)\"""", re.DOTALL)
 
 
@@ -290,22 +295,24 @@ def _commands(text: str) -> list[_Command]:
     """The simple commands of a shell text, in order, up to what cannot be followed."""
     done: list[_Command] = []
     command, redirect, pos = _Command(), '', 0
+    piped = 0  # how many commands of `done` a `|` joins to this one
     pending: list[tuple[_Command, str, bool]] = []
     while m := _TOKEN.match(text, pos):
         pos, part = m.end(), m.group()
         if m.lastgroup == 'redirect':
-            redirect = part
+            redirect = part.removeprefix('1')  # `1>` is `>`
         elif m.lastgroup == 'word':
             word = _QUOTING.sub(lambda q: q[1] or q[2] or q[3] or '', part)
             if not redirect:
                 command.words.append(word)
             elif redirect.lstrip('0123456789') in ('<<', '<<-'):
                 pending.append((command, word, redirect.endswith('-')))
-            elif redirect in ('>', '>|', '>>', '&>', '&>>'):
+            elif redirect in ('>', '>|', '>>'):
                 command.writes.append((word, '>>' in redirect))
             redirect = ''
         elif m.lastgroup == 'end':
             done.append(command)
+            piped = piped + 1 if part == '|' else 0
             command, redirect = _Command(), ''
             if part != '\n':
                 continue
@@ -315,7 +322,10 @@ def _commands(text: str) -> list[_Command]:
                 opener.bodies.append(text[pos : end.start() if end else len(text)])
                 pos = end.end() + 1 if end else len(text)
             pending = []
-    return [*done, command] if pos >= len(text) else done
+    if pos >= len(text):
+        return [*done, command]
+    # What a `)` ends is a `case` pattern, `a|b)`: words, not commands.
+    return done[: len(done) - piped] if text[pos] == ')' else done
 
 
 def _script(words: list[str]) -> str | None:
@@ -346,7 +356,8 @@ def _bodies_run(command: str) -> list[str]:
         if script:
             ran += files.get(posixpath.normpath(posixpath.join(here, script)), [])
         program, *args = cmd.words or ['']
-        tee = [(a, '-a' in args) for a in args if a[:1] != '-'] if program == 'tee' else []
+        appends = any(a in ('-a', '--append') for a in args)
+        tee = [(a, appends) for a in args if a[:1] != '-'] if program == 'tee' else []
         for path, append in cmd.writes + tee:
             path = posixpath.normpath(posixpath.join(here, path))
             files[path] = (files.get(path, []) if append else []) + cmd.bodies
@@ -358,7 +369,8 @@ def _bodies_run(command: str) -> list[str]:
 def _blocked_in_script(body: str) -> re.Match[str] | None:
     """The first blocked words that start a command of a script, its quoted text aside."""
     for cmd in _commands(body):
-        plain = ('_' if re.search(r'[ \t\n;&|]', w) else w for w in cmd.words)
+        words = dropwhile(_BEFORE_A_COMMAND.__contains__, cmd.words)
+        plain = ('_' if re.search(r'[ \t\n;&|]', w) else w for w in words)
         if m := _BLOCKED.match(' '.join(plain)):
             return m
     return None

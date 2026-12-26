@@ -14,16 +14,24 @@ tagged.
   `cat > out.sh <<EOF` with `pip install requests` in the body, followed by `bash out.sh`, was
   let through, because a body written by `cat` or `tee` counted as stored text. Its commands
   are now scanned when a later command runs that file with `sh`, `bash`, `source`, `.` or its
-  own path, up to the first line the reader cannot follow, such as a function definition. A
-  body that is only stored, read, checked with `bash -n` or named in a commit message still
-  passes, and so do `uv add` and `uv pip install` in a script that is run. A run in any other
-  form (behind `sudo` or `timeout`, on standard input, from another script, after a subshell)
-  and what `printf` or `echo` writes are not read, and pass as before.
+  own path, spelled as it was written. `if ...; then pip install x; fi` on one line is refused
+  in such a script; typed in the call it still passes, because a call also holds prose, such as
+  a commit message with a line that starts with `then pip install`. A body that is only stored,
+  read, checked with `bash -n` or named in a commit message still passes, and so do `uv add`
+  and `uv pip install` in a script that is run.
+- Not read, and passing as before: a run in any other form (behind `sudo` or `if`, on standard
+  input, from another script); anything after a line the reader cannot follow (a subshell,
+  function, backtick, array, arithmetic or nested `$(...)`), in the call or in the script;
+  `$(...)` or `bash <<X` inside the script; what `printf` or `echo` writes.
+- **A variable named after a program is no longer refused.** `virtualenv=.venv` was taken as a
+  run of `virtualenv`.
 - **`uv_enforce` reads a carriage return as the bash of the system does.** The ending line
   `EOF\r` was taken as `EOF` everywhere. Bash on Linux keeps the carriage return, so there the
   text goes on, and an install line that followed a second heredoc's opening ran without
   being seen. Git Bash on Windows drops it, and the reading there is unchanged. A call with
   CRLF line endings on every line is not refused for ordinary text on either.
+- **A long heredoc body no longer slows the call.** Its lines were blanked and then searched in
+  a time that grew with their square; blank lines in a row are now joined first.
 
 ## [0.7.0] - 2026-12-23
 

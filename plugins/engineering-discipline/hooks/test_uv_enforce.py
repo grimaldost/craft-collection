@@ -409,6 +409,9 @@ def test_a_written_file_run_in_the_same_call_is_scanned():
         # Other ways to write it.
         _script('bash out.sh', write='cat >> out.sh <<EOF'),
         _script("cat >> out.sh <<'EOF'\necho done\nEOF\nbash out.sh"),
+        _script("tee -a out.sh <<'EOF'\necho done\nEOF\nbash out.sh"),
+        _script("tee --append out.sh <<'EOF'\necho done\nEOF\nbash out.sh"),
+        _script('bash out.sh', write='cat 1> out.sh <<EOF'),
         _script('bash b.sh', write='tee -a a.sh b.sh > /dev/null <<EOF'),
         _script('bash out.sh', write='cat > out.sh <<-EOF', body='\tpip install x', end='\tEOF'),
         # Options before the file.
@@ -416,6 +419,10 @@ def test_a_written_file_run_in_the_same_call_is_scanned():
         _script('bash -o pipefail out.sh arg'),
         _script('bash -euo pipefail out.sh'),
         _script('/bin/bash -- out.sh'),
+        _script('bash --norc out.sh'),
+        _script('bash +x out.sh'),
+        _script('bash -O extglob out.sh'),
+        _script('bash out.sh &> log'),
         # Another body, a comment or a quoted text stands between the write and the run.
         _script("cat > README.md <<'EOF'\nit's text\nEOF\nbash out.sh"),
         _script("# it's next\nbash out.sh"),
@@ -441,6 +448,15 @@ def test_shapes_of_a_run_that_are_not_read():
         # The reader stops at a parenthesis or a backtick it cannot take as part of a word.
         _script('(cd w; ls)\nbash out.sh'),
         _script('git commit -m "$(cat <<\'EOF\'\nIt\'s a "message"\nEOF\n)"\nbash out.sh'),
+        _script('files=(a b)\nbash out.sh'),
+        _script('now=`date`\nbash out.sh'),
+        'echo "n: $((1+2))"\n' + _script('bash out.sh'),
+        # The path is spelled another way, or is a bare variable.
+        _script('chmod +x "$f"; "$f"', write='cat > "$f" <<EOF'),
+        # Inside the script.
+        _script('bash out.sh', body='log() { echo x; }\npip install x'),
+        _script('bash out.sh', write="cat > out.sh <<'EOF'", body='v=$(pip install x)'),
+        _script('bash out.sh', body='bash <<X\npip install x\nX'),
     ]
     for command in not_read:
         assert _v(command) == 'allow', command
@@ -456,12 +472,15 @@ def test_a_written_file_that_nothing_runs_is_still_data():
         _script('chmod +x ./out.sh'),
         _script('shellcheck ./out.sh && cp ./out.sh /srv/out.sh'),
         _script('bash -n out.sh'),
+        _script('bash -c out.sh'),
         _script('command -v ./out.sh'),
         _script('files=(./out.sh ./b.sh)'),
         _script('ls $(pwd) ./out.sh'),
         _script('python tool.py ./out.sh'),
         _script('case $f in\n  a) ls ;;\n  ./out.sh) echo it ;;\nesac'),
         _script('case $f in\n  ./out.sh) echo it ;;\nesac'),
+        _script('case $f in\n  ./out.sh|./b.sh) echo it ;;\nesac'),
+        _script('case $f in\n  ./a.sh | ./out.sh | ./b.sh) echo it ;;\nesac'),
         _script('scp out.sh host: && ssh host bash out.sh'),
         _script("ssh host 'bash -s' < out.sh"),
         _script('cat b.sh | bash -s out.sh'),
@@ -499,6 +518,7 @@ def test_a_written_file_that_nothing_runs_is_still_data():
         'bash out.sh\n' + _script('true'),
         _script("cat > out.sh <<'EOF'\nuv sync\nEOF\nbash out.sh"),
         _script('echo uv sync > out.sh; bash out.sh'),
+        _script('echo uv sync >| out.sh; bash out.sh'),
         # The text of another language is in quotes.
         _script(
             './out.py', 'cat > out.py <<EOF', '#!/usr/bin/env python3\n"""\npip install x\n"""'
@@ -528,6 +548,11 @@ def test_a_script_that_is_run_is_read_as_a_command_text():
         # An escaped quote opens nothing.
         'echo it' + BACKSLASH + "'s 'a\npip install x\n'",
         "echo $'it" + BACKSLASH + "'s' 'a\npip install x\n'",
+        # A `case` pattern and a variable are named after a program, not run.
+        'case "$1" in\n  pipenv|poetry) echo lock ;;\nesac',
+        'case "$1" in\n  uv | pipenv | poetry) echo lock ;;\nesac',
+        'virtualenv=.venv\necho "$virtualenv"',
+        'if command -v pipenv; then echo then pip install x; fi',
     ]
     for body in allowed:
         assert _v(_script('bash out.sh', "cat > out.sh <<'EOF'", body)) == 'allow', body
@@ -535,6 +560,15 @@ def test_a_script_that_is_run_is_read_as_a_command_text():
         '#!/usr/bin/env bash\nset -euo pipefail\npip install x',
         'uv sync && python -m venv .venv',
         'if ! command -v foo; then\n  pip install foo\nfi',
+        'if ! command -v foo; then pip install foo; fi',
+        'for p in a b; do pip install $p; done',
+        'if a; then b; elif pip install x; then c; else d; fi',
+        'if a; then b; else pip install x; fi',
+        'if pip install x; then a; fi',
+        'while ! pip install x; do sleep 1; done',
+        'until pip install x; do sleep 1; done',
+        '{ pip install x; }',
+        'uv sync | tee log\npip install x',
         readme + '\npip install y',
         'echo it' + BACKSLASH + "'s\npip install x\necho 'done'",
         "echo $'it" + BACKSLASH + "'s'\npip install x",
@@ -558,7 +592,7 @@ def test_deep_nesting_does_not_raise():
     opened = ''.join(f"cat > a{n}.sh <<'E{n}'\n" for n in range(depth))
     closed = ''.join(f'\nE{n}\nbash a{n}.sh' for n in reversed(range(depth)))
     for body in ('uv sync', 'pip install x'):
-        assert _v(opened + body + closed) in ('allow', 'block')
+        assert _v(opened + body + closed) == 'allow', body
 
 
 def test_ordinary_heredocs_and_writers_near_the_rule():
@@ -642,6 +676,33 @@ def test_the_system_defaults_to_the_one_the_hook_runs_on():
         assert blocked_match(command) == 'pip install'
     with mock.patch.object(sys, 'platform', 'win32'):
         assert blocked_match(command) is None
+
+
+def test_a_variable_named_after_a_program_is_no_command():
+    assert _v('virtualenv=.venv && echo "$virtualenv"') == 'allow'
+    assert _v('pipenv+=x') == 'allow'
+    assert _v('virtualenv=.venv\nvirtualenv "$virtualenv"') == 'block'
+
+
+def test_a_compound_on_one_line_is_read_in_a_script_and_not_in_the_call():
+    # The call holds prose too, in a body handed to git or gh, and there a wrapped line can
+    # start with `then pip install`. Refusing it would cost more than the install it catches.
+    assert _v("git commit -F - <<'EOF'\nRun uv sync first,\nthen pip install x\nEOF") == 'allow'
+    assert _v('if ! command -v foo; then pip install foo; fi') == 'allow'
+
+
+def test_the_text_searched_holds_no_run_of_blank_lines():
+    # The search starts again at every line, so N blank lines in a row cost N * N steps.
+    from uv_enforce import _strip_noncommand
+
+    for opened, line in (
+        ("cat > a.md <<'EOF'", 'x'),  # a stored body
+        ("python - <<'EOF'", '# x'),  # comments
+        ("python - <<'EOF'", "'x'"),  # quoted text
+        ('ls', ''),
+    ):
+        few, many = (_strip_noncommand(f'{opened}\n' + f'{line}\n' * n + 'ls') for n in (10, 5000))
+        assert few == many, (opened, line, len(few), len(many))
 
 
 def test_blocked_match_names_the_matched_word():
