@@ -56,7 +56,8 @@ def test_the_launch_check_command_ignores_the_project_and_wraps_the_script():
     # Python does when the script is gone: test_check_agent_launch.py runs this command there.
     (hook,) = [hook for event, _, hook in _entries() if event == 'PreToolUse']
     assert (hook['type'], hook['command'], hook['timeout']) == ('command', 'uv', 10), hook
-    uv = ['run', '--no-config', '--no-project', '--python', '>=3.8', '--', 'python', '-c']
+    uv = ['run', '--no-config', '--no-env-file', '--no-project', '--python', '>=3.8']
+    uv += ['--', 'python', '-c']
     assert hook['args'][:-2] == uv, hook['args']
     wrapper, script = hook['args'][-2:]
     assert script == ROOT_VARIABLE + REGISTERED[0][2], script

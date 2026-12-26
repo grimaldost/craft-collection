@@ -11,6 +11,7 @@
             "args": [
               "run",
               "--no-config",
+              "--no-env-file",
               "--no-project",
               "--python",
               ">=3.8",

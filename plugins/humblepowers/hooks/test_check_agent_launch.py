@@ -600,6 +600,7 @@ def test_the_registered_command_never_exits_2():
         ('a required uv version', {'pyproject.toml': old_pin}, {}, HERE.parent, DENY),
         ('a .python-version', {'.python-version': '3.99\n'}, {}, HERE.parent, DENY),
         ('UV_PYTHON', {}, {'UV_PYTHON': '3.99'}, HERE.parent, DENY),
+        ('UV_ENV_FILE', {}, {'UV_ENV_FILE': 'absent.env'}, HERE.parent, DENY),
         ('modules', {'runpy.py': stop, 'json.py': stop}, {}, HERE.parent, DENY),
         ('no script', {}, {}, None, DENY),
     ):
