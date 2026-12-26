@@ -107,12 +107,81 @@ as no better than no injection, and the wall-clock / prompt-count cadence was
 never validated. Only the concrete-candidate router hint — the one shape the
 A/B favored — survives.
 
+## Agent-launch check (observe by default)
+
+A PreToolUse hook on `Agent` (`hooks/check_agent_launch.py`) looks at one thing:
+whether the launch names both a `model` and an `effort`. A launch with no `model`
+takes the one its agent definition names, then `CLAUDE_CODE_SUBAGENT_MODEL`, then
+the session's: a choice nobody made for that task. A field that is absent, blank or
+not a string counts as missing.
+
+| `mode` | A launch with a missing field |
+|---|---|
+| `observe` (default) | runs, and one line goes to the log |
+| `deny` | is refused with a reason that names the missing fields, and is logged |
+| `off` | runs, and nothing is written |
+
+The switch is a policy file and not an environment variable. The owner of the
+machine writes `~/.config/model-routes/policy.toml` (`MODEL_ROUTES_POLICY` names
+another file, and `$XDG_CONFIG_HOME` replaces `~/.config`):
+
+```toml
+[hook]
+mode = "deny"
+exempt_agent_types = ["fork", "my-pinned-agent"]
+```
+
+- **Exempt types** pass in every mode and are not logged. The default list is
+  `fork`, which inherits the session's model and ignores an override. A list in the
+  file replaces the default, so keep `fork` in it. List an agent type whose own
+  definition pins its model: the hook does not read agent definitions. A launch
+  with no agent type counts as `general-purpose`.
+- **The routes file**, when there is one, can set the same two keys in its
+  `policy.hook` block; the machine's own policy file wins, key by key.
+- **Plain form only.** The hook reads the table with a small line reader, so each
+  key stays on one line, as above. A value it cannot read makes the decision
+  `observe`, with a `note` in the log: it refuses nothing on a policy it misread.
+  The same holds when `MODEL_ROUTES_POLICY` or `MODEL_ROUTES_FILE` names a file that
+  does not exist; the path is used as written, so `~` in it is not expanded.
+  A file that holds a triple quote anywhere, or an escape in a table or top-level
+  name, counts as unreadable. The hook judges the `[hook]` table alone, so a file
+  that is broken elsewhere can still say `deny`.
+- **The log** is `launch-hook.jsonl` in `~/.local/state/model-routes/`
+  (`MODEL_ROUTES_STATE` names another folder, and `$XDG_STATE_HOME` replaces
+  `~/.local/state`): the time, the mode, the decision, the missing fields, the agent
+  type (80 characters at most, unusual ones replaced by `_`) and the session id, and
+  no text of the prompt. Launches made at once take turns through
+  `launch-hook.jsonl.lock` beside it. The log has no size cap and may be deleted.
+
+Limits. Claude Code reads exit 2 of a PreToolUse command as a refusal, so the
+registered command is built to exit 0 when the check itself fails. Measured with uv
+0.13.5 on Windows, it does so with a broken `uv.toml`, a `required-version` that uv
+does not meet, a `.python-version` or `UV_PYTHON` that names an absent interpreter,
+a `UV_ENV_FILE` that names an absent file, a broken `.venv` in the project folder,
+and a missing script.
+
+Any error of uv itself before it starts Python still ends in exit 2, and that blocks
+every `Agent` launch in any mode. For example, measured in the same setting:
+`UV_CONFIG_FILE` names a file that is missing or is not TOML, `UV_CACHE_DIR` names a
+plain file, `VIRTUAL_ENV` names an environment whose base Python is gone, or no
+interpreter meets the version asked for (here, Python 3.8 or later). An option uv
+does not know ends the same way, so the hook needs uv 0.4.30 or later, the first
+with `--no-env-file`.
+
+A logged launch waits up to 2 seconds for its turn at the log, and the hook takes at
+most 10 seconds before Claude Code stops it. The hook does not watch `Workflow`, so
+an agent a workflow starts is not checked. `deny` needs a Claude Code whose Agent
+tool takes `effort` (2.1.292 or later); with an older one, leave the mode at
+`observe`.
+
 ## Removed hooks
 
 0.18.0 removed the PreToolUse spawn-routing hint and the SubagentStop
 verification gate, together with their opt-out and arming variables; the
 CHANGELOG entry for that release gives the evidence. An installed copy keeps
-the old hooks until it updates.
+the old hooks until it updates. The agent-launch check is not that hint again: its
+trigger is an absent field of the call and not a reading of its text, and it does
+not watch `Workflow`.
 
 ## Register linter
 

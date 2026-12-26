@@ -1,6 +1,31 @@
 {
-  "description": "One hook. UserPromptSubmit runs the lexical dispatch router (router_rules.json) over a substantive human prompt and injects a short <toolkit-dispatch> block naming at most two candidate skills; ON by default and silent on no match; opt out with HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0, or disable the router (and thus the hook) with HUMBLEPOWERS_DISPATCH_ROUTER=0. See the plugin README for the opt-outs; read the router telemetry back with `inject_dispatch.py --health`.",
+  "description": "Entry points: the dispatch router and the agent-launch check. UserPromptSubmit runs the lexical dispatch router (router_rules.json) over a substantive human prompt and injects a short <toolkit-dispatch> block naming at most two candidate skills; ON by default and silent on no match; opt out with HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0, or disable the router (and thus the hook) with HUMBLEPOWERS_DISPATCH_ROUTER=0; read the router telemetry back with `inject_dispatch.py --health`. PreToolUse on Agent looks for a launch whose call has no `model` or no `effort`: hook.mode in the model-routes policy file is `observe` by default, which appends a line to launch-hook.jsonl under the model-routes state folder and lets the launch run; `deny` refuses it with a reason that names the missing fields; `off` does nothing. Agent types in hook.exempt_agent_types (default: fork) pass, and a policy value the hook cannot read counts as `observe`. See the plugin README for both.",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv",
+            "args": [
+              "run",
+              "--no-config",
+              "--no-env-file",
+              "--no-project",
+              "--python",
+              ">=3.8",
+              "--",
+              "python",
+              "-c",
+              "import sys\ntry:\n    sys.path[:] = [p for p in sys.path if p]\n    import runpy\n    runpy.run_path(sys.argv[1], run_name='__main__')\nfinally:\n    sys.exit(0)\n",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/check_agent_launch.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
