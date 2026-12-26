@@ -11,10 +11,15 @@ three checks at the arm, and adds the two properties that make it a usable
 experimental arm rather than merely a valid file: it may not grow the body it is
 being compared against, and its description must be byte-identical to the
 shipped one, because the contrast under test is the body diff alone.
+
+It also checks whether the arm is stale. A shipped body that is no longer the one
+the arm was built from does not fail the suite, since the plugin is free to move;
+a README that does not say so does.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -50,6 +55,21 @@ CANDIDATE_ROWS = (
     '| Doc/report claim accurate |',
 )
 
+# The shipped body this arm was built from (commit 3601096): its digest and the claims
+# of its table. Both move only when the arm is rebuilt from the shipped body.
+BUILT_FROM_SHA256 = '6f07a57f1c87bf967a5c5a628c1924783e64a39737eede14a28a70917bbaa68e'
+BUILT_FROM_CLAIMS = (
+    'Tests pass',
+    'Linter clean',
+    'Build succeeds',
+    'Bug fixed',
+    'Regression test works',
+    'Delegated work done',
+    'Requirements met',
+    'Artifact ships right',
+)
+STALE_MARK = '**Stale: rebuild before running.**'
+
 
 def _text(path: Path) -> str:
     return path.read_text(encoding='utf-8')
@@ -57,6 +77,13 @@ def _text(path: Path) -> str:
 
 def _description(path: Path) -> str:
     return _text(path).split('---', 2)[1]
+
+
+def _shipped_claims() -> list[str]:
+    """The first cell of each row of the shipped table, without its parenthesis."""
+    table = _text(SHIPPED).split('## What claims require', 1)[1].split('\n## ', 1)[0]
+    rows = [line for line in table.splitlines() if line.startswith('| ')]
+    return [row.split('|')[1].split('(')[0].strip() for row in rows[1:]]
 
 
 def test_candidate_does_not_grow_the_body_it_is_compared_against():
@@ -113,14 +140,34 @@ def test_the_candidate_rows_are_present():
 
 
 def test_nothing_leaked_into_the_shipped_skill():
-    """V3-V7 ship only once their obligations discharge. Until then the plugin's
-    body stays where it was, and this is what says so out loud."""
+    """V3-V7 ship only once their obligations discharge. This looks for the three
+    candidate rows by label; a row the plugin gained on its own is the business of
+    test_the_readme_names_each_row_shipped_without_a_reading."""
     shipped = _text(SHIPPED)
     leaked = [r for r in CANDIDATE_ROWS if r in shipped]
     assert not leaked, f'candidate rows are in the shipped body without their proof: {leaked}'
     assert 'references/non-vacuity.md' not in shipped, (
         'the displacement landed in the shipped body before X1 discharged'
     )
+
+
+def test_the_readme_says_whether_the_arm_is_stale():
+    """The contrast is the body diff only while the shipped body is the one the arm
+    was built from. The mark is in the README exactly when that has stopped holding."""
+    body = _text(SHIPPED).split('---', 2)[2]
+    stale = hashlib.sha256(body.encode('utf-8')).hexdigest() != BUILT_FROM_SHA256
+    marked = STALE_MARK in _text(ARM / 'README.md')
+    assert marked == stale, f'arm stale: {stale}; README marks it stale: {marked}'
+
+
+def test_the_readme_names_each_row_shipped_without_a_reading():
+    """A row on a rigid skill owes a false-positive reading, whoever adds it. One the
+    shipped table gained since the arm was built is named in the README as owing it."""
+    claims = _shipped_claims()
+    assert claims, 'no row read from the shipped table'
+    readme = ' '.join(_text(ARM / 'README.md').split())
+    unnamed = [c for c in claims if c not in BUILT_FROM_CLAIMS and f'"{c}"' not in readme]
+    assert not unnamed, f'shipped rows the README does not name: {unnamed}'
 
 
 if __name__ == '__main__':
