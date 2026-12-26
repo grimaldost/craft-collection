@@ -251,7 +251,9 @@ def test_a_courtesy_is_not_an_ask():
     for text in (
         'Me avise se quiser mais detalhes.',
         'Let me know if you want more detail.',
-        'Let me know if the docs need more examples.',
+        'Me avise se tiver alguma dúvida.',
+        'Let me know if you have any questions.',
+        'Me avise se você quiser que eu detalhe.',
         'Se você quiser, detalho a segunda parte.',
     ):
         with rig() as r:
@@ -265,7 +267,12 @@ def test_a_request_beside_or_inside_a_courtesy_is_an_ask():
         'Preciso do seu ok para apagar o índice antigo; me avise se houver dúvida.',
         'Approval needed: delete the old index tonight, let me know if not.',
         'Let me know if I should merge pull request 214.',
+        'Let me know if we should merge pull request 214.',
+        'Let me know if I can delete the old index.',
+        'Let me know if you approve the release.',
         'Me avise se devo juntar o PR 214.',
+        'Me avise se podemos mesclar.',
+        'Me avise se você aprova a release.',
         'Me avise quando o instalador terminar.',
     ):
         assert _still_listed(text), text

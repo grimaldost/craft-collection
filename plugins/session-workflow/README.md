@@ -230,7 +230,7 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `Withdrawn (<the ask>): <reason>` take an ask off; one that fits two asks equally, or
   none, closes nothing, and the ask is owed again in the next round. The labels are also
   read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading above its items
-  and a courtesy ("let me know if you want ...") are not asks; "let me know if I should ..."
+  and a courtesy ("let me know if you want ...") are not asks; "let me know if we should ..."
   is one. The detector guesses, and in a doubt it keeps the sentence, since a lost request
   costs more than a line. So one that asks nothing can enter the list: a `Withdrawn` line
   takes it off, as it does any ask. More than a day after the last owner-typed prompt, each

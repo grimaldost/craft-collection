@@ -147,10 +147,11 @@ tagged.
   once, and the style says to leave its question unchanged. The words compared are those of
   three letters or more and numbers, and bold, list markers and item numbers are not part of
   an ask. A pending-list heading above its items, one that says "none", and a courtesy
-  ("let me know if you want ...", "me avise se ...", "se você quiser") are not asks;
-  "let me know if I should ..." is one. A false ask leaves only by a `Withdrawn` line. The
-  gate stays in observe mode by default, and a ledger of an earlier version loads without
-  the headings and courtesies it had listed.
+  ("se você quiser", or "let me know if" or "me avise se" before a short list of words such
+  as "you want", "anything" or "houver") are not asks; any other "let me know" is one. A
+  false ask leaves only by a `Withdrawn` line. The gate stays in observe mode by default,
+  and a ledger of an earlier version loads without the headings and courtesies it had
+  listed.
   Taken out: the reset of the list at an owner-typed prompt, the limit of ten asks a
   message, and two shared words as proof that two asks are the same.
 - **The anchor reference states facts with their source, one line per track and one line

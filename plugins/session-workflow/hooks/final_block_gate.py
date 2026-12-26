@@ -104,14 +104,16 @@ _EN_MARK = re.compile(
     re.I,
 )
 _IMPERATIVE = re.compile(
-    r'(\bme avise(?! se\b(?! (devo|posso)\b))|\bme (diga|confirme|responda|mande|passe|d[eê])\b|'  # ascii-ok
+    r'(\bme avise(?! se (voc[eê] )?(quiser|houver|tiver|precisar|preferir|surgir|algo)\b)|'  # ascii-ok
+    r'\bme (diga|confirme|responda|mande|passe|d[eê])\b|'  # ascii-ok
     r'\baguardo (o seu|seu|sua|voc[eê]|a sua)\b|\baguardando (o seu|seu|sua|voc[eê])|'
     r'preciso (do|de) (seu|sua|um) (ok|sim|aval|decisão|decisao|resposta)|'
     r'(diga|responda) (sim|não|nao)\b|\b(com|sem) (o )?seu (sim|ok|aval)\b|'
     r'quando voc[eê] (disser|der) (sim|ok|o sinal)|(esperando|esperam|aguardam) (por )?voc[eê]|'
     r'fica (com voc[eê]|a seu crit[eé]rio|na sua mão)|'
     r'se (voc[eê]|o senhor|a senhora) (concordar|preferir|aprovar|autorizar|disser|topar)|'
-    r'let me know(?! if\b(?! i should\b))|your call|please confirm|awaiting your|waiting (for|on) your|'
+    r'let me know(?! if (you (want|would like|need|have|prefer)|you.d like|anything|something|there)\b)|'
+    r'your call|please confirm|awaiting your|waiting (for|on) your|'
     r'need your (ok|decision|answer|approval|go-ahead)|tell me (which|whether|if)|pick one|'
     r'choose (one|between)|say (yes|no|go)\b)',
     re.I,
