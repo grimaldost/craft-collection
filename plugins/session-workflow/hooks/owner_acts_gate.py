@@ -11,19 +11,26 @@ user environment variable on a generic go-on ("pode seguir com as
 recomendacoes"). A prose rule against it was in context and lost at the moment of
 choice; this hook is the mechanism.
 
-How. The UserPromptSubmit arm records, per session, the text of the latest
-owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
+How. The UserPromptSubmit arm records, per session, the first 20,000 characters of the
+latest owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
 peer message leaves the record as it was, and so does a prompt an adapter on another
 harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin's data
 directory. A payload whose `toolframe` origin is none of `harness`, `command` and
 `adapter`, or is `harness` or `command` with a prompt that is not text, clears the record
-instead and logs the origin received (never the prompt); a prompt that cannot be stored
-makes the record unreadable in place (`_write_record`) and is logged too. So an
-authorization does not outlive a prompt the gate could not read or store, except when
-every way to change the record fails or the payload names no session: the log line then
-has `cleared` false, and the earlier authorization stands. A Claude Code payload with no
-session, or whose prompt is missing or not text, is ignored without a line. The
-PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
+instead and logs the origin received (never the prompt), and so does a prompt that holds a
+marker of such a message without opening with it, since the owner may be quoting one; a
+prompt that cannot be stored makes the record unreadable in place (`_write_record`) and is
+logged too. An earlier authorization still stands after a newer prompt in these cases:
+
+- every way to change the record fails, or the payload names no session: the log line has
+  `cleared` false, and a Claude Code payload with no session leaves no line;
+- this arm does not start, is killed at the 10 s hooks.json gives it, or gets an input it
+  cannot decode; no line says so;
+- the owner's prompt opens with a quoted marker, so it reads as the harness's, or a Claude
+  Code payload's prompt is missing or not text; no line either;
+- two prompt hooks of one session finish out of order: the older prompt can be the one kept.
+
+The PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
 finds four families of act:
 
 1. a write to the governed `CLAUDE.md`, `settings.json` or `settings.local.json`
@@ -103,8 +110,11 @@ Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe
 every decision is logged and nothing is denied. `0`: off, nothing is read or
 written. Every decision on a matched act (allow, deny, observe) appends one line
 to `owner-acts-gate/log.ndjson` in the plugin's data directory; the line names the
-family and its key (path, plugin id, variable name, git key), never a value; a reader
-that fails or runs out of time appends one line naming the reader and the exception's
+family and its key (path, plugin id, variable name, git key) and, for an allowed act, only
+the words of the owner's sentence that name the object (`_logged_names`), never a value,
+with one exception: an option's value that the reader takes for the name, as in
+`setx /p <password> ...`. The session's record, under `prompts/`, holds the prompt itself. A
+reader that fails or runs out of time appends one line naming the reader and the exception's
 type. Output is UTF-8 whatever the console codepage and whatever the characters (a lone
 surrogate is written as its escape). Every path exits 0 and a failure prints nothing: a
 hook must not break a session.
@@ -133,9 +143,9 @@ _STARTED = _clock()  # the hook process's start, as near as this module can see 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from governed_home import GOVERNED_FILES, governed_home
-    from prompt_kind import is_owner_typed
+    from prompt_kind import SYNTHETIC_MARKERS, SYNTHETIC_PREFIXES, is_owner_typed
 except Exception:  # a partial install fails open: the hook does nothing at all
-    GOVERNED_FILES = ()
+    GOVERNED_FILES = SYNTHETIC_MARKERS = SYNTHETIC_PREFIXES = ()
 
     def governed_home(environ=None):  # type: ignore[no-redef]
         raise RuntimeError('governed_home.py is missing')
@@ -1707,7 +1717,8 @@ def _safe_session(session_id: object) -> str:
     """The session's file name: the id itself when it can be one (every Claude Code id is a
     UUID), otherwise the id altered and cut, `~` and a short hash of the whole id, so that two
     ids do not share a record. No unaltered id holds a `~`. Two unaltered ids that differ only
-    in case still share one where the file system ignores case."""
+    in case still share a file where the file system ignores case; `_read_record` takes only
+    the session's own."""
     text = str(session_id or 'unknown')
     safe = re.sub(r'[^A-Za-z0-9._-]', '_', text)[:80]
     if safe == text:
@@ -1807,7 +1818,8 @@ def _read_record(session_id: object) -> dict | None:
         data = json.loads(prompt_path(session_id).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    own = isinstance(data, dict) and data.get('session_id') == str(session_id)
+    return data if own else None
 
 
 def recorded_prompt(session_id: object) -> str | None:
@@ -1831,8 +1843,11 @@ MAX_ORIGIN_CHARS = 60
 
 def origin_shown(payload: dict) -> str:
     """The prompt origin a payload carries, as one short line for the log and the refusal:
-    the value as JSON text, `(missing)`, or `(toolframe is <type>)`; never the prompt."""
-    extension = payload.get('toolframe')
+    the value as JSON text, `(missing)`, `(toolframe is <type>)`, or `(no toolframe)` for a
+    Claude Code payload; never the prompt."""
+    if 'toolframe' not in payload:
+        return '(no toolframe)'
+    extension = payload['toolframe']
     if not isinstance(extension, dict):
         return f'(toolframe is {type(extension).__name__})'
     if 'prompt_origin' not in extension:
@@ -1916,13 +1931,26 @@ def handle_prompt_submit(payload: dict) -> None:
             )
 
 
+# What a prompt from Claude Code itself opens with, after its reminder blocks. The last one is a
+# heading that Claude Code put before the `Background` marker of two spawned sessions.
+_HARNESS_OPENINGS = (
+    *SYNTHETIC_PREFIXES,
+    *SYNTHETIC_MARKERS,
+    'Task (from the session that started this one)',
+)
+
+
 def _unread_reason(origin: str | None, prompt: object) -> str | None:
-    """Why the gate cannot read a prompt from another harness as the owner's or as not the
-    owner's, or None when it can. A Claude Code payload has no origin and is never unread."""
+    """Why the gate cannot tell whether a prompt is the owner's, or None when it can. A marker
+    of `prompt_kind` that does not open the prompt may be the owner quoting a message."""
     if origin == UNRECOGNIZED_ORIGIN:
         return 'origin not recognized'
     if origin in ('harness', 'command') and not isinstance(prompt, str):
         return 'prompt is not text'
+    if origin != 'adapter' and isinstance(prompt, str) and not is_owner_typed(prompt):
+        body = _REMINDER.sub('', prompt).strip()
+        if body and not body.startswith(_HARNESS_OPENINGS):
+            return 'a marker does not open the prompt'
     return None
 
 
@@ -1998,6 +2026,21 @@ def deny_reason(denied: list[Act], discarded: str | None = None) -> str:
     return ' '.join(lines)
 
 
+# Where a name itself holds a value: a URL's user and password, and `=` with what follows it.
+_VALUE_IN_NAME = re.compile(r'(?<=://)[^/]*@|=.*', re.S)
+
+
+def _logged_names(act: Act, sentence: str | None) -> dict[str, str | None]:
+    """The log line's `key`, and as its `sentence` only the words that name the act's object:
+    what stands before or after them may be a value the owner typed."""
+    names = {'key': act.key, 'sentence': None}
+    if sentence:
+        norm = fold(sentence).strip()
+        start, end = _object_spans(act, norm, sentence)[0]
+        names['sentence'] = norm[start:end]
+    return {k: v and _VALUE_IN_NAME.sub('', v) for k, v in names.items()}
+
+
 class _Decisions:
     """Decides acts against the recorded prompt, read once and only when an act needs it, and
     gathers one log line per act for `flush` to append in one write."""
@@ -2039,11 +2082,10 @@ class _Decisions:
                     'tool': self.tool_name,
                     'family': act.family,
                     'arm': act.arm,
-                    'key': act.key,
+                    **_logged_names(act, sentence),
                     'decision': decision,
                     'would': would,
                     'mode': self.mode,
-                    'sentence': sentence,
                     'recorded_prompt': prompt is not None,
                 }
             )

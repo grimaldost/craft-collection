@@ -230,7 +230,7 @@ def test_a_sentence_naming_the_claude_md_edit_allows_only_the_edit():
         _denied(box.bash('setx FOO 1'))
         entries = box.log()
         assert [e['decision'] for e in entries] == ['allow', 'deny', 'deny'], entries
-        assert entries[0]['sentence'] == 'pode editar o CLAUDE.md', entries[0]
+        assert entries[0]['sentence'] == 'claude.md', entries[0]
 
 
 def test_negated_conditional_purpose_and_question_sentences_deny_the_edit():
@@ -538,7 +538,45 @@ def test_a_unicode_owner_prompt_is_read_as_utf8():
     with tmp:
         box.prompt('pode definir a vari\u00e1vel de ambiente FOO \u2192 1')
         _allowed_silently(box.bash('setx FOO 1'))
-        assert box.log()[0]['sentence'].startswith('pode definir a vari\u00e1vel'), box.log()
+        assert box.log()[0]['sentence'] == 'variavel de ambiente', box.log()
+
+
+def test_the_log_never_holds_a_value_typed_beside_the_name_of_the_act():
+    """The owner's sentence, and the command, may hold the value of the variable or of the git
+    key: before the name, after it, or inside the word the reader takes for the name."""
+    typed = 'S3gr3do-123'
+    calls = (
+        (f'pode definir a vari\u00e1vel PROBE_KEY com o valor {typed}', f'setx PROBE_KEY {typed}'),
+        (f'grave {typed} em PROBE_KEY', f'setx PROBE_KEY {typed}'),
+        (f'grave {typed} na vari\u00e1vel de ambiente PROBE_KEY', f'setx PROBE_KEY {typed}'),
+        (f'defina PROBE_KEY={typed}', f'setx PROBE_KEY={typed}'),
+        (
+            f'altere o git config: http.extraHeader com {typed}',
+            f'git config --global http.extraHeader {typed}',
+        ),
+        (
+            'pode alterar o git config',
+            f'git config --global url.https://u:{typed}@example.com/.insteadOf x',
+        ),
+        (
+            f'pode adicionar https://u:{typed}@example.com/m no claude plugin',
+            f'claude plugin marketplace add https://u:{typed}@example.com/m',
+        ),
+        (f'adicione {typed} no CLAUDE.md, no fim do arquivo', None),
+    )
+    for sentence, command in calls:
+        for mode in (None, 'observe'):
+            tmp, box = _sandbox(mode=mode, inproc=True)
+            with tmp:
+                box.prompt(sentence)
+                act = (box.bash, command) if command else (box.edit, box.home / 'CLAUDE.md')
+                _allowed_silently(act[0](act[1]))  # the line carries what authorized it
+                box.prompt(GO_ON)
+                act[0](act[1])  # denied, or observed: the line carries the act alone
+                assert [e['would'] for e in box.log()] == ['allow', 'deny'], box.log()
+                assert box.log()[0]['sentence'], box.log()
+                kept = json.dumps(box.log(), ensure_ascii=False)
+                assert typed.lower() not in kept.lower(), kept
 
 
 def test_a_deny_with_a_character_outside_cp1252_reaches_a_cp1252_stdout():
@@ -2706,6 +2744,7 @@ if __name__ == '__main__':
     test_a_shell_write_to_a_governed_file_is_observed_not_denied()
     test_no_recorded_owner_prompt_denies()
     test_a_unicode_owner_prompt_is_read_as_utf8()
+    test_the_log_never_holds_a_value_typed_beside_the_name_of_the_act()
     test_a_deny_with_a_character_outside_cp1252_reaches_a_cp1252_stdout()
     test_a_cli_call_without_a_flag_dispatches_on_the_event_name()
     test_acts_found_in_commands()
