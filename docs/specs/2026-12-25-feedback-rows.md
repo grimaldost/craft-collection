@@ -245,8 +245,8 @@ tightening its present prose, with no field, rule or warning lost. `personas-des
 - T331a: one new row, an operation applied (a rebase, merge, upgrade, deploy or data move): it requires the
   end state read back on each target the request named; a success line or exit 0 is not sufficient.
   "Requirements met" is checked against the request in the user's words and the plan.
-- T109a: "Artifact ships right" also covers emitted output (SQL, a generated script or plan), which is run
-  once on its real target; a green suite over a double is not sufficient.
+- T109a: "Artifact ships right" also covers output generated to be run (SQL, a script, a query or infrastructure plan), which is run once: on its
+  real target if that can be undone, else on a throwaway copy or as a dry run; the claim says which, or that it was not run; no row authorizes an operation the user did not ask for; a green suite over a double is not sufficient.
 - What pays for the rows, since the body is at 799 of 800 words: the section "Wording that signals an
   unverified claim" moves to `references/evidence-fabrication.md` (about 39 words with its heading), the end
   of "Boundaries" that repeats the bug-fix rule goes (about 20), and the rest is tighter wording of rules
