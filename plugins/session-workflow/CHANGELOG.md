@@ -32,9 +32,30 @@ tagged.
   temporary folder outside the artifact, the one place where the reviewer brief, which
   still says "Modify nothing", lets a lens write. The table of packs in the skill's body
   names the lens. Nothing was taken out of the pack.
+- **`anchor_inject.py --set-cursor <anchor> [id ...]` rewrites the Cursor in one edit**
+  (T433a): the text on stdin replaces the section, and the same write moves to the end of
+  the TAIL, word for word under a dated heading, each old entry named by id and each old
+  line that belongs to no entry and is not in the new text. An id may be kept and folded
+  at once. It exits 2 with the file unchanged on an empty stdin, a heading, the tail marker
+  or an open code fence in the text, a bullet with no id, an id twice, an unknown id to
+  fold, an old entry neither kept nor folded (two old entries with one id included), or
+  anything to move and no tail marker. Line endings, a byte-order mark and every other byte
+  stay. The new-feature freeze of 0.26.0 stands; the owner allowed this arm as an exception.
 
 ### Changed
 
+- **One line shape for a Cursor entry, in any language** (T301a): a top-level bullet that
+  opens with its id in brackets, `- [12] text` for a numbered entry and
+  `- [parser] state | next action | who acts` for a live track. `--step` writes it, and
+  the pointer, the count and the fold ranking read it; a track is never offered for
+  folding. An older anchor's `Step N` is read as the number N and the count goes on from
+  it. `--step` now puts its entry above the first top-level bullet, so a nested list in
+  the prose above is not split, and both arms flush the new file to the disk before it
+  replaces the old one. `anchor-spec.md` and `/anchor` teach the one shape. Taken out:
+  the `- Step N:` shape and the unnumbered track line from both texts, and from the
+  reference two asides, on an anchor that cannot be found and on counting the head by
+  hand. The size warning says "no `- [N]` entries to rank" where it said "no `Step N`
+  bullets".
 - **The anchor reference states facts with their source, one line per track and one line
   per item in flight** (T306a, T374a, T311a). In `anchor-spec.md`: a time comes from the
   clock in ISO form, and a fact about external state carries the time and source it was

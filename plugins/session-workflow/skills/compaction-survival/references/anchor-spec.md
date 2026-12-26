@@ -63,17 +63,20 @@ history the cut drops.
 It holds the **newest two steps** in a run with one track. Older ones fold into
 the TAIL at each phase boundary.
 
-Entries are bullets, newest first, each opening with `Step N`; this paragraph and
-`--step` apply to a run with one track. At a step boundary,
-`anchor_inject.py --step <anchor> "<text>"` numbers the entry one past the section's newest
-`Step N` and puts `- Step N+1: <text>` at the top of this section in one atomic edit (it
-does not fold the older entries, and it leaves the frontmatter as it is).
+An entry is a top-level bullet that opens with its id in brackets, plus its indented
+lines. With one track, entries are numbered, newest first: `- [N] <text>`. With
+several, the Cursor holds one line per track,
+`- [<track>] <state> | <next action> | <who acts>`, the next to act first, since the
+pointer printed for another session shows that line only; the story of each goes to
+the TAIL. A number is history that can be folded, a one-word track name is not. An
+older `Step N` is read as N.
 
-In a run with several tracks the Cursor holds one line per track (track, state,
-next action, who acts), and the story of each goes to the TAIL. A track line
-carries no `Step N`: the script reads a numbered entry as history that can be
-folded, which a live track is not. The pointer it prints for another session
-shows the first track line only, so the track that acts next is written first.
+`anchor_inject.py --step <anchor> "<text>"`, for a run with one track, puts
+`- [N+1] <text>` on top in one atomic edit, and folds nothing.
+
+`anchor_inject.py --set-cursor <anchor> [id ...]` replaces the section with stdin and, in
+the same write, moves to the TAIL each old entry named by id and each old line with no
+id that the new text does not repeat. An old entry neither kept nor named is refused.
 
 A time comes from the clock and is written in ISO form. A fact about external
 state, another session's included, carries the time and the source it was read
@@ -90,7 +93,7 @@ before the first action: a compaction dropped their bodies.
 They run somewhere they were not authored, so write them in **absolute paths**:
 a relative command does not fail after a restart, it succeeds in the wrong
 place. Record the anchor's own absolute path where the environment surfaces it
-next turn — an anchor that cannot be found is no anchor.
+next turn.
 
 ### Invariants
 
@@ -153,8 +156,8 @@ the anchor's age, and the log record still reads `stale: true`. Anchor-less sess
 nothing.
 
 Each write of an open anchor through Write, Edit or MultiEdit records the writing
-session in `.claude/anchors/.owners.json` (filename to session id; `--step` leaves
-the record as it is, and a rename to `*.closed.md` drops the entry). Among anchors
+session in `.claude/anchors/.owners.json` (filename to session id; `--step` and
+`--set-cursor` leave it as it is, and a rename to `*.closed.md` drops the entry). Among anchors
 that are anchor-shaped, not done and not parked, one the starting session wrote
 last ranks first, ahead of a newer one, so two tracks sharing a directory each get
 their own back. A session with a session id that wrote none of the open anchors, a
@@ -181,8 +184,7 @@ python <plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <
 
 It prints the head's size in characters (the unit the hook spends) against the
 budget, the cursor section it would reserve, and the sections that would drop
-at the current size. That number is not
-countable by hand reliably.
+at the current size.
 
 A file in `anchors/` is treated as an anchor when it carries a
 `format: anchor/...` frontmatter line or a cursor section. One with neither is

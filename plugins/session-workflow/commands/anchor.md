@@ -74,10 +74,11 @@ motivated this).
      rule that must never be broken belongs in a hook that enforces it, not in
      the anchor.
    - **Cursor** — done / in progress / the single next action. This is the
-     load-bearing section; make it current, not aspirational. Number the
-     entries `- Step N: ...`, newest first, with one track. With several tracks,
-     one unnumbered line each, next to act first. Times are ISO, from the clock;
-     external facts carry time and source. Shapes:
+     load-bearing section; make it current, not aspirational. With one
+     track, number the entries `- [N] <text>`, newest first. With several, one
+     line each, `- [<track>] <state> | <next action> | <who acts>`, next to act
+     first. Times are ISO, from the clock; external facts carry time and source.
+     Shapes:
      `<this-plugin>/skills/compaction-survival/references/anchor-spec.md`.
    - **Resume steps** — how a cold reader re-orients: read this file, verify
      the real state, continue from the cursor. Keep them idempotent, in
@@ -119,7 +120,11 @@ before stepping away, before an irreversible move.
 
 Between snapshots, when only a step boundary moved, one edit does both halves of it:
 `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --step <the anchor> "<what moved>"`
-numbers the entry one past the Cursor's newest `Step N` and puts `- Step N: <what moved>` first in
-the Cursor section, atomically, then prints the head's size. It does not fold older entries; do that
-at the phase boundary. `--step` applies to a run with one track. The frontmatter holds no step
-counter.
+puts `- [N] <what moved>`, one past the Cursor's newest number, first in the Cursor section,
+atomically, then prints the head's size. It does not fold older entries. `--step` applies to a run
+with one track. The frontmatter holds no step counter.
+
+At a phase boundary, or with several tracks, `--set-cursor <the anchor> [id ...]` replaces the whole
+Cursor with the text on stdin. In the same write it moves below the marker the old entries named by
+id and every old line with no id that the new text does not repeat. An old entry neither kept nor
+named is refused, with the file unchanged.
