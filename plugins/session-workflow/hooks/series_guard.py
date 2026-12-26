@@ -1,9 +1,10 @@
 """Series guard: a second `gh pr create` in one repository and session names its series,
-and a Bash command does not open with a `cd` out of the session's start folder.
+and a Bash command that opens with a `cd` out of the session's start folder is logged, or
+denied on request.
 
     python series_guard.py --post-tool-use   # PostToolUse on Bash|PowerShell: record a created PR
     python series_guard.py --pre-tool-use    # PreToolUse on Bash|PowerShell: deny an undeclared
-                                             # second, or a leading cd that leaves
+                                             # second; judge a leading cd that leaves
 
 Why. The owner's rule is that a series of two or more PR-sized changes goes through
 keel's Definition of Ready and runs with convoy's gate as the judge of each change.
@@ -39,19 +40,28 @@ create ...`. Every decision on a create appends one line, with no command text, 
 
 The leading `cd`. In the Bash tool a `cd` outside parentheses can become the folder of the
 session's later commands. The PreToolUse arm reads each `cd` that opens a call named `Bash`, in
-turn, and denies the call at the first that leaves the start folder: the first `cwd` of the
-session's transcript, else the payload's `cwd`. The reason names the forms that work,
+turn, and stops at the first that leaves the start folder: the first `cwd` of the
+session's transcript, else the payload's `cwd`. It logs that call, and denies it only when
+`SESSION_WORKFLOW_LEADING_CD_GUARD=deny`; the reason then names the forms that work,
 `git -C <folder> ...` and `( cd <folder> && <command> )`. A relative target resolves against
 the folder the previous `cd` reached, first the payload's `cwd`. A target inside the payload's
-`cwd` passes too, so a session the harness moved is not denied in its new folder. Folders are
+`cwd` passes too, so a session the harness moved is not judged in its new folder. Folders are
 compared by whole names, as written and after links are resolved, and inside by either reading
 passes. These pass as well: a target the text does not give (`cd -`, a variable other than
 HOME, a substitution, a pattern), `cd` alone, and a `cd` that runs in a subshell and so moves
 nothing (parentheses, a pipeline, a list that ends in `&`, a call with `run_in_background`).
-Accepted misses: a `cd` after any other command (`set -e; cd <elsewhere>`), and a link inside
-the start folder that leads out. A denial appends one line to the same log, with `rule` set to
-`leading-cd` and no path. A command with no leading `cd` costs one regular expression; the
-transcript is read only when a leading `cd` leaves the payload's `cwd`.
+A call made inside a subagent, whose payload has an `agent_id`, passes and is not logged: a
+`cd` there does not outlive its call. Accepted misses: a `cd` after any other command
+(`set -e; cd <elsewhere>`), and a link inside the start folder that leads out. Known false
+match: a background list that holds a `case` (`cd <elsewhere> && case ... esac &`). Each match
+appends one line to the same log, with `rule` set to `leading-cd` and no path; its session and
+time find the call in the transcript, where the next `cwd` says whether the folder moved. A
+command with no leading `cd` costs one regular expression; the transcript is read only when a
+leading `cd` leaves the payload's `cwd`.
+
+Why it observes. Replayed over 253 recorded sessions, the rule matched 3,480 of 31,335 Bash
+calls, and 999 of those had moved the session's folder: a match does not yet predict the harm
+well enough to refuse the call.
 
 Calls from another harness. Both arms read the call through `tool_call.read_call`, which
 keeps the reading by Claude Code's names (`Bash` in bash, `PowerShell` in PowerShell) and reads
@@ -69,10 +79,12 @@ Boundary. The hooks see the session that loads the plugin: a subagent's calls ca
 its parent's `session_id` and count with it, a separate `claude -p` process counts on
 its own, and workers under convoy's config isolation load no plugin hooks.
 
-Gate: `SESSION_WORKFLOW_SERIES_GUARD`, one switch for both rules. Unset or any other
-value: on. `observe`: log the would-be deny and print nothing. `0`: off, nothing is read
-or written. Every path exits 0, and an unreadable payload prints nothing: a hook must not
-break a session.
+Gates. `SESSION_WORKFLOW_SERIES_GUARD`, the script's own: unset or any other value, on;
+`observe`, log the would-be deny and print nothing, for both rules; `0`, off, nothing is read
+or written by either rule. `SESSION_WORKFLOW_LEADING_CD_GUARD`, for the leading `cd` alone:
+unset, `observe` or any other value, log `observe-deny` and print nothing; `deny`, refuse;
+`0`, off. Every path exits 0, and an unreadable payload prints nothing: a hook must not break
+a session.
 """
 
 from __future__ import annotations
@@ -98,6 +110,7 @@ except Exception:  # without the shared reader, Claude Code's names are read as 
     read_call = None
 
 GATE = 'SESSION_WORKFLOW_SERIES_GUARD'
+LEADING_CD_GATE = 'SESSION_WORKFLOW_LEADING_CD_GUARD'
 STATE_SUBDIR = 'series-guard'
 LOG_NAME = 'log.ndjson'
 SHELL_TOOLS = {'Bash': 'bash', 'PowerShell': 'powershell'}
@@ -139,6 +152,17 @@ def mode() -> str:
     if os.environ.get(GATE) == 'observe':
         return 'observe'
     return 'on'
+
+
+def leading_cd_mode(series_mode: str) -> str:
+    """off | observe | deny, for the leading-cd rule. Unset or unknown is observe, and it
+    denies only while the script's own gate is on."""
+    own = os.environ.get(LEADING_CD_GATE)
+    if own == '0' or series_mode == 'off':
+        return 'off'
+    if own == 'deny' and series_mode == 'on':
+        return 'deny'
+    return 'observe'
 
 
 def _state_dir() -> Path:
@@ -651,13 +675,16 @@ def _ends_in_background(rest: Iterable[Statement], operator: str) -> bool:
 
 def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
     """(the folder reached, the start folder) of the first leading `cd` of a Bash call that
-    leaves the start folder, or None when none does."""
+    leaves the start folder, or None when none does or the call is a subagent's."""
     tool_input = payload.get('tool_input')
     if payload.get('tool_name') != 'Bash' or not isinstance(tool_input, dict):
         return None
     command = tool_input.get('command')
     if not isinstance(command, str) or tool_input.get('run_in_background') is True:
         return None
+    agent = payload.get('agent_id')
+    if isinstance(agent, str) and agent:
+        return None  # a `cd` made inside a subagent does not outlive its call
     cwd = _cwd(payload)
     start: Path | None = None
     here = before = cwd  # the folder reached, and the one the last `cd` left from
@@ -879,9 +906,9 @@ def deny_reason(key: str, prs: list[str], why: str) -> str:
 
 
 def handle_pre_tool_use(payload: dict) -> dict | None:
-    """Deny a leading `cd` that leaves the start folder, then a create in a repository this
-    session already holds a recorded PR in. In observe mode the first rule logs its line and
-    the second still runs.
+    """Judge a leading `cd` that leaves the start folder, then deny a create in a repository
+    this session already holds a recorded PR in. Unless the first rule denies, it logs its
+    line and the second still runs.
 
     A command read in one dialect, as every Claude Code call is, writes each log line as it is
     produced. A command read in two dialects is denied only when the reading in each dialect
@@ -891,9 +918,10 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
     if current == 'off':
         return None
     session_id = payload.get('session_id')
-    leaving = None
-    with contextlib.suppress(Exception):  # a folder that cannot be read leaves the series rule
-        leaving = leaving_cd(payload)
+    leading, leaving = leading_cd_mode(current), None
+    if leading != 'off':
+        with contextlib.suppress(Exception):  # an unreadable folder leaves the series rule
+            leaving = leaving_cd(payload)
     if leaving is not None:
         log(
             {
@@ -901,10 +929,10 @@ def handle_pre_tool_use(payload: dict) -> dict | None:
                 'event': 'PreToolUse',
                 'tool': 'Bash',
                 'rule': 'leading-cd',
-                'decision': 'deny' if current == 'on' else 'observe-deny',
+                'decision': 'deny' if leading == 'deny' else 'observe-deny',
             }
         )
-        if current == 'on':
+        if leading == 'deny':
             return _deny(leading_cd_reason(*leaving))
     found = _command(payload)
     if not session_id or found is None:

@@ -99,7 +99,8 @@ in observe mode, or it does not ship.** A hook whose gate nobody sets has never
 run, which is worse than an honest line of prose — it looks like enforcement in
 the manifest and is absent in the session. Observe mode is for a heuristic
 trigger: by default it records what it would have done and prints nothing (the
-pending-asks gate below). Opt-outs, and `=on` for an observe-mode hook, go in the `env` block of your settings file
+pending-asks gate and the leading-`cd` rule below). Opt-outs, and the value that makes an
+observe-mode hook act (`=on`, or `=deny` for the leading-`cd` rule), go in the `env` block of your settings file
 (`~/.claude/settings.json` for every project, `<repo>/.claude/settings.json` for
 one):
 
@@ -245,18 +246,25 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   PowerShell as `$env:KEEL_SERIES='v'; gh pr create ...`. Each decision appends one line,
   without the command text, to `series-guard/log.ndjson` in `CLAUDE_PLUGIN_DATA`. A
   subagent counts with its parent session; a separate `claude -p` process counts on its
-  own. The PreToolUse arm also refuses a leading `cd` out of the start folder. In the Bash
-  tool a `cd` outside parentheses can become the folder of the session's later commands, so
-  a command that opens with `cd <folder>` is denied when the folder is outside the one the
-  session started in (the first `cwd` of its transcript, else the payload's `cwd`). Two
-  forms do the same work and move nothing: `git -C <folder> ...`, and
-  `( cd <folder> && <command> )` with the whole command inside the parentheses. A `cd` that
-  stays inside the start folder or the session's current one passes, and so do one that is
-  not the first command, one that runs in the background or in a pipeline, one whose folder
-  the text does not give (`cd "$DIR"`), `cd` alone, and every PowerShell call. A refusal
-  appends one line, without the folder, to the same log. **On by default**; opt out of both
-  rules with `SESSION_WORKFLOW_SERIES_GUARD=0`; `SESSION_WORKFLOW_SERIES_GUARD=observe` logs
-  the would-be deny and prints nothing.
+  own. **On by default**; opt out with `SESSION_WORKFLOW_SERIES_GUARD=0`, which turns off
+  the leading-`cd` rule below too; `SESSION_WORKFLOW_SERIES_GUARD=observe` logs the would-be
+  deny and prints nothing, for both rules.
+- **PreToolUse (Bash), in the series guard's script** — a leading `cd` out of the start
+  folder. In the Bash tool a `cd` outside parentheses can become the folder of the session's
+  later commands, so the rule matches a command that opens with `cd <folder>` when the folder
+  is outside the one the session started in (the first `cwd` of its transcript, else the
+  payload's `cwd`). **Observes by default**: each match appends one line, without the folder,
+  to the series guard's log (`rule` is `leading-cd`, `decision` is `observe-deny`), and
+  nothing is printed. `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes it refuse the call,
+  naming the two forms that do the same work and move nothing: `git -C <folder> ...`, and
+  `( cd <folder> && <command> )` with the whole command inside the parentheses.
+  `SESSION_WORKFLOW_LEADING_CD_GUARD=0` turns this rule off alone. It observes because, over
+  253 recorded sessions, it matched 3,480 of 31,335 Bash calls and only 999 of those had moved
+  the session's folder. A `cd` that stays inside the start folder or the session's current one
+  passes, and so do one that is not the first command, one that runs in the background or in a
+  pipeline, one whose folder the text does not give (`cd "$DIR"`), `cd` alone, a call made
+  inside a subagent, and every PowerShell call. Known false match: a background list that
+  holds a `case`, `cd <folder> && case ... esac &`.
 - **SessionStart / UserPromptSubmit** — governance-change notice: a running session
   hears once that the owner's global `CLAUDE.md` changed. A session reads that file at
   its start, and the supervising session edits it while others keep running, many of

@@ -28,6 +28,7 @@ SCRIPT = PLUGIN / 'hooks' / 'series_guard.py'
 HOOKS_JSON = PLUGIN / 'hooks' / 'hooks.json'
 README = PLUGIN / 'README.md'
 GATE = 'SESSION_WORKFLOW_SERIES_GUARD'
+RULE = 'SESSION_WORKFLOW_LEADING_CD_GUARD'  # this rule's own mode; it observes unless `deny`
 SESSION = 'section-10-0001'
 
 
@@ -37,6 +38,7 @@ class World:
 
     def __init__(self, root: Path):
         self.root = root
+        self.rule: str | None = 'deny'
         self.start = root / 'start'
         self.sub = self.start / 'sub'
         self.spaced = self.start / 'with space'
@@ -64,7 +66,11 @@ class World:
         self.transcript.write_text(''.join(json.dumps(r) + '\n' for r in records), encoding='utf-8')
 
     def env(self, mode: str | None) -> dict:
-        env = {k: v for k, v in os.environ.items() if k not in (GATE, 'PYTHONUTF8', 'KEEL_SERIES')}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in (GATE, RULE, 'PYTHONUTF8', 'KEEL_SERIES')
+        }
         env.update(
             {
                 'PYTHONIOENCODING': 'cp1252',
@@ -76,6 +82,8 @@ class World:
         )
         if mode is not None:
             env[GATE] = mode
+        if self.rule is not None:
+            env[RULE] = self.rule
         return env
 
     def run(self, payload: dict, mode: str | None = None, args: list[str] | None = None) -> str:
@@ -194,6 +202,29 @@ def test_observe_mode_logs_the_refusal_without_the_path_and_prints_nothing():
         entries = [json.loads(line) for line in w.log().splitlines()]
         assert [e.get('decision') for e in entries] == ['observe-deny'], entries
         assert 'elsewhere' not in w.log(), 'the log holds no command text'
+
+
+def test_by_default_the_refusal_is_only_logged():
+    # Most of the calls it would refuse had not moved the folder, so it observes until
+    # its precision is read on real sessions. An unknown value observes too.
+    for rule in (None, 'observe', 'yes'):
+        with world() as w:
+            w.rule = rule
+            assert w.run(w.payload(f'cd {w.elsewhere.as_posix()} && ls')) == '', rule
+            entries = [json.loads(line) for line in w.log().splitlines()]
+            assert [e.get('decision') for e in entries] == ['observe-deny'], (rule, entries)
+            assert 'elsewhere' not in w.log(), 'the log holds no command text'
+    with world() as w:
+        w.rule = '0'
+        assert w.run(w.payload(f'cd {w.elsewhere.as_posix()} && ls')) == '' and not w.log()
+
+
+def test_a_call_from_a_subagent_passes():
+    # A subagent's folder is set back after each call: there is no harm to prevent.
+    with world() as w:
+        payload = {**w.payload(f'cd {w.elsewhere.as_posix()} && ls'), 'agent_id': 'a1b2c3'}
+        assert w.run(payload) == '' and not w.log()
+        assert reason(w.run({**payload, 'agent_id': ''})), 'an empty id is the main session'
 
 
 def test_the_wired_hook_refuses():
@@ -483,6 +514,8 @@ def test_observe_mode_still_runs_the_series_rule():
 
 
 def _guard():
+    for name in (GATE, RULE):
+        os.environ.pop(name, None)
     if str(PLUGIN / 'hooks') not in sys.path:
         sys.path.insert(0, str(PLUGIN / 'hooks'))
     import series_guard
@@ -546,12 +579,71 @@ def test_the_start_folder_is_read_as_the_anchor_script_reads_it():
             assert guard.start_cwd(value) is None and anchor_inject.start_cwd(value) is None, value
 
 
+# ------------------------------------------------ the rule's own mode, subagents
+
+
+def _leading(w: World) -> list[str]:
+    """The decisions the log holds for this rule."""
+    entries = [json.loads(line) for line in w.log().splitlines()]
+    return [e['decision'] for e in entries if e.get('rule') == 'leading-cd']
+
+
+def test_only_deny_refuses_and_the_series_switch_comes_first():
+    cases = {
+        (None, 'DENY'): (False, ['observe-deny']),
+        (None, 'on'): (False, ['observe-deny']),
+        (None, 'deny'): (True, ['deny']),
+        ('observe', 'deny'): (False, ['observe-deny']),
+        ('observe', '0'): (False, []),
+        ('0', 'deny'): (False, []),
+        ('0', None): (False, []),
+    }
+    for (series, rule), expected in cases.items():
+        with world() as w:
+            w.rule = rule
+            text = reason(w.run(w.payload(f'cd {w.elsewhere.as_posix()} && ls'), mode=series))
+            assert (bool(text), _leading(w)) == expected, (series, rule, text, _leading(w))
+
+
+def test_an_observed_cd_leaves_the_series_rule_denying():
+    for rule, logged in ((None, ['observe-deny']), ('0', [])):
+        with world() as w:
+            w.rule = rule
+            created = w.payload('gh pr create -R o/r --fill')
+            created['hook_event_name'] = 'PostToolUse'
+            created['tool_response'] = {'stdout': 'https://github.com/o/r/pull/1', 'stderr': ''}
+            w.run(created, args=[str(SCRIPT), '--post-tool-use'])
+            text = w.refusal(f'cd {w.elsewhere.as_posix()} && gh pr create -R o/r')
+            assert 'KEEL_SERIES' in text and _leading(w) == logged, (rule, text, w.log())
+
+
+def test_only_an_agent_id_that_is_a_non_empty_string_marks_a_subagent():
+    with world() as w:
+        payload = w.payload(f'cd {w.elsewhere.as_posix()} && ls')
+        for value in (None, 7, ['a1b2']):
+            assert reason(w.run({**payload, 'agent_id': value})), value
+        # A main session started with an agent sends `agent_type` alone.
+        assert reason(w.run({**payload, 'agent_type': 'Explore'}))
+        w.rule = None
+        before = w.log()
+        assert w.run({**payload, 'agent_id': 'a1b2'}) == '' and w.log() == before
+
+
+def test_the_known_false_match_is_the_one_the_readme_names():
+    # A `case` in a background list: the `)` of its pattern reads as the end of a group.
+    with world() as w:
+        assert w.refusal(f'cd {w.elsewhere.as_posix()} && case x in x) ls;; esac &')
+    assert '&& case ... esac &' in ' '.join(README.read_text(encoding='utf-8').split())
+
+
 if __name__ == '__main__':
     test_a_leading_cd_out_of_the_start_folder_is_refused_with_the_two_forms()
     test_every_leading_form_that_leaves_is_refused()
     test_the_start_folder_comes_from_the_transcript()
     test_without_a_transcript_the_payload_folder_is_the_start_folder()
     test_observe_mode_logs_the_refusal_without_the_path_and_prints_nothing()
+    test_by_default_the_refusal_is_only_logged()
+    test_a_call_from_a_subagent_passes()
     test_the_wired_hook_refuses()
     test_the_readme_describes_the_refusal()
     test_ordinary_commands_pass()
@@ -577,4 +669,8 @@ if __name__ == '__main__':
     test_the_transcript_is_read_only_when_a_leading_cd_leaves_the_current_folder()
     test_only_the_opening_cds_of_a_command_are_lexed()
     test_the_start_folder_is_read_as_the_anchor_script_reads_it()
+    test_only_deny_refuses_and_the_series_switch_comes_first()
+    test_an_observed_cd_leaves_the_series_rule_denying()
+    test_only_an_agent_id_that_is_a_non_empty_string_marks_a_subagent()
+    test_the_known_false_match_is_the_one_the_readme_names()
     print('ok: a leading cd out of the start folder is refused and ordinary commands pass')
