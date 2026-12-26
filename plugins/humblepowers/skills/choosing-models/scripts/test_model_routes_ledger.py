@@ -53,6 +53,7 @@ class House:
             'MODEL_ROUTES_STATE': str(self.state),
         }
         self.routes(*(routes or [base.route('a')]))
+        self.policy('')
 
     def routes(self, *routes: dict, **over) -> None:
         base.write_json(self.folder / 'routes.json', base.table(*routes, **over))
@@ -444,12 +445,21 @@ def test_record_fills_the_line_and_prints_it():
         assert at('record', '--input', str(path), now=None)[0] == 0
 
 
+def twice(value: dict) -> bytes:
+    """The object as JSON with its first key given a second time."""
+    key = next(iter(value))
+    text = json.dumps(value)
+    return f'{text[:-1]}, {json.dumps(key)}: {json.dumps(value[key])}}}'.encode()
+
+
 def test_record_refuses_what_makes_no_line():
     with house() as at:
         for name, args, given in (
             ('no JSON', [], b'{'),
             ('a list', [], []),
             ('nothing', [], {}),
+            ('a repeated key', [], twice(outcome())),
+            ('a repeated key of a wait', ['--owner-wait'], twice(wait())),
             ('no gate', [], outcome(gate=DROP)),
             ('a verdict not in the list', [], outcome(gate={'verdict': 'ok'})),
             ('an unknown key', [], outcome(prompt='text')),
@@ -634,6 +644,11 @@ def test_verify_exits_2_on_what_it_cannot_read():
             ('nothing', b''),
             ('neither JSON nor TOML', b'{'),
             ('a list', b'[]'),
+            ('a repeated key', twice(good)),
+            (
+                'a block with a repeated key',
+                b"[[model_routes]]\nresponse = '''" + twice(good) + b"'''\n",
+            ),
             ('another object', b'{}'),
             ('another schema', json.dumps({**good, 'schema': 'other/1'}).encode()),
             ('no request', json.dumps(base.without(good, ('request',))).encode()),
@@ -648,6 +663,7 @@ def test_verify_exits_2_on_what_it_cannot_read():
             path.write_bytes(data)
             code, out, err = at('verify', str(path))
             assert (code, out) == (2, b'') and err and err.isascii(), f'{name}: {code} {out} {err}'
+            assert ('repeated' in name) == (b'repeated' in err), f'{name}: {err}'
         code, out, err = at('verify', str(at.folder / 'absent'))
         assert (code, out) == (2, b'') and b'absent' in err, f'{code} {out} {err}'
 

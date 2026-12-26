@@ -1339,6 +1339,8 @@ def recorded_responses(data: bytes) -> list[dict]:
     file. ValueError when there is none, or one that `verify` cannot read."""
     try:
         found = [parse_json(data)]
+    except RepeatedKeyError:
+        raise
     except ValueError:
         found = [parse_json(text.encode('utf-8')) for text in _series_blocks(data)]
     for response in found:
