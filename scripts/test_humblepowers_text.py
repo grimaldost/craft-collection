@@ -6,7 +6,7 @@ references, and neither reads what a rule says.
   asserts or asks about, not only the area's decision records.
 - verification-before-completion, the claims table: a report by any channel
   (T395a), a claim handed on or recorded, an operation applied (T331a) and
-  generated output (T109a) each say what they require. Nothing there authorizes
+  generated output (T109a) each say what they require. Nothing in the skill authorizes
   an operation: a run the user did not ask for stays a proposal, which agrees
   with "Irreversible operations" of data-engineering-discipline.
 - verification-before-completion, the gate: a check that was not run is stated as
