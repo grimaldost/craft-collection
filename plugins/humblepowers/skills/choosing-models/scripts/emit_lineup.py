@@ -52,6 +52,7 @@ RESPONSE_FORMATS = ('governance', 'task')
 FORMATS = TIER_FORMATS + RESPONSE_FORMATS
 RESPONSE_SCHEMA = 'model-routes.response/1'
 SERIES_HARNESS = 'claude-code'
+PREDICTION_ID = re.compile(r'p-[0-9a-z-]{6,40}')
 
 _BLOCK = re.compile(r"^(tier|api_string|harness_alias|available)\s*=\s*(?:'([^']*)'|(\S+))", re.M)
 _REVIEWED = re.compile(r'^last_reviewed\s*=\s*"([^"]+)"', re.M)
@@ -112,6 +113,16 @@ def read_response(source: str) -> str:
     return sys.stdin.read()
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object, refused when a key repeats: ``json`` alone keeps the last value."""
+    table: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in table:
+            raise ResponseError(f'the key {key!a} is given twice in one object')
+        table[key] = value
+    return table
+
+
 def _plain(table: Any, key: str) -> str:
     """``table[key]``, refused unless it is safe inside a TOML string and a comment line."""
     value = table.get(key) if isinstance(table, dict) else None
@@ -127,7 +138,8 @@ def first_candidate(response: Any) -> dict[str, Any]:
 
     A series file holds one model for the whole of a task and its runner launches Claude
     Code, so a first candidate that does not fit is refused. The next one is not taken in
-    its place: that would change the order the response states.
+    its place: that would change the order the response states. ``first_attempt_only`` must
+    be there and false: a response that lost it is refused like one that sets it.
     """
     schema = response.get('schema') if isinstance(response, dict) else None
     if schema != RESPONSE_SCHEMA:
@@ -141,15 +153,17 @@ def first_candidate(response: Any) -> dict[str, Any]:
     if not isinstance(first, dict):
         raise ResponseError('the first candidate is not an object')
     route, harness = first.get('route'), first.get('harness')
-    if first.get('second_reader'):
+    second_reader = first.get('second_reader', False)
+    if second_reader is not False:
         raise ResponseError(
-            f'the first candidate, {route!a}, is marked second_reader: a second reading, '
-            'never the model of a task'
+            f'the first candidate, {route!a}, has second_reader {second_reader!a}, not false; '
+            'a second reading is never the model of a task'
         )
-    if first.get('first_attempt_only'):
+    first_attempt_only = first.get('first_attempt_only', 'absent')
+    if first_attempt_only is not False:
         raise ResponseError(
-            f'the first candidate, {route!a}, is marked first_attempt_only; a series file '
-            'uses the model for every role of a task, repair included'
+            f'the first candidate, {route!a}, has first_attempt_only {first_attempt_only!a}, '
+            'not false; a series file uses the model for every role of a task, repair included'
         )
     if harness != SERIES_HARNESS:
         raise ResponseError(
@@ -163,11 +177,17 @@ def render_response(fmt: str, response: Any) -> list[str]:
     """The lines for the first candidate of ``response``, comment first."""
     first = first_candidate(response)
     request = response.get('request')
-    context = request.get('context') if isinstance(request, dict) else None
+    if not isinstance(request, dict):
+        raise ResponseError('request is not an object')
+    prediction = response.get('prediction_id')
+    if not isinstance(prediction, str) or not PREDICTION_ID.fullmatch(prediction):
+        raise ResponseError(f'prediction_id is {prediction!a}, not {PREDICTION_ID.pattern}')
+    measure, context = request.get('measure'), request.get('context')
     has_ref = isinstance(context, dict) and 'task_ref' in context
     task = f'task {_plain(context, "task_ref")}, ' if has_ref else ''
+    asked = f'role {_plain(measure, "role")}, attempt {_plain(measure, "attempt")}'
     return [
-        f'# choosing-models: prediction {_plain(response, "prediction_id")}, '
+        f'# choosing-models: prediction {prediction}, {asked}, '
         f'{task}resolved at {_plain(response, "resolved_at")}',
         *(['[governance]'] if fmt == 'governance' else []),
         f'model = "{_plain(first, "model")}"',
@@ -181,7 +201,8 @@ def emit_response(fmt: str, source: str | None) -> int:
         print(f'emit-lineup: --format {fmt} needs --response PATH or -', file=sys.stderr)
         return 1
     try:
-        lines = render_response(fmt, json.loads(read_response(source)))
+        response = json.loads(read_response(source), object_pairs_hook=_unique_keys)
+        lines = render_response(fmt, response)
     except OSError as exc:
         print(f'emit-lineup: could not read {source!a}: {type(exc).__name__}', file=sys.stderr)
         return 1
@@ -209,6 +230,18 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(sys.argv[1:] if argv is None else argv)
 
     if args.format in RESPONSE_FORMATS:
+        tier_flags = {
+            '--tier': args.tier,
+            '--resolved-on': args.resolved_on,
+            '--models-toml': args.models_toml,
+        }
+        given = [flag for flag, value in tier_flags.items() if value is not None]
+        if given:
+            print(
+                f'emit-lineup: --format {args.format} reads a response, not {", ".join(given)}',
+                file=sys.stderr,
+            )
+            return 1
         return emit_response(args.format, args.response)
     if args.response is not None:
         print(
