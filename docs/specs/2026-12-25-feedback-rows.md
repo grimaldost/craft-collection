@@ -446,9 +446,9 @@ placeholder names of the present tests.
 - Every later message gives it one line, and no count replaces it: `Still open (since 23 December): delete the old index? I recommend deleting it.` About 160 characters, with any deadline, and a place only if a document or link.
 - Two lines close a decision, once, in the ask's own words: `Answered (<the ask>): "<the reader's words>"` and `Withdrawn (<the ask>): <reason>`.
 - The style shows the labels in English and in Portuguese (`Em aberto (desde 23/12)`, `Respondida`, `Retirada`); other languages get the English ones. The rest is in the reader's language.
-- Several asks are numbered, the number beside the words. The lines end the message: what blocks work now, what leaves a risk open, oldest first.
+- Several asks are numbered: never refer to an ask by its number alone. The lines end the message: what blocks work now, what leaves a risk open, oldest first.
 - After a notice with nothing new, one or two sentences, then the lines. A direct answer, clarifying question or trivial step needs only the lines.
-- When the reader's previous prompt, not one just received, is over a day old by the clock, the next message is the program state, with every open decision in full, once. It is read from branches, pull requests and runs, and the decisions from the session's list and its anchor.
+- When the reader's last message, not one just received, is over a day old by the clock, the next message is the program state, with every open decision in full, once. It is read from branches, pull requests and runs, and the decisions still open in this session from its anchor.
 - A technical choice hard to undo or visible to the reader gets one line, once, when made.
 - A turn reply has no field labels; it says what is not done or verified and when nothing is needed. A code or label coined in the session never stands alone.
 - A closing report is its own document, linked from the message; a series gets one only when asked.
@@ -467,14 +467,14 @@ placeholder names of the present tests.
 | Choices to veto | on the page | one line, until a page exists |
 | Closing | an entry with the reader's words | the two closing lines |
 
-**Rules of the gate.** A word is a content word of three letters or more, or a number, but not the number of a list item. The stop list gains the short function words of both languages: the, and, for, not, now, you, can, may, que, com, por, uma, dos, das.
+**Rules of the gate.** A word is a content word of three letters or more, or a number, but not the number of a list item, in the message or in a parenthesis; a lone number of one or two digits closes nothing. The stop list gains the short function words of both languages: the, and, for, not, now, you, can, may, que, com, por, uma, dos, das.
 
-- Never an ask: a Decisions heading, alone or with "none", and the three exact lines. A list marker, number or bold before the label is ignored; the parenthesis is not empty.
+- Never an ask: a Decisions heading, alone or with "none" after it and no request in the rest of the line; a label that reports a decision as recorded; and the three exact lines. A list marker, number or bold before the label is ignored; the parenthesis is not empty.
 - `Still open` names its ask between the colon and the question mark. It carries the ask it shares most words with; a tie goes to one still owed, then the oldest. A line with a number carries only an ask with that number, if one is listed.
-- Only `Answered` and `Withdrawn` take a decision off the list. They close the ask whose text the parenthesis repeats, else the one ask that has all its words, compared by the first four letters and numbers whole. When two have them, neither closes and the advice names both; with no content word, only the text closes. The list is read as the message found it, before its new asks are recorded. `Answered` needs a quotation and `Withdrawn` a reason. The quotation is not checked: that would mean storing the prompts.
-- In full means the same ask put again, as a question or in words the detector reads as an ask; one question carries one ask. Until the next owner-typed prompt, and never after a gap, the present two-word rule also counts for the rest of the text.
+- Only `Answered` and `Withdrawn` take a decision off the list. They close the ask whose text the parenthesis repeats, else the one ask that has all its words, compared by the first four letters and numbers whole. When two have them, neither closes and the advice names both; a line that fits no ask is named once a round; with no content word, only the text closes. The list is read as the message found it, before its new asks are recorded. `Answered` needs a quotation and `Withdrawn` a reason. The quotation is not checked: that would mean storing the prompts.
+- In full means the same ask put again, as a question or in words the detector reads as an ask; one question carries one ask. Until the next owner-typed prompt, and never after a gap, the present two-word rule, with its words of four letters or numbers, also counts for the rest of the text.
 - Two asks are the same when the text is, or when one holds every word of the other and that is three words or more; they are joined under the longer text.
-- An owner-typed prompt keeps the list, and each ask is owed a line again; one that nothing carries is named once until the next. Only two things leave at it: a list heading, a label with nothing after its colon (with a request there it is an ask), and a courtesy not put as a question: "let me know if", "if you want", "me avise se", "se você quiser".
+- An owner-typed prompt keeps the list, and each ask is owed a line again; one that nothing carries is named once until the next. Only two things leave at it: a list heading, a label with nothing after its colon or spaced dash (with a request there it is an ask), and a courtesy not put as a question: "let me know if", "if you want", "me avise se", "se você quiser".
 - More than 24 hours after the last owner-typed prompt, every ask is owed in full, once: carried so after a notice, it is not asked again at the owner's return.
 - `--health` counts and prints, from a record outside the cap on events: asks answered and withdrawn, headings and courtesies that left, the shorter text of joined asks, and asks cut by the cap of 40 or past the tenth new one of a message. What the console cannot encode is escaped.
 - A hint, in every mode: a sentence that asks nothing and has the first word, two thirds of the words and all the numbers of an ask not carried is logged as `maybe answered`.
@@ -501,10 +501,10 @@ placeholder names of the present tests.
 - The start folder is the first `cwd` in the session's transcript, as `plugins/session-workflow/skills/compaction-survival/scripts/anchor_inject.py:183` `start_cwd` reads it, else the payload's `cwd`. A relative target resolves against the folder the previous `cd` reached, first the payload's `cwd`.
 - Each `cd` that opens the command is read in turn. The first that leaves the start folder refuses the call, whatever follows: `cd ../elsewhere; ls`, `cd <elsewhere> || exit 1`, `cd sub && cd <elsewhere> && ls`. Folders are compared by whole names, so `start-two` is outside `start`, with the system's rule for case, both as written and after links are resolved: inside by either reading passes.
 - A target inside the payload's `cwd` passes too, so a session the harness moved is not refused in its new folder.
-- The reason names both forms: `git -C <folder> ...` and `( cd <folder> && <command> )`.
+- The reason names both forms, with the folder quoted and in forward slashes: `git -C "<folder>" ...` and `( cd "<folder>" && <command> )`, whose closing parenthesis stands on its own line after a heredoc or a comment.
 - A target the text does not give (`cd -`, `cd "$DIR"`, a substitution) passes.
-- The guard's switch covers it: `0` is off, and `observe` logs `observe-deny` and prints nothing. A refusal logs one line, with no path.
-- The plugin README describes the leading `cd` and shows `( cd <folder> && <command> )`; the table in the root README and the description in `hooks.json` name the refusal.
+- It has its own mode, `SESSION_WORKFLOW_LEADING_CD_GUARD`: unset, `observe` or an unknown value logs `observe-deny` and prints nothing, `deny` refuses, `0` is off. `SESSION_WORKFLOW_SERIES_GUARD=0` turns both rules off, and its `observe` keeps this one from refusing. Each logs one line, with no path. A call whose payload has a non-empty `agent_id`, made inside a subagent, passes and logs nothing.
+- The plugin README describes the leading `cd` and shows `( cd "<folder>" && <command> )`; the table in the root README and the description in `hooks.json` name the refusal.
 
 **Stays.** The series rule and its log, which `test_series_guard.py` holds, and its reading of the form in parentheses, which a new guard holds. One existing test changes: `test_keel_series_relative_path_resolves_against_the_cd_directory` expects a leading `cd` to another folder to pass. Three others that `cd` elsewhere in Bash would still see a deny, but from the new rule. All four get a start folder that holds both repositories, so that they keep testing the series rule.
 
@@ -512,9 +512,9 @@ placeholder names of the present tests.
 
 **Risks.** A false refusal costs most. These must pass, and each is a case in the tests: a subshell with or without spaces; `cd` inside the folder, by full or relative path; a quoted path with a space; the start folder itself; a worktree under it; `pushd`; a `cd` that is not leading; PowerShell's `Set-Location` and `cd`; `cd -`; `cd` alone; `cd` in a pipeline, in the background, in `bash -c`, or in quoted or heredoc text. Two traps are in the code to be reused: `:482` skips the empty statement that an opening parenthesis leaves, so the same loop would refuse the subshell the message recommends; and `:395` reads `cd` with no argument as the home folder. The misses are accepted: `set -e; cd <elsewhere>` passes, and so does a `cd` into a worktree under the start folder. A `cd` into a folder the owner added to the session is refused, because the payload does not name those; the forms in the message work there.
 
-The owner settled open points 9, 10 and 11 on 2026-12-25, as written there. **Before it ships active,** one real session shows the refusal, the session's folder unchanged, and both named forms working. The pull request records it.
+The owner settled open points 9, 10 and 11 on 2026-12-25; 9 and 11 changed that night, after the measurement written there, and wait for the owner's review. **It ships observing. Before it refuses by default,** its precision is read on real sessions, and one real session run with `deny` shows the refusal, the session's folder unchanged, and both named forms working. The pull request records that run.
 
-**Acceptance criterion:** each listed form that leaves the start folder is refused with both working forms named, each listed ordinary command passes, `observe` logs without output, and the entry wired in `hooks.json` refuses; the refusals are red on `1be3d81`; the run in a real session is recorded before the release.
+**Acceptance criterion:** each listed form that leaves the start folder is refused with both working forms named, each listed ordinary command and each call from a subagent passes, the default logs without output, and with `deny` the entry wired in `hooks.json` refuses; the refusals are red on `1be3d81`; the run in a real session is recorded before the rule refuses by default.
 
 ### §11 One cursor line shape, and the arm that writes it (T301a, T433a)
 
@@ -534,8 +534,8 @@ New anchor features are frozen; the owner allowed this one as an exception.
 - The ranking offers numbered entries, oldest first, never the highest and never a track.
 - The pointer shows the highest number, else the first line, which for tracks is the one that acts next.
 - An entry is its top-level bullet and the indented lines after it, nested bullets and a blank line between them included. Only top-level bullets need an id.
-- `--set-cursor <anchor> [id ...]` replaces the body of the Cursor with stdin. To the end of the TAIL, under a dated heading, it moves word for word each old entry named by id, and every old line that belongs to no entry with an id and is not in the new text: prose, a kept question, a `Passo 24` bullet. An id may be kept and folded at once: the old text moves, the new stays. Both happen in one atomic replace. The file's line endings and every other byte stay, and the head size is printed.
-- It exits 2 and leaves the file untouched on: an empty stdin, a heading or the tail marker in it, a bullet with no id, an id twice, an unknown id to fold, an old entry neither kept nor folded, or anything to move in an anchor with no tail marker.
+- `--set-cursor <anchor> [id ...]` replaces the body of the Cursor with stdin. To the end of the TAIL, under a dated heading, it moves word for word each old entry named by id, and every old line that belongs to no entry with an id and is not in the new text: prose, a kept question, a `Passo 24` bullet. A bullet with no id and its indented lines, a fenced block and a table move whole, unless all of it stands together in the new text. An id may be kept and folded at once: the old text moves, the new stays. Both happen in one atomic replace. The file's line endings and every other byte stay; the head size and the entries whose text was replaced are printed.
+- It exits 2 and leaves the file untouched on: an empty stdin, a heading or the tail marker in it, a bullet with no id, an id twice, an unknown id to fold, an old entry neither kept nor folded, or anything to move in an anchor with no tail marker; and on a shape whose end is not certain: two headings that name the cursor, a heading under the Cursor's own or an indented one, a code fence left open or paired unlike Markdown.
 
 **Old anchors.** `Step N`, bold or not, is read as the number N by the same readers. The count goes on: after `- Step 9: ...`, `--step` writes `- [10] ...`. A bullet with no id stays unranked, as today, and moves whole at the next `--set-cursor`.
 
@@ -543,7 +543,7 @@ New anchor features are frozen; the owner allowed this one as an exception.
 
 **Stays.** Selection, ownership, the budget and the reserved Cursor. In a scratch build, 12 existing tests changed because they pin the text written or printed: 11 in `test_anchor_inject.py`, one in `test_anchor_ownership.py`. The tests that read `Step N` stay, as the guard on old anchors.
 
-**The opencode port.** The port's session records the digest again. It also holds two open rows on this script (T432a, T418b): this change lands after them.
+**The opencode port.** The port's session records the digest again. It also held two open rows on this script (T432a, T418b): they are built on top of this change (see Amendment).
 
 **Risks.** The new arm can lose state. The refusals above limit that, and the tail only grows. An entry kept by id with new text loses its old text, as a hand edit would, unless the id is folded too. An unanswered question kept as prose leaves the Cursor unless the new text repeats it; it is then in the tail.
 
@@ -627,7 +627,7 @@ the owner, which came the same day, after the last review: PR12 is built in this
 - **Also changed:** the goal, the non-goal on descriptions, the module map, the rules for every section, the
   manifest, and the Definition of Done, where the whole suite moved from the local gate to CI. PR01 and PR06 had
   also passed it locally by then.
-- **Added:** §7 to §12, and the two parts below.
+- **Added:** §7 to §12, and the two parts below. On 2026-12-26 §9, §10 and §11 took the points of their independent reviews. Four rows the port held on these files (T432a, T418b, T545a, T421a), and two forms of an install that `uv_enforce` missed, are built with them from their own briefs, with no section here.
 - **Release pull requests.** A change that touches a plugin cannot be green in CI without a new version, and
   CONTRIBUTING asks for one release pull request per plugin; the release check also reads one version from a title.
   So PR02, PR03, PR04 and PR07 join in one pull request that ends with a commit that sets session-workflow 0.34.0
@@ -642,7 +642,7 @@ the owner, which came the same day, after the last review: PR12 is built in this
 ### Acceptance tests of the held sections
 
 They are written and kept with the series, outside the repository, until the changes are built: 70 tests for
-§9, 17 for §10 and 19 for §11. Run on `1be3d81` on 2026-12-25, 83 of the 106 fail, each on the behaviour asked for
+§9, 17 for §10 (19 since it observes by default) and 19 for §11. Run on `1be3d81` on 2026-12-25, 83 of the 106 fail, each on the behaviour asked for
 (57, 9 and 17), and 23 pass and hold what must stay (13, 8 and 2). A throwaway implementation passed them all.
 
 ### Open points of the held sections
@@ -662,9 +662,9 @@ For §10:
 6. **Links.** Recommendation: a target passes when it is inside the folder either as written or after links are resolved. The cost: a link inside the start folder that leads out passes.
 7. **PowerShell.** Parentheses do not contain a `Set-Location` there, so the second form would be wrong advice. Recommendation: pass it, and decide on a report.
 8. **Calls from another harness.** Whether a `cd` outlives the call there is not measured. Recommendation: refuse only calls named `Bash`.
-9. **Subagents (settled by the owner).** Their folder is said to be reset after each call, which is not measured; if so, the refusal protects nothing there and costs a retry. Recommendation: the same rule for every call until a payload field tells them apart.
+9. **Subagents (settled by the owner; the condition was then met).** The answer was the same rule for every call until a payload field tells them apart. The hooks documentation lists that field, `agent_id`, and all 3,993 replayed subagent calls that opened with a `cd` elsewhere left the folder unchanged, so they pass. The field was not seen in a captured payload.
 10. **A temporary folder outside the start folder (settled by the owner).** One row exempted it, the first question to the owner did not mention it, and the payload does not name it. Recommendation: refuse it; the subshell works.
-11. **The switch (settled by the owner).** Recommendation: share the guard's. The cost is that turning one rule off turns off both.
+11. **The switch (settled by the owner, then changed; for the owner's review).** The answer was to share the guard's. In a replay of 31,335 main-session calls the rule would refuse 3,480, and 999 of those had moved the folder, so it observes first and needs a mode of its own; the guard's `0` still turns off both.
 
 For §11:
 
