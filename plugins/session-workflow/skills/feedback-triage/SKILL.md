@@ -45,7 +45,7 @@ promotions, version bumps, and CHANGELOGs belong to the tool's release process.
    its `### Untriaged` section is the input list — reports in no triage doc's
    **Inputs**, detection by input lists, not dates — and the `extends`-lookup in
    steps 2–3 is one Read. `triage_audit.py coverage --emit --untriaged <dir>`
-   prints those reports' findings as a checklist. Triage docs and digests are
+   lists those reports' findings. Triage docs and digests are
    detected by their H1, never the filename (`references/mechanics.md`).
    State the count: `N un-triaged
    reports`. N of 1 with no prior triage doc is too thin — stop with a note
@@ -208,7 +208,7 @@ Status vocabulary: `proposed` / `watch` / `accepted` / `waiting` /
 corroborates it, and a row whose sole evidence is one measured wave names the
 replication it is pending and waits there too. Later passes update statuses. (Report finding IDs `<stem>#<n>`
 are minted by `tool-feedback`; promotion IDs `T1a` are minted here — two
-namespaces.)
+namespaces, don't conflate them.)
 
 ## Anti-patterns — hunt these
 

@@ -21,8 +21,8 @@ tagged.
   document's Inputs or addendum covers, read from the documents and never from
   `INDEX.md`. A report that declares no finding is still named. Step 1 of the skill
   names it; the sentence is paid for by dropping "capture is tuned for recall; triage is
-  tuned for precision", "nothing makes those meet on its own" and "don't conflate them"
-  from the body, none of them a rule. `--untriaged` without
+  tuned for precision" and "nothing makes those meet on its own" from the body, neither of
+  them a rule. `--untriaged` without
   `--emit`, or `--table` outside `open-rows`, is a usage error.
 - **The design persona pack has a security lens** (T379b). review-panel's
   `references/personas-design.md` frames it as a defensive coverage review: each gap is a
@@ -68,10 +68,12 @@ tagged.
   with no header line is still read by its last cell. A table whose header names no status
   column declares no row, so a table of evidence that cites an id no longer replaces the
   status of the row. A row with cells after its status, or none before it, is a backlog
-  line: it moves the row it carries, found by its promotion, by its `set by` document or
-  by being the only open row of its id, and only when its status is another. `unchanged`
-  and `carried` keep the last status. Ids and statuses are read through backticks and
-  bold. `references/mechanics.md` describes the reading, with the condition under which an
+  line: it moves the row it carries, found by its promotion, by its `set by` document or,
+  when it states no promotion, by being the only open row of its id, and only when its
+  status is another. `unchanged` and `carried` keep the last status. An open row whose new
+  status opens with no word of the vocabulary (`partially shipped`) stays open with its
+  earlier status, and the line is counted on stderr. Ids and statuses are read through
+  backticks and bold. `references/mechanics.md` describes the reading, with the condition under which an
   id alone names a row.
 - **A status cell with an escaped pipe is read whole.** It was read as the text after
   that pipe.
@@ -90,14 +92,15 @@ tagged.
   words "the artifact itself", "you have been through", "for the whole panel", "between
   reviewers", "three things" and "into one number" (the rule now reads "Surface the score
   range; never average it."); the reasons "a reviewer with file tools is blind only to what
-  it cannot open" (the body's guard-rail still gives it), "even when the diff does not" and
-  "inflated severities sort nothing"; in step 5 of the body, the routing sentence that the
+  it cannot open" and "even when the diff does not" (the body's guard-rail still gives
+  both); in step 5 of the body, the routing sentence that the
   guard-rail "Cost is real" repeats; and shorter phrasing and punctuation elsewhere.
 - **A phase brief's fixed constraints name their source** (T441a). context-handoff's
   `references/phase-briefs.md`: a fixed constraint quotes the owner's words with their
   date, or cites the file that holds the rule, and the author's own suggestions are
-  labelled "the author proposes"; the Design phase points to that rule. Nothing was taken
-  out.
+  labelled "the author proposes"; the Design phase points to that rule. The read-only
+  reviewer of the Review phase may write in one place, a new temporary folder outside the
+  work where a lens builds a stand-in. Nothing was taken out.
 - **A brief says what its reader cannot find** (T323a, and the vocabulary line). The
   `feedback-triage` description keeps every clause and adds that a brief cannot start the
   skill: in a delegated pass the owner types `/feedback-triage` in the child session. The
@@ -113,10 +116,11 @@ tagged.
 ### Removed
 
 - The `unread_row_counts` function: rows of those ids are now read. The stderr note stays,
-  and counts by document the table rows that open with an id and still cannot be read:
-  several ids in one cell, a status that does not begin with a letter, an open status under
-  no status header, or a backlog line that could be more than one row. In
-  `references/mechanics.md`, the `T<n>` limit on routed status rows.
+  and counts by document the table rows that open with an id and change nothing though they
+  may mean to: several ids in one cell, a status that does not begin with a letter, an open
+  status in any cell under no status header, a backlog line that matches several rows or
+  states the promotion of none, an unknown status on an open row, and an open status left
+  as printed on a row the document closes. In `references/mechanics.md`, the `T<n>` limit on routed status rows.
 - From the opening of `compaction-survival`'s body, "not only in the context window" and
   "is small", to make room for the one-track limit.
 

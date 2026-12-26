@@ -130,7 +130,8 @@ the release on the owner's machine are owner questions in the closing block.
 4. `humblepowers:receiving-code-review`, for the author who receives the
    findings: each one is checked against the code before it is acted on.
 
-The brief also states that the reviewer is read-only and the conditions a
+The brief also states that the reviewer is read-only, save for a new temporary
+folder outside the work where a lens builds a stand-in, and the conditions a
 passing verdict requires.
 
 ## The closing block

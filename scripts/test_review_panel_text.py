@@ -210,7 +210,7 @@ def test_a_lens_that_builds_has_one_place_to_do_it():
     # every other write. The table of packs names the lens.
     output = _template_section('Output')
     assert (
-        'Modify nothing; what your lens has you build goes in a new temporary folder outside'
+        'Modify nothing; any stand-in goes in a new temporary folder outside'
         ' the artifact.' in output
     ), output
     _, body = _parts()

@@ -73,14 +73,22 @@ reworded row is a second row.
 
 A backlog line, one with cells after its status or none before it, is matched to the
 row it carries by its promotion (whole, or as `--table` cuts it), then by the doc its
-`set by` names, then by being the only open row of that id. It changes that row when
-its status is another; `unchanged`, `carried` or the beginning of the status already
-there changes nothing, and neither does the status the row had before this doc, so a
-pasted line left as printed never undoes a row that another table of the doc moves.
+`set by` names, then, when it states no promotion, by being the only open row of that
+id. It changes that row when its status is another; `unchanged`, `carried` or the
+beginning of the status already there changes nothing, and neither does the status the
+row had before this doc, so a pasted line left as printed never undoes a row that
+another table of the doc moves. Rows are read in document order, so an addendum has
+the last word.
 
-What cannot be read is counted on stderr, by doc: several ids in one cell, a status
-that does not open with a letter, an open status in a table that names no status
-column, a backlog line that could be more than one row. Those rows are read by eye.
+An open row whose new status opens with no word of the status vocabulary
+(`partially shipped`, `passed`) stays open with its earlier status, and the line is
+counted.
+
+What changes nothing though it may mean to is counted on stderr, by doc: several ids
+in one cell, a status that does not open with a letter, an open status in a table that
+names no status column, a backlog line that could be more than one row or whose
+promotion is that of no known row, and an open status left as printed on a row the doc
+closes. Those rows are read by eye.
 
 ## Why step 2 checks the checkout, and step 5 checks the row set
 

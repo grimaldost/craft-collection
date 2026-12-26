@@ -44,11 +44,12 @@ refute.>
 - What the author is most likely missing: <1–2 sentences>
 - Top improvements: <1–3 concrete, actionable changes>
 
-Read the artifact and cite specifics: no generic praise. Modify nothing; what
-your lens has you build goes in a new temporary folder outside the artifact.
-Your final message is the deliverable.
+Read the artifact and cite specifics: no generic praise. Modify nothing; any
+stand-in goes in a new temporary folder outside the artifact. Your final message
+is the deliverable.
 
-A finding's severity is a sort key, not a label: rank findings against each other.
+A finding's severity is a sort key, not a label: rank findings against each other;
+inflated severities sort nothing.
 ```
 
 ## Firing the panel
