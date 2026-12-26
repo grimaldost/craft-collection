@@ -146,16 +146,16 @@ def test_the_gate_says_what_to_state_when_the_check_was_not_run():
 
 def test_generated_output_is_run_once_where_that_is_safe():
     """Output that is new or behaves differently: a typo mended in a comment of a script
-    obliges no run. A copy or a dry run is the default; the real target is for output that
-    only reads, or a run the user asked for. Whether the run could be undone decides
-    nothing, or a backfill with a snapshot nobody asked to run would have no safe path.
-    A copy is not the real target, so the claim says which."""
+    obliges no run. The real target is only for a run that is read-only or that the user
+    asked for; any other run goes to a throwaway copy or is a dry run. Whether the run could
+    be undone decides nothing, or a backfill with a snapshot nobody asked to run would have
+    no safe path. A copy is not the real target, so the claim says which. The clause is
+    pinned whole, because a condition slipped between two of its parts changes the rule."""
     required, insufficient = _row('Artifact ships right')
     wanted = (
         'generated SQL, script, query or infrastructure plan',
-        'generated output, new or changed in behavior, run once',
-        'on its real target only if read-only or the user asked for that run',
-        'else on a throwaway copy or as a dry run',
+        'generated output, new or changed in behavior, run once: on its real target only if '
+        'read-only or the user asked for that run, else on a throwaway copy or as a dry run; '
         'the claim says which',
     )
     assert not _lacks(required, wanted), f'row lacks {_lacks(required, wanted)}'
@@ -166,8 +166,9 @@ def test_generated_output_is_run_once_where_that_is_safe():
 
 
 def test_nothing_authorizes_an_operation_the_user_did_not_ask_for():
-    """The table asks for evidence. The guard under it turns on permission, not on whether
-    the operation can be undone, so none of three misreadings survives:
+    """The skill asks for evidence. The guard, which stands under the table and covers the
+    whole skill, the gate and the delegated check included, turns on permission, not on
+    whether the operation can be undone, so none of three misreadings survives:
 
     - "is the backfill ready?", with a snapshot to restore from: it can be undone and
       nobody asked for it to be run, so it stays a proposal, as in the sibling skill;

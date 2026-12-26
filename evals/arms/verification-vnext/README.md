@@ -8,13 +8,15 @@ that separation rather than trusting it.
 **Stale: rebuild before running.** The arm was built from the shipped body of
 2026-08-11 (commit 3601096, 790 words), and that body has moved since. The evidence
 reference and a pointer to it came first; humblepowers 0.20.0 then added two rows,
-widened three, moved the wording section to the reference and tightened rules that
-stay. The candidate has none of this, so a run today compares all of it at once and
-attributes nothing. Rebuild the candidate from the shipped body, settle whether its
-doc/report row still adds anything beside the shipped "Claim handed on or recorded",
-and move the digest in `test_vnext_arm.py`; only then run it. The test fails if this
-mark and the state of the shipped body disagree. While the arm is stale the test holds
-the candidate to the recorded budget only, not to the size of the shipped body.
+widened three, gave step 4 of the gate a third outcome (a check that was not run is
+stated as not run, with the reason), moved the wording section to the reference and
+tightened rules that stay. The candidate has none of this, so a run today compares
+all of it at once and attributes nothing. Rebuild the candidate from the shipped
+body, settle whether its doc/report row still adds anything beside the shipped
+"Claim handed on or recorded", and move the digest in `test_vnext_arm.py`; only then
+run it. The test fails if this mark and the state of the shipped body disagree.
+While the arm is stale the test holds the candidate to the recorded budget only, not
+to the size of the shipped body.
 
 Mount the directory next to a plugin root to run it: the arm is a complete skill
 directory (`verification-before-completion/SKILL.md` plus its `references/`), so
@@ -108,12 +110,13 @@ do not ship at all.
   individually.
 - **Five rows already shipped** owe a false-positive reading for the same reason, and
   still owe it once the arm is rebuilt: `test_vnext_arm.py` lists them, and a row leaves
-  that list only once it has been measured. Humblepowers 0.20.0 added "Claim handed on
-  or recorded" and "Operation applied", and widened "Delegated work done", "Requirements
-  met" and "Artifact ships right". All went in on field reports, with no reading taken.
-  "Artifact ships right" comes first: it gained an obligation to run something, the
-  shape nearest to the arm that over-triggered. The veto applies to them as it does to
-  the rows here: a new row comes out, a widened one goes back to what it asked before.
+  that list and this paragraph, which the test holds to the same names, only once it has
+  been measured. Humblepowers 0.20.0 added "Claim handed on or recorded" and "Operation
+  applied", and widened "Delegated work done", "Requirements met" and "Artifact ships
+  right". All went in on field reports, with no reading taken. "Artifact ships right"
+  comes first: it gained an obligation to run something, the shape nearest to the arm
+  that over-triggered. The veto applies to them as it does to the rows here: a new row
+  comes out, a widened one goes back to what it asked before.
 
 An honest "this does not replicate" retires rows rather than shipping them, and
 that outcome is worth its cost. The corresponding entry in the plugin CHANGELOG

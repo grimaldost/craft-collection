@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -59,7 +60,8 @@ CANDIDATE_ROWS = (
 
 # The rows the shipped table gained or widened with no false-positive reading taken. A
 # row leaves this list only once it has been measured; rebuilding the arm from the shipped
-# body, which puts all of them in the candidate, does not pay the debt.
+# body, which puts all of them in the candidate, does not pay the debt. The README's debt
+# paragraph holds the same names, so taking a row off takes an edit in both.
 ROWS_WITHOUT_A_READING = (
     'Delegated work done',
     'Claim handed on or recorded',
@@ -95,6 +97,13 @@ def _unnamed(shipped: list[str], built_from: list[str], readme: str) -> list[str
     owed = dict.fromkeys((*ROWS_WITHOUT_A_READING, *moved))
     flat = ' '.join(readme.split())
     return [c for c in owed if f'"{c}"' not in flat]
+
+
+def _debt_paragraph_rows(readme: str) -> set[str]:
+    """The names quoted in the README's paragraph on shipped rows that owe a reading; empty
+    when there is no such paragraph."""
+    found = re.search(r'(?ms)^- \*\*\w+ rows? already shipped\*\*.*?(?=^- |^\s*$|\Z)', readme)
+    return set(re.findall(r'"([^"]+)"', ' '.join(found[0].split()))) if found else set()
 
 
 def _is_stale() -> bool:
@@ -138,8 +147,6 @@ def test_description_is_byte_identical_to_the_shipped_surface():
 
 
 def test_every_reference_resolves():
-    import re
-
     text = _text(CANDIDATE)
     named = set(re.findall(r'references/([A-Za-z0-9_\-/]+\.md)', text))
     assert named, 'the displacement is the point — a candidate naming no reference is not it'
@@ -201,6 +208,16 @@ def test_the_readme_names_each_row_shipped_without_a_reading():
     assert set(shipped) & set(built_from), 'the two tables share no row: read wrong?'
     unnamed = _unnamed(shipped, built_from, _text(ARM / 'README.md'))
     assert not unnamed, f'shipped rows the README does not name: {unnamed}'
+
+
+def test_the_declared_debt_and_the_readme_paragraph_agree():
+    """Both ways, so a row leaves the debt only by an edit in each place. An emptied list
+    would otherwise pass every test once the arm is rebuilt."""
+    declared, written = set(ROWS_WITHOUT_A_READING), _debt_paragraph_rows(_text(ARM / 'README.md'))
+    assert declared == written, (
+        f'only in the list: {sorted(declared - written)}; '
+        f'only in the README paragraph: {sorted(written - declared)}'
+    )
 
 
 def test_a_rebuilt_candidate_still_owes_the_declared_readings():

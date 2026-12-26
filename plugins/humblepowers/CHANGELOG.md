@@ -26,19 +26,21 @@ tagged.
   recommendation about existing work included (T395a). A new row covers an operation
   applied, read back on each target the request named, and "Requirements met" is
   checked against the request in the user's words and the plan (T331a). "Artifact
-  ships right" covers generated output (SQL, a script, a query or infrastructure
-  plan) that is new or changed in behavior, so an edited comment asks for no run: it
-  is run once, on its real target only if it is read-only or the user asked for that
-  run, else on a throwaway copy or as a dry run, and the claim says which (T109a).
-  Nothing in the skill authorizes an operation: unless the user asked for that run, it
-  stays a proposal, and asking for a script is not asking to run it. A production
-  backfill nobody asked for is proposed even when a snapshot could undo it, as in
-  "Irreversible operations" of `data-engineering-discipline`, and a release the user
-  asked for is not sent back as a proposal. Step 4 of the gate has a third outcome
-  beside confirmed and refuted, for every row: a check that was not run is stated as
-  not run, with the reason, which is neither "done" nor leave to skip a check that
-  could run. A report with no diff is checked at its artifact, its raw output or the
-  source it cites, not at the report itself.
+  ships right" covers generated output (SQL, a script, a query or infrastructure plan)
+  that is new or changed in behavior, so an edited comment asks for no run: it is run
+  once, on its real target only if it is read-only or the user asked for that run,
+  else on a throwaway copy or as a dry run, and the claim says which (T109a). Because
+  the request decides, a run the user asked for may go straight to the real target:
+  the row does not ask for a copy or a dry run first, even when the run cannot be
+  undone. Nothing in the whole skill authorizes an operation: unless the user asked
+  for that run, it stays a proposal, and asking for a script is not asking to run it.
+  A production backfill nobody asked for is proposed even when a snapshot could undo
+  it, as in "Irreversible operations" of `data-engineering-discipline`, and a release
+  the user asked for is not sent back as a proposal. Step 4 of the gate has a third
+  outcome beside confirmed and refuted, for every row: a check that was not run is
+  stated as not run, with the reason, which is neither "done" nor leave to skip a
+  check that could run. A report with no diff is checked at its artifact, its raw
+  output or the source it cites, not at the report itself.
 - **Not measured:** no row this release adds or widens has a false-positive reading:
   neither the two new ones ("Claim handed on or recorded", "Operation applied") nor
   the three widened ones ("Delegated work done", "Requirements met", "Artifact ships
