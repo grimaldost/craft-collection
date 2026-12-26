@@ -4,6 +4,11 @@
     "evals/harness/holdout_check.py": [
       "evals/harness/test_holdout_check.py::test_missing_holdout_returns_1"
     ],
+    "evals/harness/hook_differential.py": [
+      "evals/harness/test_hook_differential.py::test_a_regression_exits_1_and_is_listed_with_both_verdicts_and_what_bash_showed",
+      "evals/harness/test_hook_differential.py::test_readers_that_miss_a_governed_command_behind_a_redirection_are_a_regression",
+      "evals/harness/test_hook_differential.py::test_a_side_that_is_only_half_loaded_exits_2"
+    ],
     "plugins/engineering-discipline/hooks/uv_enforce.py": [
       "plugins/engineering-discipline/hooks/test_uv_enforce.py::test_blocks_pip_in_uv_project"
     ],
@@ -44,7 +49,8 @@
       "plugins/experiment-discipline/skills/experiment-rigor/scripts/test_validate.py::test_er_schema_missing_required_field"
     ],
     "plugins/humblepowers/skills/choosing-models/scripts/emit_lineup.py": [
-      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_lineup.py::test_an_unknown_tier_names_the_known_ones_and_exits_one"
+      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_lineup.py::test_an_unknown_tier_names_the_known_ones_and_exits_one",
+      "plugins/humblepowers/skills/choosing-models/scripts/test_emit_response.py::test_an_empty_list_is_refused_with_its_reason"
     ],
     "plugins/humblepowers/skills/choosing-models/scripts/lineup_check.py": [
       "plugins/humblepowers/skills/choosing-models/scripts/test_lineup_check.py::test_absent_model_reddens_and_names_the_refresh_command"
@@ -143,12 +149,14 @@
     "evals/harness/aggregate.py": "Eval driver, not a reject check; its scoring core is covered by test_aggregate.py and it is mirrored into the evaluate-skill plugin under the byte-identity gate test_scripts_in_sync.py.",
     "evals/harness/claude_runner.py": "Spawn plumbing for the eval harness. It has no verdict of its own to redden; failures surface as errored trials that run_triggers scores.",
     "evals/harness/grade_tasks.py": "Eval driver that produces grades rather than a pass/fail verdict; covered by test_grade_tasks.py and mirrored under test_scripts_in_sync.py.",
+    "evals/harness/hook_corpora.py": "Pure generators: the commands hook_differential.py reads with two versions of a hook, and the closed lists of what they name. No verdict or exit code of its own; test_hook_differential.py pins that two runs give the same corpus and that the harness refuses none of its commands.",
     "evals/harness/judge.py": "Eval driver: it renders a judgement prompt and parses the reply. The verdict belongs to the model, not to this module, so there is no reject path to prove.",
     "evals/harness/run_all.py": "Orchestrator over the other eval drivers; its argument guards are covered by test_build_command.py and it is mirrored under test_scripts_in_sync.py.",
     "evals/harness/run_triggers.py": "Scoring and spawn driver. Its pure core (score_skill, validate_queries) is covered by several harness tests; the module itself reports rates rather than rejecting, and gate thresholds are applied by callers.",
     "evals/harness/stats.py": "Pure statistics library with no CLI and no verdict. Its one refusal (no normal method below n=30) is proved at the validator level in experiment-rigor's test_validate.py.",
     "plugins/engineering-discipline/hooks/harness_adapters.py": "A seam that forwards payloads to the two hook cores; the rejection it carries belongs to uv_enforce, which has its own proof.",
     "plugins/engineering-discipline/hooks/hook_log.py": "A best-effort firing log the two hooks append to, not a reject check: every write error is swallowed so it can never change a verdict or an exit code. test_hook_log.py, test_uv_enforce.py and test_ruff_format.py pin that property.",
+    "plugins/engineering-discipline/hooks/tool_call.py": "A byte-identical copy of session-workflow's pure reader of a call (ruff_format imports it to read a file call's paths under another harness's tool names), not a reject check: it has no verdict or exit code of its own. scripts/test_reader_copies_agree.py pins the two copies equal, session-workflow's test_tool_call.py pins the reading, and test_ruff_format_calls.py pins what the formatter takes from it.",
     "plugins/engineering-discipline/hooks/ruff_format.py": "Formatter hook, deliberately incapable of rejecting: every path returns 0 so a format failure can never block a session. test_ruff_format.py pins that property, including that the destructive autofix is never added.",
     "plugins/experiment-discipline/skills/experiment-rigor/scripts/from_fathom.py": "A reader that summarises a fathom ledger into record fields. Single `return 0`; the validation of what it produces is validate.py's job.",
     "plugins/experiment-discipline/skills/experiment-rigor/scripts/stats.py": "Pure statistics library, no CLI, no verdict - same reading as the harness copy above.",
