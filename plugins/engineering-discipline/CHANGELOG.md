@@ -12,13 +12,12 @@ tagged.
 
 - **`uv_enforce` reads a heredoc body that the same call writes to a file and then runs.**
   `cat > out.sh <<EOF` with `pip install requests` in the body, followed by `bash out.sh`, was
-  let through, because a body written by `cat` or `tee` counted as stored text. It is now
-  scanned as a command text when a later command runs that file with `sh`, `bash` (also
-  `dash`, `ksh`, `zsh`), `source`, `.` or its own path, or a shell reads it on its standard
-  input. The file is followed through `cd`, a later write to it, and a script that runs it. A
-  body in a file that is only stored, read, checked with `bash -n` or named in a commit
-  message still passes, and so do `uv add` and `uv pip install` in a script that is run. Not
-  read: text written by `printf` or `echo`, which is quoted, and `bash -c '...'`.
+  let through, because a body written by `cat` or `tee` counted as stored text. Its commands
+  are now scanned when a later command runs that file with `sh`, `bash`, `source`, `.` or its
+  own path. A body that is only stored, read, checked with `bash -n` or named in a commit
+  message still passes, and so do `uv add` and `uv pip install` in a script that is run. A run
+  in any other form (behind `sudo` or `timeout`, on standard input, from another script, after
+  a subshell) and what `printf` or `echo` writes are not read, and pass as before.
 - **`uv_enforce` reads a carriage return as the bash of the system does.** The ending line
   `EOF\r` was taken as `EOF` everywhere. Bash on Linux keeps the carriage return, so there the
   text goes on, and an install line that followed a second heredoc's opening ran without
