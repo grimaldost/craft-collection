@@ -1,0 +1,181 @@
+{
+  "candidates": [
+    {
+      "basis": "operating_default",
+      "class": "bounded",
+      "cost_basis": "subscription",
+      "currency": "subscription",
+      "effort": "high",
+      "endpoint": null,
+      "escalation": {
+        "class": "open",
+        "currency": "subscription",
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited"
+      },
+      "expected_cost_usd": null,
+      "family": "anthropic",
+      "first_attempt_only": false,
+      "harness": "claude-code",
+      "launch_model": "sonnet",
+      "model": "claude-sonnet-5-6",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "provider": "anthropic",
+      "reason": "operating default at the class asked",
+      "route": "claude-code/anthropic/claude-sonnet-5-6@high",
+      "status": "inherited"
+    },
+    {
+      "basis": "operating_default",
+      "class": "open",
+      "cost_basis": "subscription",
+      "currency": "subscription",
+      "effort": "high",
+      "endpoint": null,
+      "escalation": {
+        "empty_reason": "open_class",
+        "route": null
+      },
+      "expected_cost_usd": null,
+      "family": "anthropic",
+      "first_attempt_only": false,
+      "harness": "claude-code",
+      "launch_model": "opus",
+      "model": "claude-opus-5-6",
+      "model_key": "anthropic/claude-opus-5-6",
+      "provider": "anthropic",
+      "reason": "operating default above the class asked",
+      "route": "claude-code/anthropic/claude-opus-5-6@high",
+      "status": "inherited"
+    },
+    {
+      "basis": "smoke",
+      "class": "bounded",
+      "cost_basis": "unknown",
+      "currency": "usd",
+      "effort": "high",
+      "endpoint": null,
+      "escalation": {
+        "class": "open",
+        "currency": "subscription",
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited"
+      },
+      "expected_cost_usd": null,
+      "family": "fam",
+      "first_attempt_only": true,
+      "harness": "opencode",
+      "launch_model": "café",
+      "model": "café",
+      "model_key": "acme/café",
+      "provider": "acme",
+      "reason": "provisional, as a second reader only",
+      "route": "opencode/acme/café@high",
+      "second_reader": true,
+      "status": "provisional"
+    },
+    {
+      "avoided": true,
+      "basis": "operating_default",
+      "class": "bounded",
+      "cost_basis": "subscription",
+      "currency": "subscription",
+      "effort": "high",
+      "endpoint": null,
+      "escalation": {
+        "class": "open",
+        "currency": "subscription",
+        "route": "claude-code/anthropic/claude-opus-5-6@high",
+        "status": "inherited"
+      },
+      "expected_cost_usd": null,
+      "family": "naïve",
+      "first_attempt_only": false,
+      "harness": "claude-code",
+      "launch_model": "avoided",
+      "model": "avoided",
+      "model_key": "acme/avoided",
+      "provider": "acme",
+      "reason": "operating default at the class asked",
+      "route": "claude-code/acme/avoided@high",
+      "status": "inherited"
+    }
+  ],
+  "class_basis": "review_stakes",
+  "effective_class": "bounded",
+  "empty_reason": null,
+  "excluded": {
+    "ceiling": 0,
+    "data": 0,
+    "effort": 0,
+    "expired": 0,
+    "families": 0,
+    "reach": 1,
+    "role_class": 0,
+    "stale": 0
+  },
+  "prediction_id": "p-15b8d7a04f0a",
+  "provenance": {
+    "file_schema": "model-routes.file/1",
+    "policy_digest": "sha256:7bdfc99298cbbd2193e65df23d1f398cb8f548ea921001d04922eb954524b36a",
+    "registry": "2026-12-01",
+    "rules": "v1",
+    "source_commit": "0123abc"
+  },
+  "request": {
+    "context": {
+      "avoid_families": [
+        "naïve"
+      ],
+      "data": "public",
+      "environment": "personal",
+      "exclude_families": [],
+      "harnesses": [
+        "claude-code",
+        "opencode"
+      ],
+      "launch": "subagent",
+      "spent_usd": 0,
+      "subscription_headroom": true,
+      "task_ref": "series/01"
+    },
+    "measure": {
+      "attempt": "first",
+      "class": "bounded",
+      "effort": "standard",
+      "judge": "independent_gate",
+      "public": false,
+      "reversible": true,
+      "role": "review",
+      "second_reader": true
+    }
+  },
+  "resolved_at": "2027-01-12T14:03:00Z",
+  "schema": "model-routes.response/1",
+  "waiting": [],
+  "warnings": [
+    {
+      "code": "registry_stale",
+      "detail": {
+        "age_days": 42
+      }
+    },
+    {
+      "code": "cost_unknown",
+      "detail": {
+        "routes": [
+          "opencode/acme/café@high"
+        ]
+      }
+    },
+    {
+      "code": "daily_spend_unknown"
+    },
+    {
+      "code": "defaults_review_due",
+      "detail": {
+        "defaults_review_by": "2027-01-05"
+      }
+    }
+  ]
+}
