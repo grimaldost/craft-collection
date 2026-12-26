@@ -110,9 +110,10 @@ A/B favored — survives.
 ## Agent-launch check (observe by default)
 
 A PreToolUse hook on `Agent` (`hooks/check_agent_launch.py`) looks at one thing:
-whether the launch names both a `model` and an `effort`. A launch without one of
-them inherits the session's, which nobody chose for that task. A field that is
-absent, blank or not a string counts as missing.
+whether the launch names both a `model` and an `effort`. A launch with no `model`
+takes the one its agent definition names, then `CLAUDE_CODE_SUBAGENT_MODEL`, then
+the session's: a choice nobody made for that task. A field that is absent, blank or
+not a string counts as missing.
 
 | `mode` | A launch with a missing field |
 |---|---|
@@ -140,10 +141,15 @@ exempt_agent_types = ["fork", "my-pinned-agent"]
 - **Plain form only.** The hook reads the table with a small line reader, so each
   key stays on one line, as above. A value it cannot read makes the decision
   `observe`, with a `note` in the log: it refuses nothing on a policy it misread.
+  A file that holds a triple quote anywhere, or an escape in a table or top-level
+  name, counts as unreadable. The hook judges the `[hook]` table alone, so a file
+  that is broken elsewhere can still say `deny`.
 - **The log** is `launch-hook.jsonl` in `~/.local/state/model-routes/`
   (`MODEL_ROUTES_STATE` names another folder, and `$XDG_STATE_HOME` replaces
   `~/.local/state`): the time, the mode, the decision, the missing fields, the agent
-  type and the session id, and no text of the prompt.
+  type (80 characters at most, unusual ones replaced by `_`) and the session id, and
+  no text of the prompt. Launches made at once take turns through
+  `launch-hook.jsonl.lock` beside it.
 
 Limits. The hook fails open: after a crash, a timeout or a missing interpreter the
 launch runs. It does not watch `Workflow`, so an agent a workflow starts is not

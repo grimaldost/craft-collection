@@ -2,9 +2,10 @@
 
     python check_agent_launch.py   # PreToolUse on Agent: the hook payload on stdin
 
-Why. A launch that names no model or no effort inherits the session's, which is often the
-costliest choice and is nobody's decision. The trigger is an absent field of the call, never
-a reading of the launch's text.
+Why. A launch that names no model runs on whatever the machine falls back to: the agent
+definition's model, then `CLAUDE_CODE_SUBAGENT_MODEL`, then the session's, which is often the
+costliest. Nobody chose it for the task. The trigger is an absent field of the call, never a
+reading of the launch's text.
 
 How. A launch whose `model` and `effort` are both non-blank strings passes. Otherwise the
 policy key `hook.mode` decides:
@@ -29,10 +30,12 @@ default. The hook has to import on Python 3.8, which has no `tomllib`, so it rea
     exempt_agent_types = ["fork", "x"]
 
 A value it cannot read, in either file, makes the decision `observe` and is noted in the log:
-the hook never refuses a launch on a policy it misread.
+the hook never refuses a launch on a policy it misread. The reader judges the `[hook]` table
+alone, so a file that is broken elsewhere can still say `deny`.
 
 Log. `launch-hook.jsonl` under `MODEL_ROUTES_STATE`, else `model-routes/` under
-`$XDG_STATE_HOME` or `~/.local/state`; it holds no text of the launch's prompt.
+`$XDG_STATE_HOME` or `~/.local/state`; it holds no text of the launch's prompt. Launches made
+at once take turns through a lock on a sibling `.lock` file.
 
 Limits. Every path exits 0: on a crash, a timeout or a missing interpreter the launch runs.
 """
@@ -44,11 +47,13 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 DEFAULTS = {'mode': 'observe', 'exempt_agent_types': ['fork']}
 MODES = ('off', 'observe', 'deny')
 FIELDS = ('model', 'effort')
+LOCK_WAIT = 2.0  # seconds a launch waits for its turn at the log
 
 # One TOML string on one line, without escapes, and the plain forms of the `[hook]` table.
 _STRING = r"""(?:"[^"\\]*"|'[^']*')"""
@@ -103,9 +108,18 @@ def _checked(key: str, value: object) -> object:
     return value if is_list else None
 
 
+def _escaped_name(line: str, top_level: bool) -> bool:
+    """A table header or a top-level key with an escape in it: it may spell `hook`."""
+    if line.startswith('['):
+        return '\\' in line.split('#')[0]
+    return top_level and '=' in line and '\\' in line.split('=')[0]
+
+
 def policy_table(text: str) -> dict:
     """The keys the `[hook]` table sets; None for each when a line of it is not understood."""
     unreadable = dict.fromkeys(DEFAULTS)
+    if '"""' in text or "'''" in text:
+        return unreadable  # the lines of a multi-line string are text, whatever they look like
     found = {}
     table = None  # None before the first header, then whether the current table is [hook]
     seen = False
@@ -113,6 +127,8 @@ def policy_table(text: str) -> dict:
         line = raw.strip(' \t\r')
         if not line or line.startswith('#'):
             continue
+        if _escaped_name(line, table is None):
+            return unreadable
         if _HOOK_TABLE.fullmatch(line):
             if seen:
                 return unreadable
@@ -155,9 +171,8 @@ def routes_policy(text: str) -> dict:
 
 def _layer(variable: str, name: str, parse) -> dict:
     """What one file sets. A file that cannot be read or parsed sets every key to None."""
-    path = _config_file(variable, name)
     try:
-        text = _read_text(path)
+        text = _read_text(_config_file(variable, name))
         return {} if text is None else parse(text)
     except Exception:
         return dict.fromkeys(DEFAULTS)
@@ -191,10 +206,15 @@ def _given(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _shown(agent_type: str) -> str:
+    """The agent type as the reason and the log show it: one short line of plain characters."""
+    return re.sub(r'[^\w:.@/ -]', '_', agent_type)[:80]
+
+
 def deny_reason(agent_type: str, missing: list) -> str:
     names = ' and '.join(f'`{name}`' for name in missing)
     return (
-        f'This launch of agent type "{agent_type[:80]}" does not name its {names}. Call the '
+        f'This launch of agent type "{agent_type}" does not name its {names}. Call the '
         f'Agent tool again with the same input plus {names}, set to a value the tool accepts; '
         'the choosing-models skill of humblepowers says which fit the task. The owner of this '
         'machine sets this check, and exempts an agent type whose own definition pins its '
@@ -202,12 +222,52 @@ def deny_reason(agent_type: str, missing: list) -> str:
     )
 
 
+def _try_lock(handle) -> None:
+    """Take the operating system's lock on the open file, or raise OSError at once."""
+    try:
+        import msvcrt
+    except ImportError:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def _lock(handle) -> bool:
+    """Wait for the lock, at most LOCK_WAIT seconds; closing the file releases it."""
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            _try_lock(handle)
+            return True
+        except (BlockingIOError, PermissionError):  # another launch holds it
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
+        except OSError:  # this file system has no locks
+            return False
+
+
+def _append(path: Path, line: bytes) -> None:
+    with path.open('ab') as handle:
+        handle.write(line)
+
+
 def _write_log(entry: dict) -> None:
-    line = json.dumps(entry, sort_keys=True, separators=(',', ':')) + '\n'
+    """Append one line. Without the lock it is appended anyway: at worst a line is lost."""
+    line = (json.dumps(entry, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
     path = log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('ab') as handle:
-        handle.write(line.encode('ascii'))
+    try:
+        lock = path.with_name(path.name + '.lock').open('ab')
+    except OSError:
+        _append(path, line)
+        return
+    with lock:
+        _lock(lock)
+        _append(path, line)
 
 
 def check(payload: object) -> None:
@@ -226,6 +286,7 @@ def check(payload: object) -> None:
     mode, exempt, note = read_policy()
     if mode == 'off' or agent_type in exempt:
         return
+    agent_type = _shown(agent_type)
     if mode == 'deny':
         answer = {
             'hookEventName': 'PreToolUse',
