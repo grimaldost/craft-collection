@@ -5,16 +5,19 @@
     python evals/harness/hook_differential.py uv_enforce
     python evals/harness/hook_differential.py uv_enforce --baseline-dir <a hooks/ folder>
 
-Two hooks decide by reading shell text, `uv_enforce` and `owner_acts_gate`. Their tests are
-lists of examples; what found every regression across the rounds that changed them was a
-comparison over generated commands, and this is that comparison.
+Three hooks decide by reading shell text. Two are compared here, `uv_enforce` and
+`owner_acts_gate`: their tests are lists of examples, and what found every regression across the
+rounds that changed them was a comparison over generated commands, which is this one. The third,
+`series_guard` of session-workflow, is not compared yet; the last line printed says so.
 
 The candidate is the working tree, or the folder `--candidate-dir` names. The baseline is the
 same `hooks/` folder at the plugin's newest release tag, by version number, that is an ancestor
 of HEAD, or the folder `--baseline-dir` names, whose release is the version in the plugin
 manifest beside it. When the two folders are equal, leaving out tests, line endings and what git
 ignores, the harness prints `unchanged since <tag>` and reads no corpus. Otherwise each side
-reads the corpus of `hook_corpora.py` in a process of its own.
+reads the corpus of `hook_corpora.py` in a process of its own, twice for each command: with the
+functions the hook reads with, and through its `main`, a PreToolUse payload on stdin and a deny or
+none out. The tools that `hooks.json` names for the hook are compared as data.
 
 A loosened case is a command the baseline blocks and the candidate allows, or an act the
 baseline denies that the candidate does not find or would only log. Each one is taken to bash,
@@ -47,6 +50,7 @@ A third hook that reads shell joins by one entry in HOOKS. Stdlib only.
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import io
 import itertools
@@ -115,6 +119,7 @@ def _at_once(function: Callable, *items: Iterable) -> list:
 # that start with a builtin are closed lists in hook_corpora.py.
 
 _DEVICE = re.compile(r'(?<![^\s;&|()<>])/dev/(?:null|stdin)(?![^\s;&|()<>])')
+_DEVICE_AND_MORE = re.compile(r"""/dev/(?:null|stdin)['"\\]*\r""")
 _WORD = r'[^\s;&|()<>`]'
 _START = r'(?<![^\s;&|()<>`=:{,])'
 _PATHS = re.compile(
@@ -204,6 +209,8 @@ def refused(command: str) -> str | None:
     It is there to catch a line of a generator that would leave the folder by mistake. It is not
     a sandbox for hostile text: the commands come only from the generators of this repository.
     """
+    if _DEVICE_AND_MORE.search(command):
+        return 'a path that is absolute: the carriage return is part of its name'
     if _SPELLED.search(command):
         return 'a path or a word may be spelled with an escape'
     ends = {_MARKS.sub('', word) for word in _QUOTED_DELIMITER.findall(command)}
@@ -327,22 +334,43 @@ def _past_options(words: list[str], k: int, wrapper: Wrapper) -> int:
 # ---------------------------------------------------------------- the confined runner
 
 
-def find_bash(windows: bool = WINDOWS, which: Callable = shutil.which) -> Path | None:
-    """The bash that settles a case, or None.
+@functools.cache
+def _version(bash: Path) -> tuple[int, int] | None:
+    """The version `bash --version`, which runs nothing, prints; None when it prints none."""
+    try:
+        argv = [str(bash), '--version']
+        said = subprocess.run(argv, capture_output=True, timeout=60).stdout  # noqa: S603
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = re.search(rb'version (\d+)\.(\d+)', said)
+    return (int(found.group(1)), int(found.group(2))) if found else None
+
+
+# The corpora use `&>>`, `|&` and `coproc`, of bash 4.0, and `{fd}>`, of 4.1. An older bash calls
+# them syntax errors, which would set apart a case that this one runs.
+OLDEST_BASH = (4, 1)
+
+
+def find_bash(
+    windows: bool = WINDOWS, which: Callable = shutil.which, version: Callable = _version
+) -> Path | None:
+    """The bash that settles a case, or None: also when it is older than the corpora's syntax.
 
     On Windows it is `usr/bin/bash.exe` of the Git installation that `git` on the PATH belongs
     to. The one in that installation's `bin` puts system folders in front of the PATH it is
     given, and the launcher in the system folder starts another system: neither is used.
     """
-    if not windows:
+    if windows:
+        git = which('git')
+        folders = Path(git).resolve().parents if git else ()
+        every = (folder / 'usr' / 'bin' / 'bash.exe' for folder in folders)
+        bash = next((path for path in every if path.is_file()), None)
+    else:
         found = which('bash')
-        return Path(found) if found else None
-    git = which('git')
-    for folder in Path(git).resolve().parents if git else ():
-        bash = folder / 'usr' / 'bin' / 'bash.exe'
-        if bash.is_file():
-            return bash
-    return None
+        bash = Path(found) if found else None
+    if bash is None or (version(bash) or OLDEST_BASH) < OLDEST_BASH:
+        return None
+    return bash
 
 
 # Bash waits for the word that says its process is held (`_Leash`), so that nothing it starts
@@ -430,10 +458,10 @@ class Run:
             return 'did not end within the time limit'
         if not self.started:
             return 'gave no sign that it started the command'
-        # A status of 254 is how bash leaves when it cannot start a process; one that is no
-        # byte is a signal's, or the system's own.
+        # Bash leaves with 254 when it cannot start a process and with 126 when a program is
+        # there and does not execute; one that is no byte is a signal's, or the system's own.
         status = self.status if self.status is not None else -1
-        if _NO_PROCESS.search(self.stderr) or status == 254 or not 0 <= status < 256:
+        if _NO_PROCESS.search(self.stderr) or status in (126, 254) or not 0 <= status < 256:
             return 'could not start a process of the command'
         return ''
 
@@ -441,7 +469,8 @@ class Run:
 # What bash, or the system under it, says when a process does not start.
 _NO_PROCESS = re.compile(
     'fork|resource temporarily unavailable|cannot allocate|0xC0000142|too many open files'
-    '|cannot make pipe|cannot create temp file|error while loading shared',
+    '|cannot make pipe|cannot create temp file|error while loading shared'
+    '|permission denied|bad interpreter|cannot execute',
     re.I,
 )
 _SYNTAX = re.compile('syntax error|unexpected (?:EOF|end of file)')
@@ -501,6 +530,7 @@ class Confined:
         for name in REAL_TOOLS:
             self._program(shell, name, f'exec {self._real(name)} "$@"\n')
         self._prove_the_path()
+        self._prove_the_recorders()
 
     def _program(self, shell: str, name: str, script: str) -> None:
         path = self.path / name
@@ -524,6 +554,14 @@ class Confined:
         mark.unlink()
         if seen.stdout != 'one\n':
             raise HarnessError('the PATH of a run is not only its own folder')
+
+    def _prove_the_recorders(self) -> None:
+        """Before any case: a wrapper, a recorder and a real tool execute, and the log says so. A
+        folder where nothing may be executed would show every case as one that ran nothing."""
+        run = self.run('env git status | cat', limit=60)
+        if run.log != ['env git status', 'git status'] or run.unsettled() or run.status:
+            said = run.stderr.strip() or run.unsettled() or f'the log holds {run.log!a}'
+            raise HarnessError(f'a recorder of the run does not execute: {said}')
 
     def start(self, script: str, text: str = '', limit: float | None = None, **values: str) -> Run:
         """Start bash on `script`, one of the constants above, which finds `text` in a variable.
@@ -566,7 +604,7 @@ class Confined:
         texts = [data.decode('utf-8', 'replace') for data in (out, err)]
         return Run(*texts, process.returncode, timed_out)
 
-    def run(self, command: str, status: int = 0) -> Run:
+    def run(self, command: str, status: int = 0, limit: float | None = None) -> Run:
         """Run a command, with recorders that return `status`; its log is read at the end."""
         reason = refused(command)
         if reason:
@@ -574,7 +612,8 @@ class Confined:
         handle, name = tempfile.mkstemp(dir=self.folder / 'logs')
         os.close(handle)
         log = Path(name)
-        run = self.start(_RUN, command, HOOK_LOG=log.as_posix(), HOOK_STATUS=str(status))
+        values = {'HOOK_LOG': log.as_posix(), 'HOOK_STATUS': str(status)}
+        run = self.start(_RUN, command, limit=limit, **values)
         lines = log.read_bytes().decode('utf-8', 'replace').split('\n')[:-1]
         run.started, run.log = lines[:1] == [_STARTED], lines[1:]
         return run
@@ -636,8 +675,131 @@ def _load(name: str, functions: Iterable[str]):
     return module
 
 
+AT_THE_ENTRY = 'a deny at the entry'  # what a side answers beside the acts it reads
+WIRING = 'hooks.json'
+
+
+@dataclass(frozen=True)
+class Entry:
+    """Where hooks.json starts the hook before a tool runs."""
+
+    matchers: tuple[str, ...]
+    starts: tuple[dict, ...]  # the commands, as hooks.json writes them
+
+    def arguments(self, script: str) -> list[str]:
+        """What follows the script's name on its command line."""
+        args = next((start['args'] for start in self.starts if 'args' in start), [])
+        k = next((k for k, arg in enumerate(args) if arg.endswith(script)), len(args))
+        return args[k + 1 :]
+
+    def tools(self, named: Iterable[str]) -> set[str]:
+        """Those of the tools in `named` that a matcher takes."""
+        try:
+            return {
+                tool
+                for tool in named
+                for matcher in self.matchers
+                if matcher in ('', '*') or re.fullmatch(matcher, tool)
+            }
+        except re.error as exc:
+            raise HarnessError(f'a matcher of {WIRING} does not read: {exc}') from exc
+
+
+def _entry(folder: Path, hook: str) -> Entry:
+    try:
+        content = json.loads((folder / WIRING).read_text(encoding='utf-8'))
+        groups = content['hooks'].get('PreToolUse', [])
+        started = [
+            (group.get('matcher') or '', start)
+            for group in groups
+            for start in group['hooks']
+            if f'/{hook}.py' in json.dumps(start)
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise HarnessError(f'{WIRING} does not read: {type(exc).__name__}: {exc}') from exc
+    return Entry(tuple(m for m, _ in started), tuple(start for _, start in started))
+
+
+def _payload(command: str) -> bytes:
+    """What Claude Code gives a PreToolUse hook. The session has no recorded prompt, so that no
+    sentence authorizes an act, and its folder is a uv project."""
+    payload = {
+        'session_id': 'hook-differential',
+        'hook_event_name': 'PreToolUse',
+        'tool_name': 'Bash',
+        'tool_input': {'command': command},
+        'cwd': os.environ['HOOK_DIFFERENTIAL_PROJECT'],
+    }
+    return json.dumps(payload).encode('ascii')
+
+
+def _is_deny(status: object, printed: bytes) -> bool:
+    """Whether a PreToolUse hook that ends so stops the tool."""
+    if status == 2:
+        return True
+    try:
+        answer = json.loads(printed)
+        own = answer.get('hookSpecificOutput') or {}
+        return answer.get('decision') == 'block' or own.get('permissionDecision') == 'deny'
+    except (ValueError, AttributeError):
+        return False
+
+
+def _denies_at_the_entry(module, arguments: list[str]) -> Callable[[str], bool]:
+    """Whether the hook's own `main`, called with the arguments of hooks.json and a payload on
+    stdin, denies a command: in this process, since one start for each would take hours. The hook
+    writes no log meanwhile, since opening the file each time took most of a run; the one start
+    of `_prove_the_script` writes it."""
+    writers = [
+        (owner, name)
+        for owner, name in (
+            (module, 'append_log'),
+            (module, 'append_logs'),
+            (getattr(module, 'hook_log', None), 'append'),
+        )
+        if hasattr(owner, name)
+    ]
+
+    def denies(command: str) -> bool:
+        saved = sys.argv, sys.stdin, sys.stdout, sys.stderr
+        logging = [(owner, name, getattr(owner, name)) for owner, name in writers]
+        for owner, name in writers:
+            setattr(owner, name, lambda *_, **__: None)
+        printed = io.BytesIO()
+        sys.argv = [module.__file__, *arguments]
+        sys.stdin = io.TextIOWrapper(io.BytesIO(_payload(command)), encoding='utf-8')
+        sys.stdout, sys.stderr = io.TextIOWrapper(printed, encoding='utf-8'), io.StringIO()
+        try:
+            status = module.main()
+        except SystemExit as exc:
+            status = exc.code
+        finally:
+            with contextlib.suppress(Exception):
+                sys.stdout.flush()
+            answer = printed.getvalue()
+            sys.argv, sys.stdin, sys.stdout, sys.stderr = saved
+            for owner, name, writer in logging:
+                setattr(owner, name, writer)
+        return _is_deny(status, answer)
+
+    return denies
+
+
+def _prove_the_script(module, arguments: list[str], command: str) -> None:
+    """What `main` denies here, the file must deny when it is started as a script."""
+    proc = subprocess.run(  # noqa: S603 - fixed argv, no shell; the command is only read
+        [sys.executable, '-B', module.__file__, *arguments],
+        input=_payload(command),
+        capture_output=True,
+        timeout=60,
+    )
+    if not _is_deny(proc.returncode, proc.stdout):
+        name = Path(module.__file__).name
+        raise HarnessError(f'{name}, started as a script, does not deny {command!a}: its main does')
+
+
 def _read_uv_enforce():
-    hook = _load('uv_enforce', ('verdict', 'blocked_match'))
+    hook = _load('uv_enforce', ('verdict', 'blocked_match', 'main'))
 
     def read(command: str):
         try:
@@ -645,15 +807,18 @@ def _read_uv_enforce():
         except Exception:
             return [], [], True
 
-    return read, hook.blocked_match
+    return hook, read, hook.blocked_match
 
 
 def _read_owner_acts_gate():
-    gate = _load('owner_acts_gate', ('_frozen_acts', 'read_shell_acts', '_frozen_reader'))
+    functions = ('_frozen_acts', 'read_shell_acts', '_frozen_reader', 'main')
+    gate = _load('owner_acts_gate', functions)
     if not getattr(gate, 'GOVERNED_FILES', None):
         raise HarnessError('GOVERNED_FILES is empty: the hook allows everything')
     if gate._frozen_reader() is None:
         raise HarnessError('_frozen_reader() returns no module: the 0.31.0 copy does not load')
+    # Without its time limit, so that a busy machine changes no verdict.
+    gate.NEW_READER_BUDGET = gate.HOOK_CEILING = SIDE_LIMIT
     log = Path(os.environ['SESSION_WORKFLOW_OWNER_ACTS_GATE_DIR']) / 'log.ndjson'
     cwd = os.environ['SESSION_WORKFLOW_GOVERNED_HOME']
 
@@ -662,7 +827,6 @@ def _read_owner_acts_gate():
 
     def read(command: str):
         size, raised, acts = logged(), False, []
-        # Without its time limit, so that a busy machine changes no verdict.
         for reader in (gate._frozen_acts, gate.read_shell_acts):
             try:
                 acts += [
@@ -675,7 +839,7 @@ def _read_owner_acts_gate():
         only_logged = sorted({act for act, _ in acts} - set(denied))
         return denied, only_logged, raised or logged() > size
 
-    return read, None
+    return gate, read, None
 
 
 def _side_main(hook: str, folder: str) -> int:
@@ -683,12 +847,24 @@ def _side_main(hook: str, folder: str) -> int:
     out, sys.stdout = sys.stdout, sys.stderr  # what a hook prints on loading is no answer
     sys.path[0] = folder
     try:
-        read, match = HOOKS[hook].reader()
+        module, read, match = HOOKS[hook].reader()
+        arguments = _entry(Path(folder), hook).arguments(f'/{hook}.py')
+        denies = _denies_at_the_entry(module, arguments)
         request = json.loads(sys.stdin.read())
-        answer = {
-            'read': [read(command) for command in request.get('commands', ())],
-            'matched': [match(line) for line in request.get('lines', ())],
-        }
+        answers = []
+        for command in request.get('commands', ()):
+            denied, only_logged, raised = read(command)
+            try:
+                if denies(command):
+                    if request.pop('script', False):  # once: the first that main denies
+                        _prove_the_script(module, arguments, command)
+                    denied.append(AT_THE_ENTRY)
+            except HarnessError:
+                raise
+            except Exception:  # Python would end the script with 1, which stops no tool
+                raised = True
+            answers.append((denied, only_logged, raised))
+        answer = {'read': answers, 'matched': [match(line) for line in request.get('lines', ())]}
     except HarnessError as exc:
         answer = {'error': str(exc)}
     out.write(json.dumps(answer))
@@ -704,20 +880,28 @@ class Side:
     folder: Path
     run: Path
 
-    def ask(self, **request: list[str]) -> dict:
+    def ask(self, **request: object) -> dict:
+        """What the side answers to `commands` (with `script`, the file is proven too) or `lines`."""
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(('SESSION_WORKFLOW_', 'CLAUDE', 'GIT_', 'PYTHON'))
+            if not k.startswith(
+                ('SESSION_WORKFLOW_', 'ENGINEERING_DISCIPLINE_', 'CLAUDE', 'GIT_', 'PYTHON')
+            )
         }
-        home = self.run / 'home'
-        (home / '.claude').mkdir(parents=True, exist_ok=True)
+        home, project = self.run / 'home', self.run / f'project-{self.label}'
+        for folder in (home / '.claude', project):
+            folder.mkdir(parents=True, exist_ok=True)
+        (project / 'uv.lock').touch()
         state = self.run / f'state-{self.label}'
         env.update(
             HOME=str(home),
             USERPROFILE=str(home),
             SESSION_WORKFLOW_GOVERNED_HOME=str(home / '.claude'),
             SESSION_WORKFLOW_OWNER_ACTS_GATE_DIR=str(state),
+            ENGINEERING_DISCIPLINE_STATE_DIR=str(state),
+            CLAUDE_PLUGIN_DATA=str(state),
+            HOOK_DIFFERENTIAL_PROJECT=str(project),
         )
         argv = [sys.executable, '-B', str(Path(__file__).resolve())]
         try:
@@ -771,6 +955,8 @@ class Report:
     tightened: list[str] = field(default_factory=list)
     logged: list[str] = field(default_factory=list)  # a lost act that the hook only logs
     raised: dict[str, int] = field(default_factory=dict)
+    raised_on: list[tuple[str, str]] = field(default_factory=list)  # the command and the side
+    rewired: str = ''  # how hooks.json changed, beyond the tools it names
 
 
 def _settle_by_running(bash: Confined, cases: list[Case], baseline: Side) -> list[str]:
@@ -804,8 +990,16 @@ def _settle_by_running(bash: Confined, cases: list[Case], baseline: Side) -> lis
 
 
 # The governed programs, and the shells, under names that are no program while bash reads.
-_NAMED = re.compile(r'\b(git|setx|claude|reg|bash|sh)\b')
-_PLACEHOLDER = re.compile(r'\bzz_(\w+?)_zz\b')
+_NAMED = re.compile(
+    r'\b(git|setx|claude|reg|bash|sh|zsh|dash|ksh|cmd|powershell|pwsh|start-process|start|saps)\b',
+    re.I,
+)
+_PLACEHOLDER = re.compile(r'\bzz_([\w-]+?)_zz\b')
+
+
+def _family(act: str) -> str:
+    """`family 4` of `family 4 user.name`; the deny at the entry is a family of its own."""
+    return ' '.join(act.split()[:2])
 
 
 def _settle_by_reading(bash: Confined, cases: list[Case], baseline: Side) -> list[str]:
@@ -825,7 +1019,9 @@ def _settle_by_reading(bash: Confined, cases: list[Case], baseline: Side) -> lis
             case.shown = refusal if readings[k] is None else 'no whole reading of the function'
             return 'regressions'
         denied, _, raised = found[k]
-        there = sorted(set(denied) & set(case.lost))
+        # By family: the key may be read otherwise in bash's text than in the command's.
+        lost = {_family(act) for act in case.lost}
+        there = sorted(act for act in denied if _family(act) in lost)
         reading = f'reads {whole[k].strip()!a}'
         if there or raised:
             finds = ', '.join(there) or 'nothing, since a reader of the baseline raises'
@@ -865,9 +1061,13 @@ HOOKS = {
         runs=False,
     ),
 }
+# The tools whose names a matcher may hold; the ones it names are asked about too.
+TOOLS = ('Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 NOT_COMPARED = (
-    'not compared: PowerShell, the sentence that authorizes an act, the time limit, and, for '
-    'uv_enforce, programs named by an absolute path and login shells'
+    'not compared: a command that the corpus does not hold, PowerShell, a call from another '
+    'harness, an editing tool, the sentence that authorizes an act, the time limit, '
+    'series_guard.py, a third hook that decides by reading shell text, and, for uv_enforce, '
+    'programs named by an absolute path and login shells'
 )
 
 
@@ -892,7 +1092,9 @@ def compare(
     with _run_folder() as run:
         old = Side('baseline', hook, baseline, run)
         new = Side('candidate', hook, candidate, run)
-        befores, afters = _at_once(lambda side: side.ask(commands=commands)['read'], (old, new))
+        befores, afters = _at_once(
+            lambda side: side.ask(commands=commands, script=True)['read'], (old, new)
+        )
         report = Report(read=len(commands), raised={'baseline': 0, 'candidate': 0})
         for command, before, after in zip(commands, befores, afters, strict=True):
             _sort(report, command, corpus[command], before, after)
@@ -901,12 +1103,16 @@ def compare(
         if report.loosened and bash is None:
             verdicts = ['regressions'] * len(report.loosened)
             for case in report.loosened:
-                case.shown = 'no bash to settle it'
+                case.shown = f'no bash {OLDEST_BASH[0]}.{OLDEST_BASH[1]} or newer to settle it'
         elif report.loosened:
             confined = Confined(run / 'bash', bash)
             verdicts = HOOKS[hook].settle(confined, report.loosened, old)
         else:
             verdicts = []
+    # Compared as data, and settled by it: a tool that no matcher names never starts the hook.
+    unmatched = _unmatched_tools(hook, candidate, baseline, report)
+    report.loosened += unmatched
+    verdicts += ['regressions'] * len(unmatched)
     entries = [entry for entry in accepted if (entry['hook'], entry['tag']) == (hook, tag)]
     for case, verdict in zip(report.loosened, verdicts, strict=True):
         entry = next((e for e in entries if _names(e, case)), None)
@@ -917,18 +1123,42 @@ def compare(
     return report
 
 
+def _unmatched_tools(hook: str, candidate: Path, baseline: Path, report: Report) -> list[Case]:
+    """A case for each tool that the baseline's hooks.json names for the hook and the
+    candidate's does not. What else changed in the entry goes to the report, and is not judged."""
+    before, after = _entry(baseline, hook), _entry(candidate, hook)
+    if not before.starts:
+        raise HarnessError(f'the baseline is not whole: its {WIRING} does not start {hook}.py')
+    named = {*TOOLS, *re.findall(r'\w+', ' '.join([*before.matchers, *after.matchers]))}
+    if after.starts and before.starts != after.starts:
+        report.rewired = f'{json.dumps(before.starts)} became {json.dumps(after.starts)}'
+    return [
+        Case(
+            f'{WIRING}: PreToolUse on {tool}',
+            WIRING,
+            'the hook starts',
+            'it does not',
+            [tool],
+            'not asked',
+        )
+        for tool in sorted(before.tools(named) - after.tools(named))
+    ]
+
+
 def _sort(report: Report, command: str, name: str, before: list, after: list) -> None:
     """Count one command: what the baseline denies and the candidate does not, and the reverse."""
     denied, only_logged, raised = before
     now_denied, now_logged, now_raised = after
-    report.raised['baseline'] += raised
-    report.raised['candidate'] += now_raised
+    for side, it_raised in (('baseline', raised), ('candidate', now_raised)):
+        report.raised[side] += it_raised
+        if it_raised:
+            report.raised_on.append((command, side))
     report.blocked += bool(denied)
     lost = sorted(set(denied) - set(now_denied))
     if lost:
         now = [f'{act} only logged' if act in now_logged else f'{act} not found' for act in lost]
         case = Case(command, name, ', '.join(denied), ', '.join(now), lost)
-        if lost == ['block']:
+        if 'block' in lost and not now_denied:
             case.after = 'allow'
         report.loosened.append(case)
     if set(now_denied) - set(denied):
@@ -1063,6 +1293,13 @@ def _print_report(hook: str, tag: str, report: Report) -> None:
     print(f'{hook} against {tag}: ' + ', '.join(f'{name} {n}' for name, n in counts.items()))
     if counts['raised']:
         print('  raised: ' + ', '.join(f'{side} {n}' for side, n in report.raised.items()))
+    for command, side in sorted(report.raised_on, key=lambda on: len(on[0]))[:3]:
+        print(f'  raised, such as: {command!a}, by the {side}')
+    for kind, cases in (('harmless', report.harmless), ('set apart', report.set_apart)):
+        for case in sorted(cases, key=lambda c: len(c.command))[:3]:
+            print(f'  {kind}, such as: {case.command!a}; bash: {case.shown}')
+    if report.rewired:
+        print(f'  {WIRING} starts the hook otherwise, which is not judged: {report.rewired}')
     for command in sorted(report.logged, key=len)[:3]:
         print(f'  lost and only logged, such as: {command!a}')
     for command in sorted(report.tightened, key=len)[:3]:

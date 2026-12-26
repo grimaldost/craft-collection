@@ -27,10 +27,11 @@ gated.
 ## The hook comparison
 
 `harness/hook_differential.py` is not part of the skill evaluation: it spawns no agent
-and costs nothing. It compares the two hooks that decide by reading shell text,
+and costs nothing. It compares two of the three hooks that decide by reading shell text,
 `uv_enforce` and `owner_acts_gate`, with their last release, over the commands that
-`harness/hook_corpora.py` generates. Each command that the release blocks and the
-working tree allows is taken to bash, which says whether a blocked act got through.
+`harness/hook_corpora.py` generates; the third, `series_guard`, is not compared yet. Each
+command that the release blocks and the working tree allows, in the functions that read it or
+at the hook's entry, is taken to bash, which says whether a blocked act got through.
 Loosenings made on purpose are listed in `harness/hook_differential_accepted.json`. The
 CI job `hook-differential` runs it on every pull request; `CONTRIBUTING.md` says when to
 run it by hand. It needs `git`, the release tags and a bash.
@@ -89,7 +90,7 @@ evals/
     smoke.py             isolation/assumption gate — run before a first paid run
     offer_probe.py       journaling offer-vs-write behavioral probe
     token_probe.py       autonomous-journaling token-cost probe
-    hook_differential.py the two shell-reading hooks vs their last release (no agents)
+    hook_differential.py two shell-reading hooks vs their last release (no agents)
     hook_corpora.py      the commands it generates, and what they may name
     test_*.py            stdlib-runnable unit tests for the pure logic
   report/                generated triggers.json / grading.json / scorecard.md (gitignored)

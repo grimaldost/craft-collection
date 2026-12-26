@@ -9,12 +9,14 @@ that exists nowhere.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections import Counter
@@ -29,10 +31,14 @@ PLUGINS = {'uv_enforce': 'engineering-discipline', 'owner_acts_gate': 'session-w
 CALL = 'pip install requests'
 VENV = 'python -m venv .venv'
 GIT = 'git config --global user.name foo'
+# The classes of owner_acts_corpus where a word of the hook's tables has its case.
+FORM_CLASSES = ('blocked form', 'behind a wrapper', 'in a compound', 'plain')
 TAG = {
     'uv_enforce': 'engineering-discipline--v9.9.9',
     'owner_acts_gate': 'session-workflow--v9.9.9',
 }
+
+GUARD = "\n\nif __name__ == '__main__':\n"
 
 # A candidate uv_enforce that skips heredoc bodies, whoever reads them, when KEEP is false.
 SKIPS_BODIES = """
@@ -85,7 +91,8 @@ def _folder():
 
 
 def _side(where: Path, hook: str, append: str = '', version: str = '9.9.9') -> Path:
-    """A copy of the hook's folder as a plugin of its own, with `append` after its code."""
+    """A copy of the hook's folder as a plugin of its own, with `append` after its code, before
+    the block that starts it as a script."""
     source = ROOT / 'plugins' / PLUGINS[hook] / 'hooks'
     hooks = where / 'hooks'
     shutil.copytree(source, hooks, ignore=shutil.ignore_patterns('test_*', '__pycache__'))
@@ -94,8 +101,9 @@ def _side(where: Path, hook: str, append: str = '', version: str = '9.9.9') -> P
     manifest.write_text(json.dumps({'name': PLUGINS[hook], 'version': version}), encoding='utf-8')
     if append:
         module = hooks / f'{hook}.py'
-        text = module.read_text(encoding='utf-8')
-        module.write_text(text + append, encoding='utf-8', newline='\n')
+        code, guard, start = module.read_text(encoding='utf-8').partition(GUARD)
+        assert guard
+        module.write_text(code + append + guard + start, encoding='utf-8', newline='\n')
     return hooks
 
 
@@ -380,6 +388,9 @@ def test_the_two_devices_and_a_relative_target_are_not_refused():
     ):
         assert hd.refused(command) is None, (command, hd.refused(command))
     assert hd.refused('echo x > /dev/nullx') and hd.refused('echo x > /dev/tcp/h/1')
+    # Outside Windows the carriage return is part of the name, of a new file in /dev.
+    for command in ('echo x > /dev/null\r\necho y', 'echo x 2>"/dev/null"\r', 'cat </dev/stdin\r'):
+        assert ' a path ' in f' {hd.refused(command)}', command
 
 
 def test_each_class_of_a_corpus_keeps_its_cases():
@@ -396,6 +407,7 @@ def test_each_class_of_a_corpus_keeps_its_cases():
             'program and prefix': 350,
             'program and suffix': 250,
             'drawn': 450,
+            'blocked form': 50,
         },
         'owner_acts_gate': {
             'plain': 8,
@@ -408,6 +420,7 @@ def test_each_class_of_a_corpus_keeps_its_cases():
             'two redirections': 1500,
             'curated': 20,
             'only logged': 100,
+            'blocked form': 300,
         },
     }
     for hook, floor in floors.items():
@@ -415,6 +428,113 @@ def test_each_class_of_a_corpus_keeps_its_cases():
         assert set(count) == set(floor), (hook, set(count) ^ set(floor))
         short = {name: count[name] for name in floor if count[name] < floor[name]}
         assert not short, (hook, short)
+
+
+def _hook_module(hook: str):
+    """The hook of this repository, loaded once from its own folder."""
+    folder = str(ROOT / 'plugins' / PLUGINS[hook] / 'hooks')
+    sys.path.insert(0, folder)
+    try:
+        return importlib.import_module(hook)
+    finally:
+        sys.path.remove(folder)
+
+
+def _forms(items) -> list[str]:
+    """Each way through a parsed pattern: every alternative, and an optional part both ways. A
+    class of characters gives its first one, and a repeated part is taken once."""
+    out = ['']
+    for op, value in items:
+        name = str(op)
+        if name == 'LITERAL':
+            parts = [chr(value)]
+        elif name == 'BRANCH':
+            parts = [form for branch in value[1] for form in _forms(branch)]
+        elif name == 'SUBPATTERN':
+            parts = _forms(value[3])
+        elif name in ('MAX_REPEAT', 'MIN_REPEAT'):
+            low, high, repeated = value
+            parts = _forms(repeated) + ([''] if low == 0 and high == 1 else [])
+        elif name == 'IN':
+            kind, first = value[0]
+            blank = str(first) == 'CATEGORY_SPACE'
+            digit = str(first) == 'CATEGORY_DIGIT'
+            parts = [' ' if blank else '1' if digit else chr(first)]
+            if all(str(k) == 'LITERAL' for k, _ in value) and chr(first).isalnum():
+                parts = [chr(v) for _, v in value]
+            assert blank or digit or str(kind) == 'LITERAL', value
+        else:
+            assert name in ('AT', 'ASSERT', 'ASSERT_NOT'), f'{name}: a form _forms cannot read'
+            parts = ['']
+        out = [head + part for head in out for part in parts]
+    return out
+
+
+def test_every_form_that_uv_enforce_blocks_has_a_case_in_the_corpus():
+    hook = _hook_module('uv_enforce')
+
+    def as_form(text: str) -> str:
+        return re.sub(r'(?<=3\.)\d+', '1', ' '.join(text.split()))
+
+    forms = {as_form(form) for form in _forms(re._parser.parse(hook._BLOCKED.pattern))}
+    assert {'pip install', 'poetry install', 'py -3.1 -m venv', 'virtualenv'} <= forms, forms
+    corpus = [c for c, name in corpora.uv_enforce_corpus().items() if name == 'blocked form']
+    seen = {as_form(hook.blocked_match(command) or '') for command in corpus}
+    assert not {form for form in forms if form not in seen}, sorted(forms - seen)
+
+
+def test_every_word_of_the_tables_of_owner_acts_gate_has_a_case_in_the_corpus():
+    hook = _hook_module('owner_acts_gate')
+    tables = (
+        *('_PLUGIN_ACTS', '_MARKET_ACTS', '_GIT_CONFIG_WRITES', '_REG_WRITES'),
+        *('_ITEMPROPERTY_WRITES', '_WRAPPERS', '_PREFIX_WORDS'),
+    )
+    words = {(name, word) for name in tables for word in getattr(hook, name)}
+    # `_git_act` names these itself, in no table.
+    words |= {('git config', word) for word in ('set', 'unset', 'edit')}
+    words |= {('git config', word) for word in ('rename-section', 'remove-section')}
+    corpus = [c for c, name in corpora.owner_acts_corpus().items() if name in FORM_CLASSES]
+    with _folder() as where:
+
+        def acts(command: str) -> set:
+            found = hook.read_shell_acts(command, 'bash', str(where))
+            return {(act.family, act.key) for act in found if act.arm != 'shell-write'}
+
+        def is_read(word: str) -> bool:
+            """Whether some command holds an act that goes when the word is another one."""
+            alone = re.compile(rf'(?<![\w-]){re.escape(word)}(?![\w-])', re.I)
+            return any(
+                alone.search(command) and acts(command) - acts(alone.sub('nosuch', command))
+                for command in corpus
+            )
+
+        missing = sorted((name, word) for name, word in words if not is_read(word))
+        assert not missing, missing
+        assert not is_read('nosuch-word')
+    roots = {form.lower() for form in _forms(re._parser.parse(hook._ENV_KEY.pattern))}
+    plain = {re.sub(r'[\\/]', '', command.lower()) for command in corpus}
+    for root in {re.sub(r'[\\/]', '', form) for form in roots}:
+        assert any(f"'{root}'" in command for command in plain), root
+
+
+def test_a_form_that_only_the_table_names_is_a_regression_when_it_is_dropped():
+    drops = (
+        "\n\n_BLOCKED = re.compile(_BLOCKED.pattern.replace('add|install|update', 'add|update'))\n"
+    )
+    no_eval = (
+        '\n\n_inner_before = _wrapper_inner\n\n\ndef _wrapper_inner(name, args):\n'
+        "    return None if name == 'eval' else _inner_before(name, args)\n"
+    )
+    for hook, change, word in (
+        ('uv_enforce', drops, 'poetry install'),
+        ('owner_acts_gate', no_eval, 'eval '),
+    ):
+        corpus = {c: n for c, n in hd.HOOKS[hook].corpus().items() if n == 'blocked form'}
+        with _folder() as where:
+            report = _compare(where, hook, change, corpus)
+        lost = _commands(report.regressions)
+        whole = {'uv_enforce': 'poetry install', 'owner_acts_gate': f'eval {GIT}'}[hook]
+        assert whole in lost and all(word in command for command in lost), lost
 
 
 def test_the_corpus_has_a_heredoc_on_another_descriptor_and_a_quote_inside_a_delimiter():
@@ -465,6 +585,22 @@ def test_a_wrapper_is_recorded_and_runs_the_rest():
             assert bash.run(command).log == expected, command
         assert bash.run('git status', status=1).status == 1
         assert bash.run('git status || uv sync', status=1).log == ['git status', 'uv sync']
+
+
+def test_a_recorder_that_does_not_execute_exits_2():
+    before = hd.Confined._program
+
+    def broken(self, shell, name, script):
+        before(self, '/nosuch/bash' if name == 'git' else shell, name, script)
+
+    hd.Confined._program = broken
+    try:
+        with _folder() as where:
+            commands = [f'cat <<EOF && echo ok\n{CALL}\nEOF']
+            code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY, commands)
+    finally:
+        hd.Confined._program = before
+    assert code == 2 and 'recorder' in out, (code, out)
 
 
 def test_the_log_is_read_when_every_process_of_the_run_has_ended():
@@ -558,11 +694,16 @@ def test_a_run_of_which_bash_gives_no_evidence_is_a_regression():
         (True, retry, 0),
         (True, 'bash: xmalloc: cannot allocate memory\n', 1),
         (True, '', 254),
+        (True, '', 126),
+        (True, 'bash: line 9: /run/bin/pip: Permission denied\n', 1),
+        (True, 'bash: /run/bin/pip: /bin/bash: bad interpreter: No such file\n', 0),
         (True, '', 0),
     )
     commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(len(answers))]
 
     def answer(before, self, script, text='', **kwargs):
+        if text not in commands:  # the runner's own proof of its recorders
+            return before(self, script, text, **kwargs)
         came, said, status = answers[commands.index(text)]
         if came:
             # Bash starts, leaves its mark and runs nothing.
@@ -682,6 +823,22 @@ def test_a_text_that_closes_the_function_early_runs_nothing_and_is_a_regression(
     assert _commands(report.regressions) == [command]
 
 
+def test_an_act_whose_key_changes_in_the_reading_of_bash_is_a_regression():
+    command = "setx $'FOO' bar"  # the hook reads the key `$FOO`; bash prints 'FOO'
+    with _folder() as where:
+        report = _compare(where, 'owner_acts_gate', _misses("'$' in command"), [command, GIT])
+        report.regressions.sort(key=lambda case: case.command)
+    assert _commands(report.regressions) == [command], report.harmless
+    # Only the readers lose the act here, so that the entry has no part in it.
+    keeps_the_entry = _misses("'$' in command") + (
+        '\n\ndef handle_pre_tool_use(payload, ceiling=None):\n    return _deny("x")\n'
+    )
+    with _folder() as where:
+        report = _compare(where, 'owner_acts_gate', keeps_the_entry, [command, GIT])
+    assert _commands(report.regressions) == [command], report.harmless
+    assert 'FOO' in report.regressions[0].shown
+
+
 def test_a_lost_act_that_the_hook_only_logs_is_shown_and_is_no_failure():
     with _folder() as where:
         misses = _misses("'CLAUDE.md' in command")
@@ -704,6 +861,118 @@ def test_a_reader_that_raises_gives_no_acts_and_is_counted():
         report = _compare(where, 'owner_acts_gate', breaks, [GIT, 'echo x'])
     assert report.raised == {'baseline': 0, 'candidate': 2}
     assert not report.regressions
+
+
+# ------------------------------------------------------------ the decision at the hook's entry
+
+
+def test_a_hook_that_reads_as_before_and_decides_otherwise_is_a_regression():
+    # `_frozen_acts` stays in the module and finds the act as before, and nothing asks it.
+    decides_alone = (
+        '\n\n_alone_before = _decide_reading\n\n\ndef _decide_reading(*args):\n'
+        '    global _frozen_acts\n    kept, _frozen_acts = _frozen_acts, lambda *_: []\n'
+        '    try:\n        return _alone_before(*args)\n'
+        '    finally:\n        _frozen_acts = kept\n'
+    )
+    # Loosened too, but bash reads a program named 2147483648 there, and no setx.
+    no_act = '2147483648>f setx FOO bar'
+    exits_0 = '\n\ndef main():\n    return 0\n'
+    no_project = '\n\ndef cwd_is_uv_project(cwd):\n    return False\n'
+    body = f'bash <<EOF\n{CALL}\nEOF'
+    for hook, change, command in (
+        ('owner_acts_gate', decides_alone, 'env -C 2>&1-. setx FOO bar'),
+        ('uv_enforce', exits_0, body),
+        ('uv_enforce', no_project, body),
+    ):
+        with _folder() as where:
+            also = [no_act] if change == decides_alone else ['echo x']
+            report = _compare(where, hook, change, [command, *also])
+        assert _commands(report.regressions) == [command], (change, report)
+        assert report.regressions[0].lost == [hd.AT_THE_ENTRY], report.regressions
+        if change == decides_alone:
+            assert _commands(report.harmless) == [no_act], report.harmless
+        case = report.regressions[0]
+        assert 'at the entry' in case.before and 'at the entry' in case.after, case
+
+
+def test_each_way_to_stop_a_tool_is_a_deny():
+    says = {'hookSpecificOutput': {'permissionDecision': 'deny'}}
+    asks = {'hookSpecificOutput': {'permissionDecision': 'ask'}}
+    for status, answer, deny in (
+        (2, '', True),
+        (0, json.dumps(says), True),
+        (0, json.dumps({'decision': 'block'}), True),
+        (0, json.dumps(asks), False),
+        (0, '', False),
+        (0, 'deny', False),
+        (0, '["deny"]', False),
+        (1, '', False),
+    ):
+        assert hd._is_deny(status, answer.encode()) is deny, (status, answer)
+
+
+def test_a_script_that_does_not_deny_what_its_main_denies_exits_2():
+    for hook, command in (('owner_acts_gate', GIT), ('uv_enforce', CALL)):
+        with _folder() as where:
+            hooks = _side(where / 'candidate', hook)
+            module = hooks / f'{hook}.py'
+            code = module.read_text(encoding='utf-8').partition(GUARD)[0]
+            module.write_text(code + '\n', encoding='utf-8', newline='\n')
+            code, out = _main_on(where, hook, '', [command])
+        assert code == 2 and 'candidate' in out and 'as a script' in out, (code, out)
+
+
+def _rewired(where: Path, hook: str, change) -> None:
+    """A candidate that differs in its hooks.json alone: `change` gets its PreToolUse entries."""
+    wiring = _side(where / 'candidate', hook) / 'hooks.json'
+    content = json.loads(wiring.read_text(encoding='utf-8'))
+    change(content['hooks'], hook)
+    wiring.write_text(json.dumps(content), encoding='utf-8')
+
+
+def _entry_of(hooks: dict, hook: str) -> dict:
+    return next(e for e in hooks['PreToolUse'] if f'/{hook}.py' in json.dumps(e))
+
+
+def test_a_tool_that_the_matcher_no_longer_names_is_a_regression():
+    def narrow(hooks, hook):
+        _entry_of(hooks, hook)['matcher'] = 'Bash'
+
+    def remove(hooks, hook):
+        hooks['PreToolUse'].remove(_entry_of(hooks, hook))
+
+    def widen(hooks, hook):
+        _entry_of(hooks, hook)['matcher'] = '*'
+
+    for hook, change, lost in (
+        ('uv_enforce', remove, ['Bash', 'PowerShell']),
+        ('owner_acts_gate', narrow, ['Edit', 'MultiEdit', 'NotebookEdit', 'PowerShell', 'Write']),
+        ('uv_enforce', widen, []),
+    ):
+        with _folder() as where:
+            _rewired(where, hook, change)
+            baseline = _side(where / 'baseline', hook)
+            cases = hd._unmatched_tools(hook, where / 'candidate' / 'hooks', baseline, hd.Report())
+        assert [case.lost for case in cases] == [[tool] for tool in lost], (hook, cases)
+    with _folder() as where:
+        _rewired(where, 'uv_enforce', narrow)
+        code, out = _main_on(where, 'uv_enforce', '', [CALL])
+        assert code == 1 and 'regressions 1' in out, (code, out)
+        assert 'hooks.json: PreToolUse on PowerShell' in out, out
+        entry = {'hook': 'uv_enforce', 'tag': TAG['uv_enforce'], 'reason': 'on purpose'}
+        extra = ['--accepted', _accepted(where, {**entry, 'class': 'hooks.json'})]
+        code, out = _main_on(where, 'uv_enforce', '', [CALL], extra=extra)
+        assert code == 0 and 'accepted 1' in out, (code, out)
+
+
+def test_an_entry_of_hooks_json_that_changes_otherwise_is_printed():
+    def slow(hooks, hook):
+        _entry_of(hooks, hook)['hooks'][0]['timeout'] = 77
+
+    with _folder() as where:
+        _rewired(where, 'owner_acts_gate', slow)
+        code, out = _main_on(where, 'owner_acts_gate', '', [GIT])
+    assert code == 0 and 'hooks.json' in out and '77' in out, (code, out)
 
 
 # ------------------------------------------------------------------- the accepted loosenings
@@ -923,8 +1192,43 @@ def test_the_counts_and_what_is_not_compared_are_printed():
         for count in ('accepted 0', 'tightened 0', 'set apart 0', 'raised 0'):
             assert count in out, (count, out)
         line = next(x for x in out.splitlines() if x.startswith('not compared'))
-        for word in ('PowerShell', 'authorizes', 'time limit', 'absolute path', 'login'):
+        words = ('PowerShell', 'authorizes', 'time limit', 'absolute path', 'login')
+        for word in (*words, 'series_guard.py', 'another harness', 'corpus'):
             assert word in line, (word, line)
+
+
+def test_an_example_of_each_kind_that_is_only_counted_is_printed():
+    raises = (
+        '\n\n_before = verdict\n\n\ndef verdict(command, *rest):\n'
+        "    return 1 / 0 if 'raise' in command else _before(command, *rest)\n"
+    )
+    harmless = f'cat <<EOF && echo ok\n{CALL}\nEOF'
+    apart = f'bash <<EOF )\n{CALL}\nEOF'
+    raised = 'echo raise'
+    with _folder() as where:
+        commands = [harmless, apart, raised]
+        code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY + raises, commands)
+    assert code == 0, out
+    for kind, command, said in (
+        ('harmless', harmless, 'no blocked call ran'),
+        ('set apart', apart, 'refused'),
+        ('raised', raised, 'candidate'),
+    ):
+        line = next((x for x in out.splitlines() if f'{kind}, such as' in x), '')
+        assert ascii(command) in line and said in line, (kind, out)
+
+
+def test_a_bash_older_than_the_syntax_of_the_corpus_is_refused():
+    with _folder() as where:
+        bash = where / 'bash'
+        bash.write_bytes(b'')
+        found = {'bash': str(bash)}.get
+        for version, taken in (((3, 2), None), ((4, 0), None), ((4, 1), bash), ((5, 3), bash)):
+            seen = hd.find_bash(windows=False, which=found, version=lambda _, v=version: v)
+            assert seen == taken, (version, seen)
+        # One whose version does not read is left to the runner, which proves what it starts.
+        assert hd.find_bash(windows=False, which=found, version=lambda _: None) == bash
+    assert hd._version(hd.find_bash()) >= (4, 1)
 
 
 def test_two_runs_of_a_generator_give_the_same_corpus():

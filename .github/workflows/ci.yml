@@ -50,7 +50,7 @@ jobs:
         run: python scripts/check_release_discipline.py --base "origin/${BASE_REF}"
 
   hook-differential:
-    # PR-only, like release-discipline: it compares the two hooks that read shell text with
+    # PR-only, like release-discipline: it compares two hooks that read shell text with
     # their last release, whose tag the full history brings. Seconds when neither changed.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

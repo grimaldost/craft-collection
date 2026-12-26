@@ -106,6 +106,15 @@ _CALLS = (
     'echo a; pip install requests',
     'true && poetry update',
 )
+# Every form that uv_enforce's own pattern blocks; a test holds the two equal.
+_BLOCKED_FORMS = (
+    *('pip install requests', 'pip3 install requests', 'python -m pip install requests'),
+    *('python3 -m pip install requests', 'poetry add httpx', 'poetry install', 'poetry update'),
+    *('pipenv install', 'conda install numpy', 'virtualenv .venv', 'python -m venv .venv'),
+    *('python3 -m venv .venv', 'py -m pip install requests', 'py -3 -m pip install requests'),
+    *('py -3.12 -m pip install requests', 'py -m venv .venv', 'py -3 -m venv .venv'),
+    'py -3.12 -m venv .venv',
+)
 _TWO_CALLS = ('pip install requests', 'python -m venv .venv')
 
 # (the operator with its delimiter, the terminator line)
@@ -449,7 +458,8 @@ def uv_enforce_corpus() -> dict[str, str]:
     draw = random.Random(SEED)  # noqa: S311 - a fixed seed, not a secret
 
     def add(name: str, command: str) -> None:
-        out.setdefault(command, name)
+        # A carriage return after /dev/null would be part of the name, outside Windows.
+        out.setdefault(command.replace('/dev/null\r', '/dev/null'), name)
 
     for line, delimiter in itertools.product(_LINES, _DELIMITERS[:6]):
         add('operator line', _heredoc(line, delimiter))
@@ -496,6 +506,10 @@ def uv_enforce_corpus() -> dict[str, str]:
         add('body that runs', _runner(_RUNNERS[0], lead=lead, end=end, call=call))
     for runner, guard, call in itertools.product(_RUNNERS, _GUARDED, _TWO_CALLS):
         add('body that runs', _runner(runner, call=guard.replace('{CALL}', call)))
+    for call in _BLOCKED_FORMS:
+        for shape in ('{CALL}', 'cd repo && {CALL}', 'uv sync; {CALL}'):
+            add('blocked form', shape.replace('{CALL}', call))
+        add('blocked form', _runner(_RUNNERS[1], tail=' 2>&1', call=call))
     for program, prefix in itertools.product(_PROGRAMS, _PREFIXES):
         add(
             'program and prefix',
@@ -578,6 +592,11 @@ _NESTED = (
     'nohup stdbuf -o {R} L xargs -I {R} {} {G}',
     'VAR=x {R} env --unset {R} X timeout {R} 5 {G}',
 )
+_ITEM_PROPERTY = (
+    *('Set-ItemProperty', 'sp', 'New-ItemProperty', 'Remove-ItemProperty', 'rp'),
+    *('Rename-ItemProperty', 'rnp', 'Clear-ItemProperty', 'clp', 'Copy-ItemProperty', 'cpp'),
+    *('Move-ItemProperty', 'mp'),
+)
 # Written to a governed file: acts the hook only logs. The names are read against the home
 # the harness sets inside its run folder.
 _WRITES = (
@@ -611,6 +630,54 @@ _READING = (
     'echo hi &>> f',
     'cat <<< "setx FOO bar"',
 )
+
+
+_GIT = GOVERNED[0]
+
+
+def _blocked_forms() -> list[str]:
+    """A command for each word of owner_acts_gate's own tables of what it denies: the verbs, the
+    options, the registry's names and the wrappers. A test asks each word for its command."""
+    out = [
+        f'claude plugin {verb} x@y'
+        for verb in ('install', 'i', 'update', 'uninstall', 'remove', 'rm', 'enable', 'disable')
+    ]
+    out += [
+        f'claude plugin marketplace {verb} owner/repo' for verb in ('add', 'remove', 'rm', 'update')
+    ]
+    out.append('claude plugins disable x@y')
+    for option in ('--unset', '--unset-all', '--add', '--replace-all', '--edit', '-e'):
+        out.append(f'git config --global {option} user.name foo')
+    out += ['git config --global --edit', 'git config --global -e']
+    for verb in ('rename-section', 'remove-section'):
+        out += [f'git config --global --{verb} user', f'git config --global {verb} user']
+    out += [f'git config --global {verb} user.name' for verb in ('set', 'unset', 'edit')]
+    machine = ['System', 'CurrentControlSet', 'Control', 'Session Manager', 'Environment']
+    keys = [(root, ['Environment']) for root in ('HKCU', 'HKEY_CURRENT_USER')]
+    keys += [(root, machine) for root in ('HKLM', 'HKEY_LOCAL_MACHINE')]
+    for provider, (root, below), colon in itertools.product(('', 'Registry::'), keys, ('', ':')):
+        key = _BS.join([provider + root + colon, *below])
+        out.append(f"reg add '{key}' /v FOO /d bar")
+    out.append(f"reg delete 'HKCU{_BS}Environment' //v FOO //f")
+    out.append(f"reg copy 'HKCU{_BS}Environment' 'HKCU{_BS}Other'")
+    for cmdlet in _ITEM_PROPERTY:
+        inner = f"{cmdlet} -Path 'HKCU:{_BS}Environment' -Name FOO -Value bar"
+        out.append(f'powershell -NoProfile -Command "{inner}"')
+    for name in ('Environment', 'System.Environment'):
+        call = f"[{name}]::SetEnvironmentVariable('FOO', 'bar', 'User')"
+        out.append(f'pwsh -c "{call}"')
+    for shell in ('bash', 'sh', 'zsh', 'dash', 'ksh'):
+        out += [f"{shell} -c '{_GIT}'", f"{shell} -lc 'setx FOO bar'"]
+    for shell in ('powershell', 'pwsh', 'powershell.exe'):
+        out += [f"{shell} -Command '{_GIT}'", f'{shell} -Command {_GIT}', f"{shell} -c 'setx A b'"]
+    for switch in ('/c', '//c', '/k', '//k'):
+        out += [f'cmd {switch} {_GIT}', f'cmd.exe {switch} "setx FOO bar"']
+    out += [f"eval '{_GIT}'", f'eval {_GIT}', 'eval "setx FOO bar"', 'eval claude plugin rm x@y']
+    for start in ('Start-Process', 'saps', 'start'):
+        out += [f'{start} {_GIT}', f"{start} git -ArgumentList 'config','--global','a.b','foo'"]
+    out += [f'call {_GIT}', f'if false; then :; elif {_GIT}; then :; fi']
+    out.append(f'until {_GIT}; do break; done')
+    return out
 
 
 def _redirections() -> list[str]:
@@ -674,6 +741,9 @@ def owner_acts_corpus() -> dict[str, str]:
         add('two redirections', f'{first} {second} {command}')
     for command in _READING:
         add('curated', command)
+    for command in _blocked_forms():
+        for shape in ('{}', '>f {}', '{} 2>&1', 'true && {}'):
+            add('blocked form', shape.replace('{}', command))
     for command, redirection in itertools.product(_WRITES, _SHORT):
         add('only logged', command)
         add('only logged', f'{redirection} {command}')

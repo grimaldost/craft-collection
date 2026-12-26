@@ -222,14 +222,20 @@ where a frozen record cannot name its own commit sha before that commit exists.
   regression. A change to either runs it before the push:
   `uv run --no-project -- python evals/harness/hook_differential.py uv_enforce` (or
   `owner_acts_gate`; `--sample N` is a quick look, never the check). It exits 1 on a
-  regression: a command the release blocks, the change allows, and bash shows to run
-  what the hook exists to block (for `owner_acts_gate` bash only reads the command, and
-  shows the act in that reading), or a case that bash cannot settle. Fix the hook; when
+  regression: a command of its corpus that the release blocks, the change allows, and
+  bash shows to run what the hook exists to block (for `owner_acts_gate` bash only reads
+  the command, and shows the act in that reading), a case that bash cannot settle, or a
+  tool that `hooks.json` no longer names for the hook. It says nothing of a command the
+  corpus does not hold: a new form that a hook blocks gets its case in
+  `hook_corpora.py`, and a test fails while a word of the hook's own tables of blocked
+  forms has none. `series_guard`, the third hook that decides by reading shell text, is
+  not compared yet. Fix the hook; when
   the loosening is the purpose of the change, add an entry to
   `evals/harness/hook_differential_accepted.json` with
   `hook`, `tag` (the release compared with), `command` (the exact text) or `class` (a
-  generator class) and `reason`. An entry is right when the act may pass and the reason
-  says why; it is wrong as a way past a case nobody has explained, and a `class` is
+  generator class, or `hooks.json` for a tool it no longer names) and `reason`. An entry
+  is right when the act may pass and the reason says why; it is wrong as a way past a
+  case nobody has explained, and a `class` is
   right only when every case of that class is meant. It is reviewed as evidence, as a
   red proof is. It holds for that release alone: after the next one the harness prints
   it as stale, and it is removed.
