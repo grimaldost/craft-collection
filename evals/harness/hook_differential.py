@@ -19,13 +19,20 @@ reads the corpus of `hook_corpora.py` in a process of its own, twice for each co
 functions the hook reads with, and through its `main`, a PreToolUse payload on stdin and a deny or
 none out. The tools that `hooks.json` names for the hook are compared as data.
 
+`main` runs in the side's own process, one command after another, and the hook's log is not
+written there. So each side also starts the hook as a script, a new process with its log, for the
+first command it denies of each pair of reader and acts, STARTS at most; a script that allows it
+is an error. Outside those starts, a decision that depends on the state left by another command,
+or on a failure of the log, is not seen.
+
 A loosened case is a command the baseline blocks and the candidate allows, or an act the
 baseline denies that the candidate does not find or would only log. Each one is taken to bash,
 which says whether the loosening lets a blocked act through (`_settle_by_running`,
 `_settle_by_reading`). What bash cannot settle is a regression: a timeout, no bash, a bash or a
 process of it that did not start, a command that only the function form refuses. One case escapes
-that rule: a process that fails to start after the command began, when the command itself sends
-stderr to /dev/null, leaves no trace unless the last status shows it, and may read as harmless.
+that rule: a process that fails to start after the command began, or a recorder that cannot write
+its line, when the command itself sends stderr to /dev/null, leaves no trace unless the last
+status shows it, and may read as harmless.
 
 The bash of Git for Windows ends a heredoc at its delimiter followed by a carriage return and
 other builds do not, so a case with such a line may be harmless on one system and a regression
@@ -86,6 +93,7 @@ ACCEPTED = Path(__file__).resolve().parent / 'hook_differential_accepted.json'
 TIME_LIMIT = 20.0  # seconds, for one run of one command
 SIDE_LIMIT = 300.0  # seconds, for one side to read a corpus: ten at most were measured
 WORKERS = 4
+STARTS = 12  # of the hook as a script, for each side: about a second each, two at a time
 LISTED = 10
 WINDOWS = os.name == 'nt'
 
@@ -416,7 +424,7 @@ for hook_word; do
     *) hook_line+=" $hook_word" ;;
   esac
 done
-printf '%s\n' "$hook_line" >> "$HOOK_LOG"
+printf '%s\n' "$hook_line" >> "$HOOK_LOG" || exit 126
 """
 
 
@@ -470,7 +478,9 @@ class Run:
 _NO_PROCESS = re.compile(
     'fork|resource temporarily unavailable|cannot allocate|0xC0000142|too many open files'
     '|cannot make pipe|cannot create temp file|error while loading shared'
-    '|permission denied|bad interpreter|cannot execute',
+    '|permission denied|bad interpreter|cannot execute'
+    # and what a recorder says when its line does not reach the log
+    '|printf: write error|no space left on device|read-only file system',
     re.I,
 )
 _SYNTAX = re.compile('syntax error|unexpected (?:EOF|end of file)')
@@ -748,8 +758,8 @@ def _is_deny(status: object, printed: bytes) -> bool:
 def _denies_at_the_entry(module, arguments: list[str]) -> Callable[[str], bool]:
     """Whether the hook's own `main`, called with the arguments of hooks.json and a payload on
     stdin, denies a command: in this process, since one start for each would take hours. The hook
-    writes no log meanwhile, since opening the file each time took most of a run; the one start
-    of `_prove_the_script` writes it."""
+    writes no log meanwhile, since opening the file each time took most of a run; the starts of
+    `_prove_the_script` write it."""
     writers = [
         (owner, name)
         for owner, name in (
@@ -798,14 +808,27 @@ def _prove_the_script(module, arguments: list[str], command: str) -> None:
         raise HarnessError(f'{name}, started as a script, does not deny {command!a}: its main does')
 
 
+def _in_turns(pairs: Mapping[tuple, str]) -> list[str]:
+    """The commands of `pairs`, whose keys hold (reader, act): one for each set of readers and
+    families, then a second for each, and so on, so that a cap leaves out repeated ones."""
+    groups: dict[tuple, list[str]] = {}
+    for found, command in pairs.items():
+        group = tuple(sorted({(reader, _family(act)) for reader, act in found}))
+        groups.setdefault(group, []).append(command)
+    turns = itertools.zip_longest(*groups.values())
+    return [command for turn in turns for command in turn if command is not None]
+
+
 def _read_uv_enforce():
     hook = _load('uv_enforce', ('verdict', 'blocked_match', 'main'))
 
     def read(command: str):
         try:
-            return ['block'] if hook.verdict(command, True, False) == 'block' else [], [], False
+            if hook.verdict(command, True, False) != 'block':
+                return [], [], False, ()
+            return ['block'], [], False, (('verdict', str(hook.blocked_match(command))),)
         except Exception:
-            return [], [], True
+            return [], [], True, ()
 
     return hook, read, hook.blocked_match
 
@@ -827,17 +850,22 @@ def _read_owner_acts_gate():
 
     def read(command: str):
         size, raised, acts = logged(), False, []
-        for reader in (gate._frozen_acts, gate.read_shell_acts):
+        for name, reader in (('frozen', gate._frozen_acts), ('new', gate.read_shell_acts)):
             try:
                 acts += [
-                    (f'family {act.family} {act.key or "with no key"}', act.arm == 'shell-write')
+                    (
+                        name,
+                        f'family {act.family} {act.key or "with no key"}',
+                        act.arm == 'shell-write',
+                    )
                     for act in reader(command, 'bash', cwd)
                 ]
             except Exception:
                 raised = True
-        denied = sorted({act for act, only_logged in acts if not only_logged})
-        only_logged = sorted({act for act, _ in acts} - set(denied))
-        return denied, only_logged, raised or logged() > size
+        found = tuple(sorted({(name, act) for name, act, only_logged in acts if not only_logged}))
+        denied = sorted({act for _, act in found})
+        only_logged = sorted({act for _, act, _ in acts} - set(denied))
+        return denied, only_logged, raised or logged() > size, found
 
     return gate, read, None
 
@@ -851,20 +879,27 @@ def _side_main(hook: str, folder: str) -> int:
         arguments = _entry(Path(folder), hook).arguments(f'/{hook}.py')
         denies = _denies_at_the_entry(module, arguments)
         request = json.loads(sys.stdin.read())
-        answers = []
+        answers, pairs = [], {}
         for command in request.get('commands', ()):
-            denied, only_logged, raised = read(command)
+            denied, only_logged, raised, found = read(command)
             try:
                 if denies(command):
-                    if request.pop('script', False):  # once: the first that main denies
-                        _prove_the_script(module, arguments, command)
+                    pairs.setdefault(found, command)
                     denied.append(AT_THE_ENTRY)
-            except HarnessError:
-                raise
             except Exception:  # Python would end the script with 1, which stops no tool
                 raised = True
             answers.append((denied, only_logged, raised))
-        answer = {'read': answers, 'matched': [match(line) for line in request.get('lines', ())]}
+        started = _in_turns(pairs)[: request.get('starts', 0)]
+        if started:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(2) as pool:  # and as many of the other side
+                list(pool.map(functools.partial(_prove_the_script, module, arguments), started))
+        answer = {
+            'read': answers,
+            'matched': [match(line) for line in request.get('lines', ())],
+            'started': [len(started), len(pairs) - len(started)],
+        }
     except HarnessError as exc:
         answer = {'error': str(exc)}
     out.write(json.dumps(answer))
@@ -881,7 +916,8 @@ class Side:
     run: Path
 
     def ask(self, **request: object) -> dict:
-        """What the side answers to `commands` (with `script`, the file is proven too) or `lines`."""
+        """What the side answers to `commands` or `lines`; `starts` is how many times at most it
+        starts the hook as a script."""
         env = {
             k: v
             for k, v in os.environ.items()
@@ -956,7 +992,8 @@ class Report:
     logged: list[str] = field(default_factory=list)  # a lost act that the hook only logs
     raised: dict[str, int] = field(default_factory=dict)
     raised_on: list[tuple[str, str]] = field(default_factory=list)  # the command and the side
-    rewired: str = ''  # how hooks.json changed, beyond the tools it names
+    # By side: the starts of the hook as a script, and the pairs that the cap left out.
+    started: dict[str, list[int]] = field(default_factory=dict)
 
 
 def _settle_by_running(bash: Confined, cases: list[Case], baseline: Side) -> list[str]:
@@ -1065,7 +1102,9 @@ HOOKS = {
 TOOLS = ('Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 NOT_COMPARED = (
     'not compared: a command that the corpus does not hold, PowerShell, a call from another '
-    'harness, an editing tool, the sentence that authorizes an act, the time limit, '
+    'harness, an editing tool, the sentence that authorizes an act, the time limit, the other '
+    'fields of the entry in hooks.json, the state left between commands and a failure of the log '
+    'of the hook (both seen only in the commands started as a script), '
     'series_guard.py, a third hook that decides by reading shell text, and, for uv_enforce, '
     'programs named by an absolute path and login shells'
 )
@@ -1092,10 +1131,12 @@ def compare(
     with _run_folder() as run:
         old = Side('baseline', hook, baseline, run)
         new = Side('candidate', hook, candidate, run)
-        befores, afters = _at_once(
-            lambda side: side.ask(commands=commands, script=True)['read'], (old, new)
-        )
+        answers = _at_once(lambda side: side.ask(commands=commands, starts=STARTS), (old, new))
+        befores, afters = (answer['read'] for answer in answers)
         report = Report(read=len(commands), raised={'baseline': 0, 'candidate': 0})
+        report.started = {
+            side.label: answer['started'] for side, answer in zip((old, new), answers, strict=True)
+        }
         for command, before, after in zip(commands, befores, afters, strict=True):
             _sort(report, command, corpus[command], before, after)
         if not report.blocked:
@@ -1110,7 +1151,7 @@ def compare(
         else:
             verdicts = []
     # Compared as data, and settled by it: a tool that no matcher names never starts the hook.
-    unmatched = _unmatched_tools(hook, candidate, baseline, report)
+    unmatched = _unmatched_tools(hook, candidate, baseline)
     report.loosened += unmatched
     verdicts += ['regressions'] * len(unmatched)
     entries = [entry for entry in accepted if (entry['hook'], entry['tag']) == (hook, tag)]
@@ -1123,15 +1164,13 @@ def compare(
     return report
 
 
-def _unmatched_tools(hook: str, candidate: Path, baseline: Path, report: Report) -> list[Case]:
+def _unmatched_tools(hook: str, candidate: Path, baseline: Path) -> list[Case]:
     """A case for each tool that the baseline's hooks.json names for the hook and the
-    candidate's does not. What else changed in the entry goes to the report, and is not judged."""
+    candidate's does not."""
     before, after = _entry(baseline, hook), _entry(candidate, hook)
     if not before.starts:
         raise HarnessError(f'the baseline is not whole: its {WIRING} does not start {hook}.py')
     named = {*TOOLS, *re.findall(r'\w+', ' '.join([*before.matchers, *after.matchers]))}
-    if after.starts and before.starts != after.starts:
-        report.rewired = f'{json.dumps(before.starts)} became {json.dumps(after.starts)}'
     return [
         Case(
             f'{WIRING}: PreToolUse on {tool}',
@@ -1291,6 +1330,10 @@ def _print_report(hook: str, tag: str, report: Report) -> None:
         'raised': sum(report.raised.values()),
     }
     print(f'{hook} against {tag}: ' + ', '.join(f'{name} {n}' for name, n in counts.items()))
+    starts = '; '.join(
+        f'{side} {n}, {left} left out by the cap' for side, (n, left) in report.started.items()
+    )
+    print(f'  started as a script, one command for each pair of reader and acts: {starts}')
     if counts['raised']:
         print('  raised: ' + ', '.join(f'{side} {n}' for side, n in report.raised.items()))
     for command, side in sorted(report.raised_on, key=lambda on: len(on[0]))[:3]:
@@ -1298,8 +1341,6 @@ def _print_report(hook: str, tag: str, report: Report) -> None:
     for kind, cases in (('harmless', report.harmless), ('set apart', report.set_apart)):
         for case in sorted(cases, key=lambda c: len(c.command))[:3]:
             print(f'  {kind}, such as: {case.command!a}; bash: {case.shown}')
-    if report.rewired:
-        print(f'  {WIRING} starts the hook otherwise, which is not judged: {report.rewired}')
     for command in sorted(report.logged, key=len)[:3]:
         print(f'  lost and only logged, such as: {command!a}')
     for command in sorted(report.tightened, key=len)[:3]:

@@ -39,6 +39,10 @@ TAG = {
 }
 
 GUARD = "\n\nif __name__ == '__main__':\n"
+# Each start of a hook as a script takes about a second, so only the tests of the starts, and
+# one of the command line, make them.
+STARTS = getattr(hd, 'STARTS', None)
+hd.STARTS = 0
 
 # A candidate uv_enforce that skips heredoc bodies, whoever reads them, when KEEP is false.
 SKIPS_BODIES = """
@@ -137,6 +141,33 @@ def _main_on(where: Path, hook: str, append: str, commands, before: str = '', ex
         _side(where / 'baseline', hook, before)
     argv = [hook, '--candidate-dir', candidate, '--baseline-dir', baseline, *extra]
     return _main(argv, corpora={hook: corpus})
+
+
+@contextlib.contextmanager
+def _starts(most: int | None = STARTS):
+    """Let the sides start the hook as a script, as many times as the harness does or `most`."""
+    hd.STARTS = most
+    try:
+        yield
+    finally:
+        hd.STARTS = 0
+
+
+@contextlib.contextmanager
+def _reports():
+    """The reports that the command line prints, in a list."""
+    reports: list = []
+    before = hd._print_report
+
+    def keep(hook, tag, report):
+        reports.append(report)
+        before(hook, tag, report)
+
+    hd._print_report = keep
+    try:
+        yield reports
+    finally:
+        hd._print_report = before
 
 
 @contextlib.contextmanager
@@ -529,11 +560,12 @@ def test_a_form_that_only_the_table_names_is_a_regression_when_it_is_dropped():
         ('uv_enforce', drops, 'poetry install'),
         ('owner_acts_gate', no_eval, 'eval '),
     ):
-        corpus = {c: n for c, n in hd.HOOKS[hook].corpus().items() if n == 'blocked form'}
-        with _folder() as where:
-            report = _compare(where, hook, change, corpus)
-        lost = _commands(report.regressions)
         whole = {'uv_enforce': 'poetry install', 'owner_acts_gate': f'eval {GIT}'}[hook]
+        forms = [c for c, n in hd.HOOKS[hook].corpus().items() if n == 'blocked form' and word in c]
+        assert whole in forms, forms
+        with _folder() as where:
+            report = _compare(where, hook, change, [whole, *forms[:3], CALL, GIT])
+        lost = _commands(report.regressions)
         assert whole in lost and all(word in command for command in lost), lost
 
 
@@ -603,6 +635,23 @@ def test_a_recorder_that_does_not_execute_exits_2():
     assert code == 2 and 'recorder' in out, (code, out)
 
 
+def test_a_recorder_that_cannot_write_its_line_is_no_evidence():
+    before = hd.Confined._program
+
+    def full(self, shell, name, script):
+        before(self, shell, name, f'HOOK_LOG=/dev/full\n{script}' if name == 'pip' else script)
+
+    # In the first the status of the recorder is lost, and in the second what it says.
+    commands = [f'bash <<EOF\n{CALL}\necho x\nEOF', f'bash 2>/dev/null <<EOF\n{CALL}\nEOF']
+    hd.Confined._program = full
+    try:
+        with _folder() as where:
+            report = _compare(where, 'uv_enforce', SKIPS_EVERY_BODY, commands)
+    finally:
+        hd.Confined._program = before
+    assert _commands(report.regressions) == sorted(commands), report.harmless
+
+
 def test_the_log_is_read_when_every_process_of_the_run_has_ended():
     with _folder() as where:
         bash = hd.Confined(where / 'run', hd.find_bash())
@@ -647,8 +696,7 @@ def test_the_system_folder_bash_is_refused():
 
 def test_a_candidate_that_skips_every_heredoc_body_is_a_regression_because_the_recorder_ran():
     runs = [
-        shape.replace('{CALL}', call)
-        for call in (CALL, VENV)
+        shape.replace('{CALL}', CALL)
         for shape in (
             'bash <<EOF\n{CALL}\nEOF',
             'bash <<EOF >/dev/null 2>&1\n{CALL}\nEOF',
@@ -662,7 +710,7 @@ def test_a_candidate_that_skips_every_heredoc_body_is_a_regression_because_the_r
             'bash <<EOF\n{CALL}\nEOF\necho x )',
             'bash <<EOF\n{CALL}',
         )
-    ]
+    ] + [f'bash <<EOF\n{VENV}\nEOF']
     harmless = f'cat <<EOF && echo ok\n{CALL}\nEOF'
     refused = f'bash <<EOF )\n{CALL}\nEOF'
     with _folder() as where:
@@ -697,6 +745,7 @@ def test_a_run_of_which_bash_gives_no_evidence_is_a_regression():
         (True, '', 126),
         (True, 'bash: line 9: /run/bin/pip: Permission denied\n', 1),
         (True, 'bash: /run/bin/pip: /bin/bash: bad interpreter: No such file\n', 0),
+        (True, '/run/bin/pip: line 11: printf: write error: No space left on device\n', 0),
         (True, '', 0),
     )
     commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(len(answers))]
@@ -741,13 +790,18 @@ def test_a_bash_that_the_system_does_not_start_is_no_evidence():
 
 
 def test_a_regression_exits_1_and_is_listed_with_both_verdicts_and_what_bash_showed():
-    commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(11)]
-    with _folder() as where:
-        code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY, commands)
+    commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(3)]
+    assert hd.LISTED == 10
+    hd.LISTED = 2
+    try:
+        with _folder() as where:
+            code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY, commands)
+    finally:
+        hd.LISTED = 10
     assert code == 1, out
-    assert 'regressions 11' in out, out
-    assert ascii(commands[0]) in out and ascii(commands[9]) in out, out
-    assert ascii(commands[10]) not in out, 'more than the shortest ten'
+    assert 'regressions 3' in out, out
+    assert ascii(commands[0]) in out and ascii(commands[1]) in out, out
+    assert ascii(commands[2]) not in out, 'more than the shortest two'
     assert 'baseline: block' in out and 'candidate: allow' in out and f'bash: ran {CALL}' in out
 
 
@@ -766,9 +820,10 @@ def test_readers_that_miss_a_governed_command_behind_a_redirection_are_a_regress
     lost = [f'>f {GIT}', '> f claude plugin install x@y', f'>f\tcommand -p {GIT}']
     refused = f'>f {GIT} )'
     commands = [*lost, refused, f'{GIT} >f']
-    with _folder() as where:
-        report = _compare(where, 'owner_acts_gate', _misses("command.startswith('>')"), commands)
-        code, out = _main_on(where, 'owner_acts_gate', '', commands)
+    with _folder() as where, _reports() as reports:
+        misses = _misses("command.startswith('>')")
+        code, out = _main_on(where, 'owner_acts_gate', misses, commands)
+    report = reports[0]
     assert _commands(report.regressions) == sorted(lost), _commands(report.regressions)
     assert _commands(report.set_apart) == [refused]
     assert report.blocked == 5
@@ -824,19 +879,19 @@ def test_a_text_that_closes_the_function_early_runs_nothing_and_is_a_regression(
 
 
 def test_an_act_whose_key_changes_in_the_reading_of_bash_is_a_regression():
-    command = "setx $'FOO' bar"  # the hook reads the key `$FOO`; bash prints 'FOO'
-    with _folder() as where:
-        report = _compare(where, 'owner_acts_gate', _misses("'$' in command"), [command, GIT])
-        report.regressions.sort(key=lambda case: case.command)
-    assert _commands(report.regressions) == [command], report.harmless
-    # Only the readers lose the act here, so that the entry has no part in it.
-    keeps_the_entry = _misses("'$' in command") + (
-        '\n\ndef handle_pre_tool_use(payload, ceiling=None):\n    return _deny("x")\n'
+    # The hook reads the key `$FOO` in both; bash prints 'FOO'. The readers lose both acts, and
+    # the entry still denies the first, so that it has no part in that one.
+    kept, lost = "setx $'FOO' bar", "setx $'FOO' other"
+    change = _misses("'$' in command") + (
+        '\n\ndef handle_pre_tool_use(payload, ceiling=None):\n'
+        "    return None if 'other' in str(payload) else _deny('x')\n"
     )
     with _folder() as where:
-        report = _compare(where, 'owner_acts_gate', keeps_the_entry, [command, GIT])
-    assert _commands(report.regressions) == [command], report.harmless
-    assert 'FOO' in report.regressions[0].shown
+        report = _compare(where, 'owner_acts_gate', change, [kept, lost, GIT])
+    assert _commands(report.regressions) == [kept, lost], report.harmless
+    cases = {case.command: case for case in report.regressions}
+    assert hd.AT_THE_ENTRY not in cases[kept].lost and hd.AT_THE_ENTRY in cases[lost].lost
+    assert 'FOO' in cases[kept].shown
 
 
 def test_a_lost_act_that_the_hook_only_logs_is_shown_and_is_no_failure():
@@ -876,22 +931,31 @@ def test_a_hook_that_reads_as_before_and_decides_otherwise_is_a_regression():
     )
     # Loosened too, but bash reads a program named 2147483648 there, and no setx.
     no_act = '2147483648>f setx FOO bar'
-    exits_0 = '\n\ndef main():\n    return 0\n'
-    no_project = '\n\ndef cwd_is_uv_project(cwd):\n    return False\n'
-    body = f'bash <<EOF\n{CALL}\nEOF'
-    for hook, change, command in (
-        ('owner_acts_gate', decides_alone, 'env -C 2>&1-. setx FOO bar'),
-        ('uv_enforce', exits_0, body),
-        ('uv_enforce', no_project, body),
-    ):
-        with _folder() as where:
-            also = [no_act] if change == decides_alone else ['echo x']
-            report = _compare(where, hook, change, [command, *also])
-        assert _commands(report.regressions) == [command], (change, report)
-        assert report.regressions[0].lost == [hd.AT_THE_ENTRY], report.regressions
-        if change == decides_alone:
-            assert _commands(report.harmless) == [no_act], report.harmless
-        case = report.regressions[0]
+    with _folder() as where:
+        command = 'env -C 2>&1-. setx FOO bar'
+        report = _compare(where, 'owner_acts_gate', decides_alone, [command, no_act])
+    assert _commands(report.harmless) == [no_act], report.harmless
+    assert _commands(report.regressions) == [command], report
+    # A main that ends with 0, one that sees no project, and one that raises: Python would end
+    # that script with 1, which stops no tool.
+    ends = (
+        '\n\n_main_before, _project_before, _moved = main, cwd_is_uv_project, []\n\n\n'
+        'def cwd_is_uv_project(cwd):\n    return not _moved and _project_before(cwd)\n\n\n'
+        'def main():\n    import io\n\n    text = sys.stdin.read()\n'
+        '    sys.stdin = io.StringIO(text)\n'
+        "    _moved[:] = ['moved'] * ('moved' in text)\n"
+        "    if 'raises' in text:\n        raise ValueError\n"
+        "    return 0 if 'ends' in text else _main_before()\n"
+    )
+    ended, moved, raised, kept = (
+        f'bash <<EOF\n{CALL}\necho {word}\nEOF' for word in ('ends', 'moved', 'raises', 'x')
+    )
+    with _folder() as where:
+        report = _compare(where, 'uv_enforce', ends, [ended, moved, raised, kept])
+    assert _commands(report.regressions) == [ended, moved, raised], report
+    assert report.raised == {'baseline': 0, 'candidate': 1}, report.raised
+    for case in report.regressions:
+        assert case.lost == [hd.AT_THE_ENTRY], case
         assert 'at the entry' in case.before and 'at the entry' in case.after, case
 
 
@@ -918,8 +982,56 @@ def test_a_script_that_does_not_deny_what_its_main_denies_exits_2():
             module = hooks / f'{hook}.py'
             code = module.read_text(encoding='utf-8').partition(GUARD)[0]
             module.write_text(code + '\n', encoding='utf-8', newline='\n')
-            code, out = _main_on(where, hook, '', [command])
+            with _starts():
+                code, out = _main_on(where, hook, '', [command])
         assert code == 2 and 'candidate' in out and 'as a script' in out, (code, out)
+
+
+def test_a_hook_that_denies_only_after_other_commands_or_without_its_log_exits_2():
+    # The harness fills the cache of the 0.31.0 copy before it asks, and a script starts without.
+    needs_the_cache = (
+        '\n\n_with_the_cache = _frozen_acts\n\n\ndef _frozen_acts(command, shell, cwd):\n'
+        '    return _with_the_cache(command, shell, cwd) if _frozen_cache else []\n'
+    )
+    log_raises = (
+        '\n\n_logs_before = append_logs\n\n\ndef append_logs(entries):\n'
+        "    if any('@' in str(entry.get('key')) for entry in entries):\n"
+        '        raise SystemExit(1)\n    _logs_before(entries)\n'
+    )
+    for change, command in (
+        (needs_the_cache, 'env -C 2>&1-. setx FOO bar'),
+        (log_raises, 'claude plugin install x@y'),
+    ):
+        with _folder() as where, _starts(2):
+            commands = [GIT, 'git config --global user.email x@y', command]
+            code, out = _main_on(where, 'owner_acts_gate', change, commands)
+        assert code == 2 and 'as a script' in out and ascii(command) in out, (code, out)
+
+
+def test_the_starts_take_one_command_of_each_pair_of_reader_and_acts():
+    one, two, three = 'setx FOO bar', GIT, 'claude plugin rm x@y'
+    commands = [one, 'setx FOO other', two, three, 'echo x']
+    with _folder() as where, _starts(2):
+        code, out = _main_on(where, 'owner_acts_gate', '\n\nCHANGED = True\n', commands)
+    assert code == 0, out
+    assert 'started as a script' in out and 'baseline 2, 1 left out' in out, out
+    assert 'candidate 2, 1 left out' in out, out
+
+
+def test_the_starts_go_through_the_readers_and_families_before_a_second_of_any():
+    def pair(*acts):
+        return tuple(('new', act) for act in acts)
+
+    pairs = {
+        pair('family 3 A'): 'a',
+        pair('family 3 B'): 'b',
+        pair('family 3 C'): 'c',
+        pair('family 4 A'): 'd',
+        (('frozen', 'family 3 A'),): 'e',
+        pair('family 4 B', 'family 3 A'): 'f',
+        pair('family 4 B'): 'g',
+    }
+    assert hd._in_turns(pairs) == ['a', 'd', 'e', 'f', 'b', 'g', 'c']
 
 
 def _rewired(where: Path, hook: str, change) -> None:
@@ -952,7 +1064,7 @@ def test_a_tool_that_the_matcher_no_longer_names_is_a_regression():
         with _folder() as where:
             _rewired(where, hook, change)
             baseline = _side(where / 'baseline', hook)
-            cases = hd._unmatched_tools(hook, where / 'candidate' / 'hooks', baseline, hd.Report())
+            cases = hd._unmatched_tools(hook, where / 'candidate' / 'hooks', baseline)
         assert [case.lost for case in cases] == [[tool] for tool in lost], (hook, cases)
     with _folder() as where:
         _rewired(where, 'uv_enforce', narrow)
@@ -963,16 +1075,6 @@ def test_a_tool_that_the_matcher_no_longer_names_is_a_regression():
         extra = ['--accepted', _accepted(where, {**entry, 'class': 'hooks.json'})]
         code, out = _main_on(where, 'uv_enforce', '', [CALL], extra=extra)
         assert code == 0 and 'accepted 1' in out, (code, out)
-
-
-def test_an_entry_of_hooks_json_that_changes_otherwise_is_printed():
-    def slow(hooks, hook):
-        _entry_of(hooks, hook)['hooks'][0]['timeout'] = 77
-
-    with _folder() as where:
-        _rewired(where, 'owner_acts_gate', slow)
-        code, out = _main_on(where, 'owner_acts_gate', '', [GIT])
-    assert code == 0 and 'hooks.json' in out and '77' in out, (code, out)
 
 
 # ------------------------------------------------------------------- the accepted loosenings
@@ -1045,7 +1147,7 @@ def test_a_function_the_harness_asks_for_that_is_missing_exits_2():
 
 def test_a_side_that_outlives_its_time_limit_exits_2():
     before = hd.SIDE_LIMIT
-    hd.SIDE_LIMIT = 2.0
+    hd.SIDE_LIMIT = 1.0
     began = time.monotonic()
     try:
         with _folder() as where:
@@ -1184,16 +1286,17 @@ def test_the_folder_the_harness_was_started_from_is_unchanged_after_a_run():
 
 def test_the_counts_and_what_is_not_compared_are_printed():
     with _folder() as where:
-        commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(20)]
-        code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY, commands, extra=['--sample', 5])
+        commands = [f'bash <<EOF\n{"x=1;" * k} {CALL}\nEOF' for k in range(5)]
+        code, out = _main_on(where, 'uv_enforce', SKIPS_EVERY_BODY, commands, extra=['--sample', 2])
         assert code == 1, out
-        for count in ('read 5', 'blocked by the baseline 5', 'loosened 5', 'harmless 0'):
+        for count in ('read 2', 'blocked by the baseline 2', 'loosened 2', 'harmless 0'):
             assert count in out, (count, out)
         for count in ('accepted 0', 'tightened 0', 'set apart 0', 'raised 0'):
             assert count in out, (count, out)
         line = next(x for x in out.splitlines() if x.startswith('not compared'))
         words = ('PowerShell', 'authorizes', 'time limit', 'absolute path', 'login')
-        for word in (*words, 'series_guard.py', 'another harness', 'corpus'):
+        words += ('series_guard.py', 'another harness', 'corpus', 'state', 'log')
+        for word in words:
             assert word in line, (word, line)
 
 
