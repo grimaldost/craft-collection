@@ -23,9 +23,9 @@ description: >-
 
 Capacity dispatch: which model and effort a task runs on, settled while its
 brief is written. You describe the task (its *measure*); a script answers with
-an ordered list of *routes*, each a harness, a model and an effort that policy
-admits for such a task; you launch on the first and record what came of it. The
-script calls no model, so no agent is spent on choosing.
+an ordered list of *routes*, each a harness, model and effort admitted for such a
+task; you launch on the first and record what came of it. The script calls no
+model, so no agent is spent on choosing.
 
 This is a **flexible** skill: the measure is your judgment; the order of the
 list is not.
@@ -91,8 +91,7 @@ and its `effort` as the effort, both passed explicitly.
 
 Set `"subscription_headroom": false` in `context` once the harness reports its
 usage limit reached; leave it out when you cannot tell. The warnings
-`factory_table` (the shipped defaults answered) and `headroom_assumed` need no
-action.
+`factory_table` and `headroom_assumed` need no action.
 
 ## Record
 
@@ -112,8 +111,9 @@ failure:
 - `infrastructure` (a timeout, a rate limit): run the next candidate.
 - `content` (the result is wrong): resolve again with `attempt` `repair`; or,
   once per task and in a clean context, `escalation`, with `failed_route` and
-  `failed_class` copied from the failed candidate's `route` and `class`. Keep
-  the `task_ref`; record under the new `prediction_id`.
+  `failed_class` copied from the failed candidate's `route` and `class`, and
+  `spent_usd` updated if money was spent. Keep the `task_ref`; record under the
+  new `prediction_id`.
 - `model_limit` (out of turns, tokens or time): narrow the brief or split the
   task; do not rerun it as it is.
 - An `open` candidate or an escalation failed: the task goes back to the user.

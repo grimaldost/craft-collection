@@ -46,7 +46,7 @@ both: resolve with `attempt` `repair`, which lists no `first_attempt_only` route
 
 Before a run that starts days after the file was written,
 `model_routes.py verify FILE` says whether the recorded candidates are still
-admitted.
+admitted. It does not check the escalation recorded with each of them.
 
 While an engine takes one model for the whole series: resolve every task anyway,
 give the series the pair of the task with the highest `effective_class`, and

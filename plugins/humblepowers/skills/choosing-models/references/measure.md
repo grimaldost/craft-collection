@@ -67,8 +67,8 @@ do its work.
 The review class does not depend on which model did the work: a cheaper
 implementer does not by itself call for a stronger reviewer. For a second
 opinion on a review, add `"second_reader": true` to `measure`. It may add routes
-still on trial, marked `second_reader`; a review never rests on one of those
-alone.
+still on trial, marked `second_reader` and listed after every other candidate, one
+of an avoided family included; a review never rests on one of those alone.
 
 ## Effort
 
@@ -125,7 +125,7 @@ carries `first_attempt_only`: it never runs the repair.
 | `harnesses` | the harnesses you can launch on, by their names in the routes file |
 | `launch` | `subagent` when absent; `main_session` when the pair is for a session a person starts, which some routes require |
 | `data` | what the run can read: the brief, its attachments, every file of the checkout (untracked files and history included) and what its tools reach. `public` only when all of that is; when absent, taken as `private` |
-| `exclude_families`, `avoid_families` | model families that may not be used, and families listed last. Example: exclude the implementer's family for a reviewer that has to be of another |
+| `exclude_families`, `avoid_families` | model families that may not be used, and families to use only after the rest. Example: exclude the implementer's family for a reviewer that has to be of another. Letter case and surrounding space do not matter; an excluded name that no family of the routes file has gets a line on standard error, and then excludes nothing |
 | `subscription_headroom` | false once the harness has reported its usage limit, true when you have seen there is room; absent, `headroom.assume_when_absent` applies. When false, subscription routes move to `waiting` and only paid routes stay candidates |
 | `max_usd`, `spent_usd` | a ceiling for this task, and what the task has spent. A request can lower the policy's ceilings, never raise them |
 | `spent_today_usd` | what the `spend` subcommand prints, for a list that may hold paid routes |
@@ -145,7 +145,9 @@ request's id would be counted at the wrong class.
 - **Escalation:** `attempt` `escalation`, with `failed_route` and `failed_class`
   from the candidate that failed. It asks for one class above, on another model.
   The `escalation` field of each candidate shows in advance which route that is.
-  It happens once per task, only after a failure of content.
+  Before escalating to a route paid in money, resolve again with `spent_usd`
+  updated: the announced escalation was resolved with the spend of the first
+  request. A task escalates once, and only after a failure of content.
 - **Nothing above:** a candidate admitted at `open` has no escalation, and an
   escalation has no second one. Give the task back to the user. To leave a
   record of it, run `record --owner-wait` with

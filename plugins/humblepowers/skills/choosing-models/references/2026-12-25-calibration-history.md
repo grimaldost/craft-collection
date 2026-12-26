@@ -5,7 +5,7 @@ from 0 to 100, cut the score into tiers and read the model of the tier from
 `models.toml`. The measure and the script replaced all of it. This note keeps
 what the score was, what was measured about it, and where each of its rules
 went. Nothing here routes a task today. The original wording is in the history of
-`models.toml` and `references/scoring-rubric.md`, up to humblepowers 0.18.5.
+`models.toml` and `references/scoring-rubric.md`, up to humblepowers 0.19.0.
 
 Model names below are the ones that ran. "Fathom" is the evaluation runner, and
 "the task bank" is the set of tasks a run was made on, which was not the same set

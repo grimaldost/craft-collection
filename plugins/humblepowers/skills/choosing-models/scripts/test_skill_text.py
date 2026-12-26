@@ -159,6 +159,16 @@ def test_a_later_attempt_sends_its_own_request():
     assert 'recorded with the `prediction_id` of that request' in section
 
 
+def test_an_escalation_paid_in_money_sends_the_spend():
+    """The escalation a candidate announces was resolved with the first request's spend."""
+    section = flat(MEASURE).split('## Repairs and escalations', 1)[1].split(' ## ', 1)[0]
+    assert (
+        'Before escalating to a route paid in money, resolve again with `spent_usd` updated'
+        in section
+    )
+    assert '`spent_usd` updated if money was spent' in flat(SKILL)
+
+
 def test_the_body_covers_a_harness_with_no_spawn_tool():
     said = flat(SKILL)
     assert '**No spawn tool, or none that takes a model:**' in said
