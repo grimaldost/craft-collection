@@ -132,7 +132,7 @@ carries `first_attempt_only`: it never runs the repair.
 | `exclude_families`, `avoid_families` | model families that may not be used, and families to use only after the rest. Example: exclude the implementer's family for a reviewer that has to be of another. Letter case and surrounding space do not matter; an excluded name that no family of the routes file has gets a line on standard error, and then excludes nothing |
 | `subscription_headroom` | false once the harness has reported its usage limit, true when you have seen there is room; absent, `headroom.assume_when_absent` applies. When false, subscription routes move to `waiting` and only paid routes stay candidates |
 | `max_usd`, `spent_usd` | a ceiling for this task, and what the task has spent. A request can lower the policy's ceilings, never raise them |
-| `spent_today_usd` | the field of that name in what the `spend` subcommand prints, for a list that may hold paid routes. Its `outcomes_without_cost` counts the outcomes of the day recorded without `cost_usd`; when a line on standard error says some were on paid routes, the sum is too low |
+| `spent_today_usd` | the field of that name in what the `spend` subcommand prints, for a list that may hold paid routes. Its `outcomes_without_cost` counts the outcomes of the day recorded without `cost_usd`; when a line on standard error says some were on paid routes, the sum is too low. With exit 1 there is no sum, because the ledger is there and cannot be read: do not take it as zero, and launch no paid route |
 | `task_ref` | your reference for the task, unique in the environment: a series name with the task number, or a repository with a branch. A bare task number is not enough. Each piece of work launched has its own, since requests that are alike get the same `prediction_id`: `billing-export/PR03` for the implementer, `billing-export/PR03/review-2` for its second reader. Letters, digits and `._:/#-`, at most 80 |
 
 ## Repairs and escalations
@@ -171,6 +171,10 @@ the valid part.
 An outcome also takes what the harness reports of the run: `model_served`,
 `effort_served`, `repair_rounds`, `tokens` (numbers by name) and `duration_s`.
 Leave out what it does not report.
+
+`MODEL_ROUTES_STATE` moves the ledger, and takes an absolute path. With any other
+there is no ledger: `resolve` answers with a warning, `record` exits 1, and
+`spend` prints zero with a warning, a zero that says nothing of the day.
 
 `resolve` prints its answer first and may then wait up to 5 seconds for the lock
 of the ledger. A caller with a shorter limit passes `--no-record`, which leaves

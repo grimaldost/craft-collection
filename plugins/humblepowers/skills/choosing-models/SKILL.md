@@ -92,7 +92,7 @@ and its `effort` as the effort, both passed explicitly.
 | any other `empty_reason` | launch nothing on a guess; give the user the reason |
 | `second_reader` on a candidate | an extra reading of a review, never its only judge |
 | `currency` `usd` on the first candidate | it costs money: launch only under a spending limit the runner enforces, or with the user's yes |
-| warning `daily_spend_unknown` | run `spend` on the same script, add its `spent_today_usd` to `context`, resolve again |
+| warning `daily_spend_unknown` | run `spend` on the same script, add its `spent_today_usd` to `context`, resolve again; if it prints no sum, launch no paid route |
 
 Once the harness reports its usage limit reached, resolve again with
 `"subscription_headroom": false` in `context`; leave it out when you cannot tell.
@@ -121,8 +121,8 @@ failure:
   per task, in a clean context and only if the failed candidate's
   `escalation.route` is not null, with `attempt` `escalation` and, in `measure`,
   `failed_route` and `failed_class` copied from its `route` and `class`.
-- `content` again, from an escalation or from the repair of an `open` candidate:
-  the task goes back to the user.
+- `content` again, from an escalation or from the repair of a candidate whose
+  `escalation.route` is null: the task goes back to the user.
 
 A repair or an escalation keeps the `task_ref`, sends `spent_usd` if the task
 spent money, and is recorded under its own `prediction_id`.

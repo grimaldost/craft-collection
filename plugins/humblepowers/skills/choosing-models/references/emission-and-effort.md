@@ -61,7 +61,8 @@ the block pasted in the series file does not hold it.
 
 Resolve again for the first three; for the other two, tell the user which file is
 missing or broken. `verify` does not check the escalation recorded with a
-candidate: resolve again before escalating.
+candidate (resolve again before escalating), nor the routes the list held in
+`waiting`, nor whether a route is now paid in another currency.
 
 While an engine takes one model for the whole series: resolve every task anyway,
 give the series the pair of the task with the highest `effective_class` (among
