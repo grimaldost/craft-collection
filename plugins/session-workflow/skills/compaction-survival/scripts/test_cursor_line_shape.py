@@ -135,7 +135,7 @@ def test_a_checkbox_and_a_link_are_not_entries():
 
 def test_the_ranking_reads_the_shape_in_any_language():
     with rig() as r:
-        r.write(ENTRIES, pad=7_400)
+        r.write(ENTRIES, pad=8_000)  # over the budget, where the entries' text is repeated
         text = r.size_warning()
         assert '- [1] esquema lido' in text and '- [2] migração aberta' in text, text
         assert text.index('[1] esquema') < text.index('[2] migração'), 'oldest first'
@@ -144,7 +144,7 @@ def test_the_ranking_reads_the_shape_in_any_language():
 
 def test_the_ranking_reads_old_and_new_entries_as_one_count():
     with rig() as r:
-        r.write('- [10] newest\n- Step 9: middle\n- Step 8: oldest\n', pad=7_400)
+        r.write('- [10] newest\n- Step 9: middle\n- Step 8: oldest\n', pad=8_000)
         text = r.size_warning()
         assert text.index('Step 8: oldest') < text.index('Step 9: middle'), text
         assert 'newest' not in text
@@ -174,7 +174,7 @@ def test_the_pointer_shows_the_first_track():
 
 def test_an_old_anchor_is_read_as_before():
     with rig() as r:
-        r.write('- Step 1: oldest\n- Step 2: middle\n- Step 3: newest\n', pad=7_400)
+        r.write('- Step 1: oldest\n- Step 2: middle\n- Step 3: newest\n', pad=8_000)
         text = r.size_warning()
         assert text.index('Step 1: oldest') < text.index('Step 2: middle')
         assert 'Step 3: newest' not in text

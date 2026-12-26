@@ -172,10 +172,11 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
 - **PostToolUse (Write/Edit/MultiEdit)** — anchor size warning: after a write to an
   open anchor (`.claude/anchors/*.md`, not `*.closed.md`) whose HEAD is over the
   8000-character injection budget or within 10% of it (7,200 characters and up), adds
-  the head-fit lines (characters, budget, `OVER by X` or `headroom Y`, the sections
-  that would drop) and the Cursor's oldest entries as candidates to fold below
-  `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the next
-  injection. It is silent for every other path and for a HEAD with room, and it
+  the head's size (characters, budget, `OVER by X` or `headroom Y`), each section's size
+  with the Cursor's longest entry, and the Cursor's oldest entries as candidates to fold
+  below `<!-- anchor:tail -->`, so the overrun is seen at the write rather than at the
+  next injection. Only over the budget does it also name the sections that would drop and
+  repeat the candidates' text; near it they are named by id. It is silent for every other path and for a HEAD with room, and it
   creates `.claude/anchors/.gitignore` (content `*`) when that file is missing, the
   write-time half of the SessionStart behaviour above. Every write to an open anchor
   also records the writing session as its owner in `.claude/anchors/.owners.json`,

@@ -164,8 +164,7 @@ their own back. A session with a session id that wrote none of the open anchors,
 new session or a restart after a crash, gets a pointer in place of the HEAD: path,
 title, the session that last wrote it, the cursor's newest line, an instruction to
 read the file if this session is resuming that track, and the close command. It carries
-no age and no STALE word: the anchor is current, only not this session's. A crash
-restart has a new session id, so it reads the file the pointer names. A session
+no age and no STALE word: the anchor is current, only not this session's. A session
 whose own anchor is open, a payload with no session id and an anchor with no owner record
 get the injection they got before, except that a session's own anchor past 24h now injects
 its HEAD with its age; for anyone else a stale or parked anchor keeps its tier plus one
@@ -182,8 +181,9 @@ Measure a draft before it ships:
 python <plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <anchor>
 ```
 
-It prints the head's size in characters (the unit the hook spends) against the
-budget, the cursor section it would reserve, and the sections that would drop.
+It prints, in characters (the unit the hook spends), the head's size against the
+budget, each section's size, the Cursor's longest entry by id, and what would be
+reserved or dropped.
 
 A file in `anchors/` is treated as an anchor when it carries a
 `format: anchor/...` frontmatter line or a cursor section. One with neither is

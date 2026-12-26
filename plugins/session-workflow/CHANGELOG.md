@@ -52,6 +52,18 @@ tagged.
 
 ### Changed
 
+- **The size output of an anchor says what to shorten** (T432a). `--head-fit` and the
+  warning after a write print one line per HEAD section with its size in characters, a
+  long heading cut to 18, and the Cursor's line names its longest entry by id with its
+  size. The warning repeats the text of an entry only when the head is over the budget.
+  Inside the last 10% it names the entries to fold by id, and it no longer prints there
+  that the tail is on disk, that no section is reserved, that nothing would drop, or how
+  to fold a Cursor with nothing to rank, so it is shorter than it was: 401 characters
+  became 320, 817 became 337, 319 became 313 and 346 became 305 on the four fixtures of
+  its test. Over the budget it is longer than before. No size of a section or an entry
+  is judged, since nothing measured a limit. The README and `/anchor` say so. Taken out
+  of `/anchor`: the anecdote of the head counted by hand; of the reference: the second
+  mention of why a restart after a crash gets a pointer.
 - **One line shape for a Cursor entry, in any language** (T301a): a top-level bullet that
   opens with its id in brackets, `- [12] text` for a numbered entry and
   `- [parser] state | next action | who acts` for a live track. `--step` writes it, and

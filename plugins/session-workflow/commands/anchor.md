@@ -103,8 +103,8 @@ motivated this).
    artifact that carries the detail. Then measure it rather than eyeballing it —
    `python <this-plugin>/skills/compaction-survival/scripts/anchor_inject.py --head-fit <the anchor>`
    prints the head's size in characters against the injection budget, the
-   cursor it would reserve, and the sections a cut would take. A hand-counted head went out 118 bytes
-   over.
+   cursor it would reserve, and the sections a cut would take. It also prints each section's
+   size and names the Cursor's longest entry, which is where to shorten first.
 5. **Append telemetry** to `.claude/anchors/log.ndjson`:
    `{"event":"anchor-write","source":"command","date":"<YYYY-MM-DD HH:MM>","file":"<basename>"}`
 6. **Confirm in one line:** the path and — when the user is about to

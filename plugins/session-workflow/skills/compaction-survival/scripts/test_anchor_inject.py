@@ -2111,10 +2111,11 @@ def test_post_write_lists_fold_candidates_oldest_cursor_bullet_first():
 
 
 def _anchor_with_cursor(base: Path, cursor: str, name: str = 'run.md') -> Path:
+    """An anchor over the budget: the only size at which the warning repeats entry text."""
     anchor = base / '.claude' / 'anchors' / name
     anchor.parent.mkdir(parents=True, exist_ok=True)
     with open(anchor, 'w', encoding='utf-8', newline='') as fh:
-        fh.write('# Mission\n' + 'x' * 7_500 + '\n# Cursor\n' + cursor)
+        fh.write('# Mission\n' + 'x' * 8_100 + '\n# Cursor\n' + cursor)
     return anchor
 
 

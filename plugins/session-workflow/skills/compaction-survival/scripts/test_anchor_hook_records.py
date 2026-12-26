@@ -10,7 +10,8 @@ Contract under test:
   emit-failed, `anchor-inject-skipped` with `tier` and `stale` null for the rest;
 - the per-directory log gets the same record only when the anchors directory already
   exists, and the hook never creates one;
-- stdout is byte-identical to the script before the records existed, on every path;
+- stdout is byte-identical to the script before the records existed, on every path but
+  the size warning, whose text changed later (test_anchor_size_lines.py holds it);
 - a failed central or per-directory write, and an unreadable plugin.json, change
   neither stdout nor the exit code;
 - with SESSION_WORKFLOW_ANCHOR_HOOKS=0 nothing is written.
@@ -490,8 +491,11 @@ def test_anchor_write_record():
         big.write_text('---\nformat: anchor/v1\n---\n# Cursor\n' + 'x' * 7_500 + '\n', 'utf-8')
         notes = cwd / 'notes.md'
         notes.write_text('# not an anchor\n', encoding='utf-8')
-        for path in (small, big, notes):
-            _case(base, _write_payload(path, 'sess-writer'), cwd, args=('--post-write',))
+        _case(base, _write_payload(small, 'sess-writer'), cwd, args=('--post-write',))
+        # Not `_case`: the text of this one warning is no longer the old script's.
+        new = _run(SCRIPT, _write_payload(big, 'sess-writer'), base / 'data', ('--post-write',))
+        assert new.returncode == 0 and 'anchor-size-warning' in _injected(new), new.stderr
+        _case(base, _write_payload(notes, 'sess-writer'), cwd, args=('--post-write',))
         records = _central(base / 'data')
         assert [r['event'] for r in records] == ['anchor-write', 'anchor-write'], records
         assert [r['file'] for r in records] == ['run.md', 'big.md']

@@ -109,6 +109,7 @@ STARTUP_RECENT_S = 6 * 3600  # source=startup injects only within this window
 DORMANT_AFTER_S = 72 * 3600  # --list-dormant threshold: still active, long untouched
 MAX_NAMED_OPEN = 5  # cap the multi-track warning's name list; count the rest
 MAX_NAMED_DROPPED = 6  # cap the dropped-section name list the same way
+MAX_SECTION_NAME_CHARS = 18  # clip a long heading in the size lines, the dots included
 # A HEAD section boundary. Order is priority: the budget is spent top-down and
 # the first section that does not fit ends the injection, so what an author
 # writes first is what survives a cut — the cursor excepted, which `fit_head`
@@ -965,10 +966,59 @@ def set_cursor(text: str, body: str, fold: list[str], stamp: str) -> CursorEdit:
     return CursorEdit(bom + text, sum(1 for line in moved if line.strip()), replaced)
 
 
+def longest_entry(cursor_lines: list[str]) -> tuple[str, int] | None:
+    """(id, characters) of the longest entry with an id among a cursor section's lines,
+    counted without the blank lines around it; the first of equals, None when no entry
+    has an id. An entry is its bullet and the indented lines under it, as in
+    `cursor_units`, which is not called here because it refuses text that this report
+    must still measure."""
+    runs: list[tuple[str, list[str]]] = []
+    fenced = _fenced(cursor_lines)
+    for i, line in enumerate(cursor_lines):
+        if line.strip() and not _is_indented(line):
+            runs.append(('' if fenced[i] else entry_id(line), [line]))
+        elif runs:
+            runs[-1][1].append(line)
+    entries = [(found, len('\n'.join(_trim_blank(run)))) for found, run in runs if found]
+    return max(entries, key=lambda e: e[1], default=None)
+
+
+def _is_only_frontmatter(block: str) -> bool:
+    """True for a closed frontmatter block with nothing but blank lines after it."""
+    lines = block.splitlines()
+    close = len(_frontmatter_lines(block)) + 1
+    closed = lines[0].strip() == '---' and len(lines) > close
+    return closed and not ''.join(lines[close + 1 :]).strip()
+
+
+def section_lines(head: str) -> list[str]:
+    """One line per HEAD section, in document order: its heading and its size in
+    characters, the heading included. The first cursor section's line also names its
+    longest entry by id. The text above the first heading gets a line only when it holds
+    more than the frontmatter. No size is judged here: nothing measured a limit for a
+    section or an entry."""
+    out = []
+    cursor_seen = False
+    for name, block in split_sections(head):
+        if not name and _is_only_frontmatter(block):
+            continue
+        shown = name or '(preamble)'
+        if len(shown) > MAX_SECTION_NAME_CHARS:
+            shown = shown[: MAX_SECTION_NAME_CHARS - 3] + '...'
+        line = f'{shown}: {len(block)}'
+        if _is_cursor_section(name) and not cursor_seen:
+            cursor_seen = True
+            longest = longest_entry(block.splitlines()[1:])
+            if longest:
+                line += f' (longest [{longest[0]}]: {longest[1]})'
+        out.append(line)
+    return out
+
+
 def head_fit_lines(text: str) -> list[str]:
     """What the injection would do to this anchor at its current size: head
-    characters, the budget, the cursor section reserved, and the sections that
-    would drop.
+    characters, the budget, the size of each section (`section_lines`), the cursor
+    section reserved, and the sections that would drop.
 
     The hook computes exactly this on every injection and the author had no way to
     ask for it — so the byte counter was hand-written three times in one session
@@ -988,6 +1038,7 @@ def head_fit_lines(text: str) -> list[str]:
     over = len(head) - MAX_CONTEXT_CHARS
     verdict = f'OVER by {over}' if over > 0 else f'headroom {-over}'
     lines = [f'head: {len(head)} chars / budget {MAX_CONTEXT_CHARS} chars  {verdict}']
+    lines.extend(section_lines(head))
     if has_tail:
         lines.append('tail: below the marker, on disk, not injected')
     cursor = next((name for name, _ in split_sections(head) if _is_cursor_section(name)), '')
@@ -1644,24 +1695,27 @@ def _cursor_has_only_bullets_without_id(head: str) -> bool:
 
 def build_post_write_warning(anchor: Path, text: str) -> str:
     """The additionalContext for an anchor write whose HEAD is over budget or inside
-    the last 10% of it: the head-fit lines, then the entries to fold below the tail
-    marker."""
+    the last 10% of it. Over it: every head-fit line, then the text of the entries to
+    fold below the tail marker. Inside it nothing would drop yet, so the warning stays
+    short: the head's size, each section's, and the entries to fold by id alone."""
     head, _ = split_head(text)
+    over = len(head) > MAX_CONTEXT_CHARS
+    report = head_fit_lines(text)
     lines = [f'<anchor-size-warning file="{anchor.name}">']
-    lines.extend(head_fit_lines(text))
+    lines.extend(report if over else [report[0], *section_lines(head)])
     candidates = fold_candidates(head)
-    if candidates:
+    if candidates and over:
         lines.append(f'Fold candidates, oldest first (move below {TAIL_MARKER}):')
         lines.extend(candidates)
+    elif candidates:
+        ids = ', '.join(f'[{entry_id(line)}]' for line in candidates)
+        lines.append(f'Fold candidates, oldest first (move below {TAIL_MARKER}): {ids}')
     elif _cursor_has_only_bullets_without_id(head):
-        lines.append(
-            'Fold candidates: the Cursor has no `- [N]` entries to rank; '
-            f'move its finished entries below {TAIL_MARKER}.'
-        )
+        how = f'; move its finished entries below {TAIL_MARKER}' if over else ''
+        lines.append(f'Fold candidates: the Cursor has no `- [N]` entries to rank{how}.')
     else:
-        lines.append(
-            f'Fold candidates: none in the Cursor; move resolved history below {TAIL_MARKER}.'
-        )
+        how = f'; move resolved history below {TAIL_MARKER}' if over else ''
+        lines.append(f'Fold candidates: none in the Cursor{how}.')
     lines.append('</anchor-size-warning>')
     return '\n'.join(lines)
 
