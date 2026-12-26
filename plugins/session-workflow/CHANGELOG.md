@@ -52,6 +52,18 @@ tagged.
 
 ### Changed
 
+- **A copy of a closed anchor in a linked worktree is no longer open** (T418b). A tool that
+  makes a worktree can copy `.claude/anchors/` into it; when the anchor is then closed in
+  the main checkout, the copy went on being counted, warned about and pointed to. The
+  hook and both sweeps now leave it out when the same folder of the main checkout holds
+  `<name>.closed.md` and no `<name>.md`, and the copy is older than that file or has the
+  same bytes. A copy written after the close is live, whoever wrote it: `--step` records
+  no owner and a restart after a crash has a new session id. A copy that the running
+  session owns is always shown to it, even when it is older. The main checkout is found
+  from the worktree's `.git` file, with no process; when that cannot be read, in a
+  submodule, or on any other doubt, the copy is shown as before. Nothing is renamed or
+  written for it. An empty sweep says how many copies it left out. Taken out of the
+  reference to make room: a second statement of what a session's own old anchor gets.
 - **The size output of an anchor says what to shorten** (T432a). `--head-fit` and the
   warning after a write print one line per HEAD section with its size in characters, a
   long heading cut to 18, and the Cursor's line names its longest entry by id with its

@@ -33,6 +33,11 @@ Lifecycle gates (T22a hardening):
   harness sends, takes the start directory from `toolframe.start_folder` when it
   carries one.
 
+In a linked git worktree, a copy of an anchor that is closed in the main checkout is not
+open: every arm that lists or selects anchors leaves it out, unless it was written after
+the close (`is_closed_copy`) or the payload's session owns it. Nothing is renamed or
+written for it.
+
 When the anchors directory exists it also creates `<anchors>/.gitignore` containing `*`
 if that file is missing (never touching one that exists), so anchors and this hook's
 own log stay out of the repository's status.
@@ -190,14 +195,82 @@ def is_content_terminal(text: str) -> bool:
     return False
 
 
-def find_open_anchors(anchors_dir: Path) -> list[Path]:
-    """All open (not renamed *.closed.md) anchors, newest first. The rename is
-    the only close signal honored here — a prose "status: CLOSED" line does not
-    stop injection."""
+def _first_line(f: Path) -> str:
+    return f.read_text(encoding='utf-8').partition('\n')[0].strip()
+
+
+def main_checkout_twin(anchors_dir: Path) -> Path | None:
+    """The same relative folder in the main checkout when `anchors_dir` lies in a linked
+    git worktree, else None. Read from the files git keeps, with no process: the
+    worktree's `.git` file names its own git folder, whose `commondir` leads to the
+    repository's `.git`, and the main checkout is the folder that holds it. A submodule
+    has a `.git` file and no `commondir`; a worktree of a submodule or of a bare
+    repository has a common folder that is not named `.git`. Those, and anything missing
+    or unreadable, are None."""
+    try:
+        here = Path(os.path.abspath(anchors_dir))
+        root = next((p for p in here.parents if os.path.lexists(p / '.git')), None)
+        if root is None or not (root / '.git').is_file():
+            return None
+        key, _, gitdir = _first_line(root / '.git').partition(':')
+        if key != 'gitdir' or not gitdir.strip():
+            return None
+        admin = root / gitdir.strip()
+        back = _first_line(admin / 'commondir')
+        common = Path(os.path.normpath(admin / back))
+        if not back or common.name != '.git' or not common.is_dir():
+            return None
+        return common.parent / here.relative_to(root)
+    except (OSError, ValueError):
+        return None
+
+
+def is_closed_copy(anchor: Path, main_dir: Path) -> bool:
+    """True when `anchor`, in a linked worktree, is a leftover copy of an anchor that is
+    closed in `main_dir`: `<name>.closed.md` is there, `<name>.md` is not, and nothing was
+    written here after the close.
+
+    "Written after" is a later time and other content than the closed file. Time alone is
+    not enough: a rename keeps the time of the last write, so a copy made between that
+    write and the rename is later than its twin, with the same bytes. A later write counts
+    whoever made it: `--step` records no owner, and a restart after a crash has a new
+    session id. Any doubt is False: hiding a live anchor costs more than showing a dead
+    one. What a session owns is settled before this, in `split_closed_copies`."""
+    try:
+        if os.path.lexists(main_dir / anchor.name):
+            return False
+        twin = main_dir / f'{anchor.stem}.closed.md'
+        same = twin.read_bytes() == anchor.read_bytes()
+        return same or anchor.stat().st_mtime < twin.stat().st_mtime
+    except (OSError, ValueError):
+        return False
+
+
+def split_closed_copies(anchors_dir: Path, session_id: str = '') -> tuple[list[Path], list[Path]]:
+    """(open anchors, leftover copies of closed ones) of a directory, newest first. An
+    anchor `session_id` last wrote is always open: hiding the running session's own anchor
+    after a compaction would lose its state, and one old copy shown costs little. The
+    sweeps know no session, so there the copy's time and bytes decide alone."""
     if not anchors_dir.is_dir():
-        return []
+        return [], []
     candidates = [f for f in anchors_dir.glob('*.md') if not f.name.endswith('.closed.md')]
-    return sorted(candidates, key=_mtime, reverse=True)
+    candidates.sort(key=_mtime, reverse=True)
+    main_dir = main_checkout_twin(anchors_dir) if candidates else None
+    if main_dir is None:
+        return candidates, []
+    owners = read_owners(anchors_dir) if session_id else {}
+    copies = [
+        f for f in candidates if owners.get(f.name) != session_id and is_closed_copy(f, main_dir)
+    ]
+    return [f for f in candidates if f not in copies], copies
+
+
+def find_open_anchors(anchors_dir: Path, session_id: str = '') -> list[Path]:
+    """All open (not renamed *.closed.md) anchors, newest first, without the copies of
+    anchors closed in the main checkout (`split_closed_copies`). The rename, here or there,
+    is the only close signal honored — a prose "status: CLOSED" line does not stop
+    injection."""
+    return split_closed_copies(anchors_dir, session_id)[0]
 
 
 def start_cwd(transcript_path: object) -> Path | None:
@@ -275,7 +348,7 @@ def resolve_anchors(
     case is the payload-cwd lookup alone. The start directory comes from
     `start_directory`: the transcript, else `start_folder`."""
     here = cwd / '.claude' / 'anchors'
-    open_here = find_open_anchors(here)
+    open_here = find_open_anchors(here, session_id)
     start = start_directory(transcript_path, start_folder) if source in CONTINUING_SOURCES else None
     # A start folder is compared with its `..` and `.` resolved, so the cwd is too; a
     # transcript's start is compared with the cwd as given, as before.
@@ -286,7 +359,7 @@ def resolve_anchors(
     if start is None or same:
         return here, open_here, None
     there = start / '.claude' / 'anchors'
-    open_there = find_open_anchors(there)
+    open_there = find_open_anchors(there, session_id)
     if not open_there:
         return here, open_here, CwdMove(start, cwd, [])
 
@@ -2097,8 +2170,11 @@ def _say_empty_sweep(kind: str, base: Path) -> None:
     """One stderr line for a sweep that listed nothing, with what it looked at, so an
     empty directory and a clean one read differently. Stdout stays the list."""
     closed = sum(1 for f in base.glob('*.closed.md'))
-    opened = len(find_open_anchors(base))
-    print(f'no {kind} anchors in {base} ({closed} closed, {opened} open)', file=sys.stderr)
+    opened, copies = split_closed_copies(base)
+    counts = f'{closed} closed, {len(opened)} open'
+    if copies:
+        counts += f', {len(copies)} left out: closed in the main checkout'
+    print(f'no {kind} anchors in {base} ({counts})', file=sys.stderr)
 
 
 CLI_ARMS = (

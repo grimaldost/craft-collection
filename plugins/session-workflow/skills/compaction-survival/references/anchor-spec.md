@@ -149,7 +149,9 @@ Where the full plan lives, so the anchor is no second copy of it.
 The hook runs at SessionStart and emits the HEAD of the newest **active** anchor.
 An anchor marked done in-content, or one that does not read as an anchor at all,
 is de-ranked below live tracks, and the injection names any other open anchors;
-the rename to `*.closed.md` is the only signal that stops injection entirely. An
+the rename to `*.closed.md` is the only signal that stops injection entirely. In a
+linked worktree, a copy of an anchor closed in the main checkout counts as closed,
+unless written after the close or owned by the starting session. An
 anchor untouched for 24h injects as a short pointer: path, title, age, close
 command, and the cursor it still asserts. The exception is the session that last
 wrote that anchor: it comes back to its own track, so it gets the HEAD with a line giving
@@ -166,9 +168,8 @@ title, the session that last wrote it, the cursor's newest line, an instruction 
 read the file if this session is resuming that track, and the close command. It carries
 no age and no STALE word: the anchor is current, only not this session's. A session
 whose own anchor is open, a payload with no session id and an anchor with no owner record
-get the injection they got before, except that a session's own anchor past 24h now injects
-its HEAD with its age; for anyone else a stale or parked anchor keeps its tier plus one
-line naming the owner. `--list-dormant` ends each line of an anchor with an owner record
+get the injection they got before; for another session a stale or parked anchor keeps its
+tier plus one line naming the owner. `--list-dormant` ends each line of an anchor with an owner record
 with `owner: <session id>`.
 
 Over budget, the hook reserves the cursor section and then spends what is left
