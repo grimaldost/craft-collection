@@ -1622,9 +1622,9 @@ _PLUGIN_OK = 'pode atualizar o claude plugin.'
 
 def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
-    toolframe's parity replay sends the calls made through `Sandbox.run` to the hook again
-    (`scripts/test_parity_seams.py`), as a new process, where the readers and the clock that
-    these tests put in place are absent."""
+    the replay that compares the hook with its run through the opencode adapter sends the
+    calls made through `Sandbox.run` to the hook again (`scripts/test_parity_seams.py`), as a
+    new process, where the readers and the clock that these tests put in place are absent."""
     return _pre_tool_use_inproc(box, command)
 
 
