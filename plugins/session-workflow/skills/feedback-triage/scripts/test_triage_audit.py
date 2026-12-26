@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -856,6 +857,233 @@ def test_a_pasted_table_restates_no_row():
             assert ta.open_rows(corpus) == before
 
 
+_BACKLOG = '| id | promotion | home | status | set by |'
+
+
+def test_the_status_is_read_under_its_header():
+    # keyed by id, a note after the status would replace it and the row would vanish
+    later = _rows(
+        '| SW26 | passed | watch | two reports |', header='| id | check | Status | note |'
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows('| SW26 | the gate | here | proposed |'), b=later)
+        assert ta.open_rows(corpus) == [('SW26', 'watch', '2026-02-01-triage-b')]
+
+
+def test_a_table_that_names_no_status_column_declares_no_row():
+    first = _rows('| SW26 | the gate | here | proposed |')
+    decisions = _rows('| D8 | use x | accepted |', header='| id | decision | outcome |')
+    evidence = _rows('| SW26 | passed | two reports |', header='| id | check | evidence |')
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=f'{first}\n{decisions}', b=evidence)
+        assert ta.open_rows(corpus) == [('SW26', 'proposed', '2026-01-01-triage-a')]
+        # `accepted` is an open status: the row is not listed, and not lost in silence.
+        proc = run_cli('open-rows', str(corpus))
+        assert proc.stderr.startswith('2026-01-01-triage-a: 1 table row(s)'), proc.stderr
+        assert len(proc.stderr.splitlines()) == 1, proc.stderr
+
+
+def test_a_table_with_no_header_or_a_qualified_status_header_reads_its_last_cell():
+    # `new status` over verbatim rows: an unescaped pipe in a cell makes the row
+    # longer than its header, and the last cell is still the status.
+    verbatim = _rows(
+        '| T1 | run a | b | here | watch |', header='| id | row as written | new status |'
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d), 'other-tool', a=f'| T2 | bare | proposed |\n\n{verbatim}', b='nothing\n'
+        )
+        assert [r[:2] for r in ta.open_rows(corpus)] == [('T1', 'watch'), ('T2', 'proposed')]
+
+
+def test_an_unescaped_pipe_before_a_middle_status_does_not_shift_it():
+    row = '| SW1 | run `a | b` | here | watch | 2026-01-01-triage-a |'
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=_rows(row, header=_BACKLOG))
+        assert [r[:2] for r in ta.open_rows(corpus)] == [('SW1', 'watch')]
+
+
+def test_an_edited_row_of_a_pasted_table_changes_its_row_only():
+    long = 'a long promotion | with a pipe '.replace('|', '\\|') * 8
+    for name in ('keel', 'other-tool'):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(
+                Path(d),
+                name,
+                a=_rows(
+                    f'| SW1 | {long} | here | proposed |',
+                    '| SW2 | two | here | **proposed** |',
+                    '| T3 | three | here | watch |',
+                ),
+                b=_rows('| T3 | another row, same id | there | watch |'),
+            )
+            before = ta.open_rows(corpus)
+            assert len(before) == 4, before
+            pasted = run_cli('open-rows', '--table', str(corpus)).stdout.splitlines()
+            edited = []
+            for line in pasted:
+                if line.startswith('| `SW1`'):
+                    line = line.replace('| proposed |', '| shipped(0.34.0) |')
+                elif 'another row' in line:  # the author names this pass as the setter
+                    line = line.replace('| watch | 2026-02-01-triage-b', '| proposed | 2026-03-01')
+                edited.append(line)
+            assert edited != pasted
+            (corpus / '2026-03-01-triage-c.md').write_text(
+                '# Triage - c\n\n' + '\n'.join(edited) + '\n', encoding='utf-8'
+            )
+            assert ta.open_rows(corpus) == [
+                ('SW2', 'proposed', '2026-01-01-triage-a'),
+                ('T3', 'proposed', '2026-03-01-triage-c'),
+                ('T3', 'watch', '2026-01-01-triage-a'),
+            ], name
+
+
+def test_a_pasted_row_with_one_status_changed_is_seen_by_the_next_reading():
+    for name in ('keel', 'other-tool'):
+        for ticked in (True, False):
+            with tempfile.TemporaryDirectory() as d:
+                corpus = _folder(Path(d), name, a=_rows('| E1 | p | here | proposed |'))
+                line = '| `E1` | p | here | proposed | 2026-01-01-triage-a |'
+                printed = run_cli('open-rows', '--table', str(corpus)).stdout
+                assert line in printed.splitlines(), printed
+                for status in ('watch', 'shipped(0.34.0)'):
+                    edited = line.replace('proposed', status)
+                    edited = edited if ticked else edited.replace('`', '')
+                    (corpus / '2026-02-01-triage-b.md').write_text(
+                        '# Triage - b\n\n' + printed.replace(line, edited), encoding='utf-8'
+                    )
+                    want = [('E1', 'watch', '2026-02-01-triage-b')] if status == 'watch' else []
+                    assert ta.open_rows(corpus) == want, (name, ticked, status)
+
+
+def test_an_unedited_pasted_row_does_not_undo_the_table_beside_it():
+    for name in ('keel', 'other-tool'):
+        with tempfile.TemporaryDirectory() as d:
+            corpus = _folder(Path(d), name, a=_rows('| E1 | p | here | proposed |'))
+            pasted = run_cli('open-rows', '--table', str(corpus)).stdout
+            moved = _rows('| E1 | p | here | shipped(0.34.0) |')
+            for body in (f'{pasted}\n{moved}', f'{moved}\n{pasted}'):
+                (corpus / '2026-02-01-triage-b.md').write_text(
+                    f'# Triage - b\n\n{body}', encoding='utf-8'
+                )
+                assert ta.open_rows(corpus) == [], (name, body)
+
+
+def test_a_backlog_table_without_promotions_restates_by_id_and_setter():
+    header = '| id | status | home | set by |'
+    later = _rows(
+        '| `T1` | declined | here | 01-01-triage-a |',
+        '| `T2` | carried - watch | here | 01-01-triage-a |',
+        '| `T4` | proposed | here | this pass |',
+        header=header,
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'other-tool',
+            a=_rows('| T1 | one | here | proposed |', '| T2 | two | here | watch |'),
+            b=later,
+        )
+        assert ta.open_rows(corpus) == [
+            ('T2', 'watch', '2026-01-01-triage-a'),
+            ('T4', 'proposed', '2026-02-01-triage-b'),
+        ]
+
+
+def test_a_backlog_row_that_could_be_two_rows_is_counted_and_closes_neither():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'other-tool',
+            a=_rows('| T1 | one | here | proposed |', '| T1 | other | here | proposed |'),
+            b=_rows('| `T1` | declined | elsewhere |', header='| id | status | set by |'),
+        )
+        assert len(ta.open_rows(corpus)) == 2
+        proc = run_cli('open-rows', str(corpus))
+        assert proc.stderr.startswith('2026-02-01-triage-b: 1 table row(s)'), proc.stderr
+
+
+def test_a_row_minted_in_a_table_that_names_its_setter_is_a_new_row():
+    minted = _rows('| T1 | unrelated | there | watch | 2026-02-01 |', header=_BACKLOG)
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'other-tool', a=_rows('| T1 | one | here | proposed |'), b=minted)
+        assert [r[:2] for r in ta.open_rows(corpus)] == [('T1', 'proposed'), ('T1', 'watch')]
+
+
+def test_ids_and_statuses_are_read_through_bold_and_backticks():
+    rows = _rows(
+        '| **SW1** | x | here | **proposed** (was `watch`) |',
+        '| **`SW2`** | x | here | `watch` |',
+        '| `SW3` | x | here | **shipped(0.1.0)** |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=rows)
+        assert [r[:2] for r in ta.open_rows(corpus)] == [
+            ('SW1', 'proposed (was `watch`)'),
+            ('SW2', 'watch'),
+        ]
+
+
+def test_a_row_that_opens_with_an_id_and_cannot_be_read_is_counted():
+    rows = _rows(
+        '| SW1 | x | here | proposed |',
+        '| SW2 | x | here | 2026-01-01 |',
+        '| `SW3`, `SW4` | x | here | watch |',
+        '| SW5a-c | x | here | |',
+        '| prose | x | here | watch |',
+    )
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(Path(d), 'keel', a=rows, b='nothing\n')
+        for table in ([], ['--table']):
+            proc = run_cli('open-rows', *table, str(corpus))
+            assert proc.returncode == 0, proc.stderr
+            assert proc.stdout.splitlines()[-1] == '1 open row(s)', proc.stdout
+            assert proc.stderr.startswith('2026-01-01-triage-a: 3 table row(s)'), proc.stderr
+            assert len(proc.stderr.splitlines()) == 1, proc.stderr
+
+
+def test_an_unchanged_status_keeps_the_one_it_repeats():
+    with tempfile.TemporaryDirectory() as d:
+        corpus = _folder(
+            Path(d),
+            'keel',
+            a=_rows('| SW1 | x | here | watch |', '| SW2 | x | here | proposed |'),
+            b=_rows(
+                '| SW1 | x | here | unchanged since the last pass |',
+                '| SW2 | x | here | carried, `watch` - absent |',
+            ),
+        )
+        assert ta.open_rows(corpus) == [
+            ('SW1', 'watch', '2026-01-01-triage-a'),
+            ('SW2', 'watch - absent', '2026-02-01-triage-b'),
+        ]
+
+
+def test_a_registered_folder_of_another_name_keys_its_ids_by_id():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / 'docs').mkdir()
+        corpus = _keel_prefix_corpus(root / 'docs', 'feedback')
+        assert len(ta.open_rows(corpus)) == 8, 'neither named keel nor registered'
+        registry = root / 'targets.toml'
+        for repo, where in ((root / 'elsewhere', corpus.as_posix()), (root, 'docs/feedback')):
+            registry.write_text(
+                f'[targets.keel]\nrepo = "{repo.as_posix()}"\nfeedback_dir = "{where}"\n',
+                encoding='utf-8',
+            )
+            with mock.patch.dict('os.environ', FEEDBACK_TARGETS_FILE=str(registry)):
+                assert len(ta.open_rows(corpus)) == 4, where
+
+
+def test_a_routed_status_is_read_under_its_header_and_through_bold():
+    header = '| id | change | status | set by |'
+    for row in ('| `T3` | x | routed out to keel | a |', '| T3 | x | **routed out** to keel | a |'):
+        assert ta.routed_rows(_rows(row, header=header)) == [row], row
+    # A last cell that says so still counts, whatever its header is called.
+    row = '| T3 | x | routed out to keel |'
+    assert ta.routed_rows(_rows(row, header='| id | change | disposition |')) == [row]
+
+
 def _untriaged_corpus(root: Path) -> None:
     bare = '# demo feedback\n\n## What worked\n\n- it ran.\n'
     for stem, body in (('r-one', REPORT), ('r-two', REPORT), ('r-late', REPORT), ('r-bare', bare)):
@@ -947,6 +1175,21 @@ if __name__ == '__main__':
     test_a_reworded_t_row_in_a_keel_folder_stays_two_rows()
     test_the_table_keeps_an_escaped_pipe()
     test_a_pasted_table_restates_no_row()
+    test_the_status_is_read_under_its_header()
+    test_a_table_that_names_no_status_column_declares_no_row()
+    test_a_table_with_no_header_or_a_qualified_status_header_reads_its_last_cell()
+    test_an_unescaped_pipe_before_a_middle_status_does_not_shift_it()
+    test_an_edited_row_of_a_pasted_table_changes_its_row_only()
+    test_a_pasted_row_with_one_status_changed_is_seen_by_the_next_reading()
+    test_an_unedited_pasted_row_does_not_undo_the_table_beside_it()
+    test_a_backlog_table_without_promotions_restates_by_id_and_setter()
+    test_a_backlog_row_that_could_be_two_rows_is_counted_and_closes_neither()
+    test_a_row_minted_in_a_table_that_names_its_setter_is_a_new_row()
+    test_ids_and_statuses_are_read_through_bold_and_backticks()
+    test_a_row_that_opens_with_an_id_and_cannot_be_read_is_counted()
+    test_an_unchanged_status_keeps_the_one_it_repeats()
+    test_a_registered_folder_of_another_name_keys_its_ids_by_id()
+    test_a_routed_status_is_read_under_its_header_and_through_bold()
     test_untriaged_lists_exactly_the_uncovered_reports()
     test_untriaged_with_every_report_covered_prints_one_sentence()
     test_the_new_options_outside_their_mode_are_usage_errors()

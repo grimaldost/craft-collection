@@ -33,10 +33,9 @@ the scripts from this skill's folder.
 
 The downstream half of the tool-feedback loop. `tool-feedback` captures one report
 per session; this pass reads the accumulated corpus and turns it into the tool's
-improvement backlog. Capture is tuned for recall; triage is tuned for precision —
-the bar is *a maintainer can pick the top item and build it without re-reading the
-reports*. It ends at the backlog document: building promotions, version bumps,
-and CHANGELOGs belong to the tool's release process.
+improvement backlog. The bar is *a maintainer can pick the top item and build it
+without re-reading the reports*. It ends at the backlog document: building
+promotions, version bumps, and CHANGELOGs belong to the tool's release process.
 
 ## The pipeline — run in order
 
@@ -45,8 +44,9 @@ and CHANGELOGs belong to the tool's release process.
    `uv run --no-project python "${CLAUDE_PLUGIN_ROOT}/skills/feedback-triage/scripts/build_feedback_index.py" <dir>`):
    its `### Untriaged` section is the input list — reports in no triage doc's
    **Inputs**, detection by input lists, not dates — and the `extends`-lookup in
-   steps 2–3 is one Read. Triage docs and digests are detected by their H1, never the
-   filename (`references/mechanics.md`).
+   steps 2–3 is one Read. `triage_audit.py coverage --emit --untriaged <dir>`
+   prints those reports' findings as a checklist. Triage docs and digests are
+   detected by their H1, never the filename (`references/mechanics.md`).
    State the count: `N un-triaged
    reports`. N of 1 with no prior triage doc is too thin — stop with a note
    (nothing to cluster); 1 new report over an existing baseline is a valid delta
@@ -55,7 +55,7 @@ and CHANGELOGs belong to the tool's release process.
    (step 7).
 2. **Reconcile shipped first — against a checkout you have confirmed is
    current.** The reports come from the *installed* artifact and the grounding
-   comes from the *checkout*; nothing makes those meet on its own. `git fetch`,
+   comes from the *checkout*. `git fetch`,
    then read the currency line `tool-feedback/scripts/plugin_version.py <plugin>
    --tree <repo root>` prints beneath the version: it names how far behind the
    checkout is and any cache-versus-tree skew. Then read the tool's CHANGELOG
@@ -67,7 +67,7 @@ and CHANGELOGs belong to the tool's release process.
    cluster that goes further than a shipped change is marked as *extending* it.
    Reconcile OPEN rows too, and **read** them rather than recall them:
    `feedback-triage/scripts/triage_audit.py open-rows <dir>` lists every row a
-   prior doc left `proposed`/`watch`, with the doc that set it. Carry or
+   prior doc left open, with the doc that set it. Carry or
    re-disposition each — a row is not closed until a later doc lists it, and a
    row recorded only in a prior doc's prose is the kind that orphans. An
    off-main-chain cycle-scoped triage has the same failure (keel's
@@ -202,12 +202,13 @@ non-BLOCKER was promoted, no prose append shipped without a named displacement,
 and every Inputs finding is dispositioned (input coverage).>
 ```
 
-Status vocabulary: `proposed` / `watch` / `accepted` / `shipped(<version>)` /
-`declined` — `watch` parks an anchored-but-singleton row until a second report
+Status vocabulary: `proposed` / `watch` / `accepted` / `waiting` /
+`shipped(<version>)` / `declined` — `waiting` names the decision it waits for;
+`watch` parks an anchored-but-singleton row until a second report
 corroborates it, and a row whose sole evidence is one measured wave names the
 replication it is pending and waits there too. Later passes update statuses. (Report finding IDs `<stem>#<n>`
 are minted by `tool-feedback`; promotion IDs `T1a` are minted here — two
-namespaces, don't conflate them.)
+namespaces.)
 
 ## Anti-patterns — hunt these
 
