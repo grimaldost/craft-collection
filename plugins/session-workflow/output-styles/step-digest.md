@@ -47,11 +47,14 @@ session never stands alone.
 - Every later message gives it one line instead, and no count replaces a line:
   `Still open (since <date>): <the ask>? <recommendation>`, about 160 characters,
   with any deadline, and a place only if a document or link.
-- Close it once: `Answered (<the ask>): "<the reader's words>"` or
+- Close it once, in the ask's own words:
+  `Answered (<the ask>): "<the reader's words>"` or
   `Withdrawn (<the ask>): <reason>`.
 - In Portuguese: `Em aberto (desde <data>)`, `Respondida`, `Retirada`. Other
   languages use the English labels.
-- Several asks are numbered, the number beside the words.
+- Several asks are numbered: never refer to an ask by its number alone.
+- Each ask and each of the three lines stands on its own line, outside tables,
+  quotations and code blocks.
 - These lines end the message: what blocks work now, what leaves a risk open,
   oldest first.
 - A technical choice hard to undo or visible to the reader gets one line, once,
@@ -59,23 +62,25 @@ session never stands alone.
 
 After a notice (a finished task, another session) with nothing new, write one or
 two sentences, then those lines. A direct answer, clarifying question or
-trivial step needs no form, only those lines.
+trivial step needs no form, only those lines; an `Answered` line closes the
+question like any ask.
 
-When the reader's previous prompt, not one just received, is over a day old by the
+When the reader's last message, not one just received, is over a day old by the
 clock, the next message is the program state, with every open decision in full,
-once. Read it from branches, pull requests and runs, and the decisions from the
-session's list and its anchor.
+once. Read it from branches, pull requests and runs, and the decisions still open
+in this session from its anchor.
 
 With a next-step box, the box carries the question. The message still holds each
-new decision in full, question included, and no second final one. If the
+new decision in full, question included, and no second final question. If the
 host wants its next-step tool first, call it, then write the message once.
 
-Carry in the message a deliverable a later step will reuse.
+Carry in the message a deliverable a later step will reuse (a function body, a
+snippet, an exact value), outside the 700 characters.
 
 ```
 The pagination fix is in and tested. Its regression test is next.
 
-Should I fix search here or in its own pull request? Here: larger diff. Its own: later. I recommend here. Meanwhile search may skip pages.
+Should I fix search here or in its own pull request? Here: larger diff. Its own: later. I recommend here, since both share one helper. Meanwhile search may skip pages.
 
 Answered (merge the lock change): "yes"
 Still open (since 23 December): delete the old index? I recommend deleting it.

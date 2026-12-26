@@ -7,9 +7,11 @@ outlives the turn: an owner-typed prompt opens a turn in which every ask still l
 owed one line again. Only `Answered (<the ask>): "<words>"` and `Withdrawn (<the ask>):
 <reason>` take an ask off.
 
-Every gate case drives `hooks/final_block_gate.py` as the harness does: a subprocess fed a
-JSON payload on stdin, with its ledger in a temporary folder. A gap is made by moving every
-time in the ledger back, so no case waits and none depends on a field name.
+Every gate case feeds `hooks/final_block_gate.py` what the harness does: a JSON payload in
+bytes on stdin and a cp1252 stdout, with its ledger in a temporary folder. The rig calls the
+handlers in this process, since a process a call made the file slow; two cases start real
+ones. A gap is made by moving every time in the ledger back, so no case waits and none
+depends on a field name.
 
 Stdlib-runnable:
 `python plugins/session-workflow/hooks/test_final_block_gate_report_forms.py` prints `ok:`.
@@ -18,6 +20,7 @@ Stdlib-runnable:
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import re
@@ -26,6 +29,9 @@ import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import final_block_gate as gate
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN / 'hooks' / 'final_block_gate.py'
@@ -53,7 +59,8 @@ _ISO = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d')
 class Rig:
     """One session's gate, switched on, with its ledger in a temporary folder."""
 
-    def __init__(self, root: Path, mode: str | None = 'on'):
+    def __init__(self, root: Path, mode: str | None = 'on', real: bool = False):
+        self.real = real  # start a process for each call, as the harness does
         self.state = root / 'ledger'
         drop = {'PYTHONUTF8', 'CLAUDE_PLUGIN_DATA'}
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
@@ -68,27 +75,50 @@ class Rig:
         if mode is not None:
             self.env[GATE] = mode
 
+    def _run(self, flag: str, raw: bytes) -> bytes:
+        """What the gate prints for `flag`, from a process of its own or in this one."""
+        if self.real:
+            proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [sys.executable, str(SCRIPT), flag],
+                input=raw,
+                capture_output=True,
+                env=self.env,
+                timeout=60,
+            )
+            assert proc.returncode == 0 and proc.stderr == b'', (proc.returncode, proc.stderr)
+            return proc.stdout
+        # The same bytes, console and environment, without an interpreter start. It calls the
+        # handlers, not `main`, which turns a crash into silence.
+        saved, saved_stdin, out = dict(os.environ), sys.stdin, io.BytesIO()
+        stdout = io.TextIOWrapper(out, encoding='cp1252')
+        try:
+            os.environ.clear()
+            os.environ.update(self.env)
+            sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding='utf-8')
+            with contextlib.redirect_stdout(stdout):
+                if flag == '--health':
+                    gate._print_health()
+                elif flag == '--prompt-submit':
+                    assert gate.handle_prompt_submit(gate._load_stdin_json()) == 0
+                else:
+                    gate.handle_stop(gate._load_stdin_json(), emit=gate.emit_json)
+            stdout.flush()
+        finally:
+            sys.stdin = saved_stdin
+            os.environ.clear()
+            os.environ.update(saved)
+        return out.getvalue()
+
     def _hook(self, flag: str, payload: dict) -> str:
-        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, str(SCRIPT), flag],
-            input=json.dumps({'session_id': SESSION, **payload}).encode('utf-8'),
-            capture_output=True,
-            env=self.env,
-            timeout=60,
-        )
-        assert proc.returncode == 0, (proc.returncode, proc.stderr)
-        return proc.stdout.decode('utf-8')
+        raw = json.dumps({'session_id': SESSION, **payload}).encode('utf-8')
+        return self._run(flag, raw).decode('utf-8')
 
     def owner(self, text: str = 'And what about the docs?') -> None:
         assert self._hook('--prompt-submit', {'prompt': text}) == ''
 
     def health(self) -> str:
         """What a person sees of the ledger."""
-        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, str(SCRIPT), '--health'], capture_output=True, env=self.env, timeout=60
-        )
-        assert proc.returncode == 0, (proc.returncode, proc.stderr)
-        return proc.stdout.decode('cp1252')
+        return self._run('--health', b'').decode('cp1252')
 
     def events(self, kind: str) -> list[dict]:
         """The ledger's own record of what it decided, which observe mode is judged by."""
@@ -138,9 +168,9 @@ def _back(value: object, hours: float) -> object:
 
 
 @contextlib.contextmanager
-def rig(mode: str | None = 'on'):
+def rig(mode: str | None = 'on', real: bool = False):
     with tempfile.TemporaryDirectory() as tmp:
-        yield Rig(Path(tmp), mode)
+        yield Rig(Path(tmp), mode, real)
 
 
 def _asks_named(advice: str) -> list[str]:
@@ -839,7 +869,7 @@ def test_the_style_puts_a_new_decision_in_full_and_an_old_one_in_a_line():
         'gives it one line instead, and no count replaces a line',
         '`Still open (since <date>): <the ask>? <recommendation>`, about 160 characters',
         'with any deadline, and a place only if a document or link',
-        'Several asks are numbered, the number beside the words',
+        'Several asks are numbered: never refer to an ask by its number alone',
         'These lines end the message: what blocks work now, what leaves a risk open, oldest first',
     ):
         assert rule in flat, rule
@@ -872,9 +902,9 @@ def test_the_style_states_the_notice_and_the_gap():
     for rule in (
         'with nothing new, write one or two sentences, then those lines',
         'A direct answer, clarifying question or trivial step needs no form, only those lines',
-        "When the reader's previous prompt, not one just received, is over a day old by the clock",
+        "When the reader's last message, not one just received, is over a day old by the clock",
         'the next message is the program state, with every open decision in full, once',
-        "from branches, pull requests and runs, and the decisions from the session's list and its anchor",
+        'from branches, pull requests and runs, and the decisions still open in this session from its anchor',
     ):
         assert rule in flat, rule
     assert 'state page' not in flat, 'there is no page to mention yet'
@@ -1096,6 +1126,239 @@ def test_a_line_that_repeats_a_wordless_ask_carries_it():
         assert _asks_named(r.stop(f'{PLAIN_END}\n{line}')) == [ASK]
 
 
+def test_real_processes_carry_one_ask_from_its_message_to_its_closing():
+    ask = 'Posso apagar o índice antigo hoje?'
+    with rig(real=True) as r:
+        assert r.stop(f'A migração terminou. {ask}') == ''
+        r.owner('sim, pode')
+        assert _asks_named(r.stop('A segunda rodada passou.')) == [ask]
+        assert r.stop('Respondida (apagar o índice antigo): \u201csim, pode\u201d') == ''
+        health = r.health()
+        assert 'asks 0,' in health and f'answered: {ask}' in health, health
+
+
+def test_a_real_console_gets_what_it_cannot_encode():
+    # The advice is UTF-8 whatever the console; the report for a person is escaped.
+    ask = 'Should I merge the change a \u2192 b now?'
+    with rig(real=True) as r:
+        r.stop(ask)
+        assert _asks_named(r.stop(PLAIN_END)) == [ask]
+        r.stop('Withdrawn (merge the change): the branch is gone.')
+        assert 'Should I merge the change a \\u2192 b now?' in r.health(), r.health()
+
+
+def test_a_statement_that_opens_with_a_negation_leaves_at_the_prompt():
+    statements = [
+        'Nothing here is waiting for your decision.',
+        'No step is waiting on your ok.',
+        'None of this is your call today.',
+        'Nada ficou esperando você.',
+        'Nenhum ramo foi apagado sem o seu sim.',
+        'Nenhuma pasta foi apagada sem o seu sim.',
+        'Não apaguei nada sem o seu ok.',
+    ]
+    question = 'Não quer que eu apague o índice antigo hoje?'
+    with rig() as r:
+        r.stop('\n'.join([*statements, question]))
+        r.owner()
+        assert _asks_named(r.stop(PLAIN_END)) == [question]
+        health = r.health()
+        assert 'negation 7' in health, health
+        assert all(f'negation: {s}' in health for s in statements), health
+
+
+def test_a_label_followed_by_none_or_a_count_is_not_an_ask():
+    lines = (
+        'Decisions: none needed.',
+        'Pendências: nenhuma para você',
+        'Decisões pendentes: 2',
+        'Open questions - none for now',
+    )
+    for line in lines:
+        with rig() as r:
+            r.stop(f'{PLAIN_END}\n{line}')
+            r.notice()
+            assert r.stop(PLAIN_END) == '', line
+
+
+def test_none_later_in_a_request_does_not_hide_it():
+    ask = 'Approval needed: delete the old index - none of its readers is left.'
+    with rig() as r:
+        r.stop(ask)
+        r.owner()
+        assert _asks_named(r.stop(PLAIN_END)) == [ask]
+
+
+def test_a_report_on_a_closed_ask_does_not_bring_it_back():
+    ask = 'Posso fazer o merge do PR 214 agora?'
+    closing = 'Respondida (fazer o merge do PR 214): "sim"'
+    report = 'Com o seu sim, fiz o merge do PR 214.'
+    with rig() as r:
+        r.stop(ask)
+        r.owner('sim')
+        assert r.stop(f'{closing}\n{report}') == ''
+        r.owner()
+        assert r.stop(PLAIN_END) == ''
+        assert f'about a closed ask: {report}' in r.health(), r.health()
+
+
+def test_a_question_or_another_request_beside_a_closing_line_is_recorded():
+    question = 'Devo apagar o ramo do merge do PR 214?'
+    request = 'Aguardo o seu sim para publicar o relatório de custos.'
+    with rig() as r:
+        r.stop('Posso fazer o merge do PR 214 agora?')
+        r.owner('sim')
+        r.stop(f'Respondida (fazer o merge do PR 214): "sim"\n{question}\n{request}')
+        r.owner()
+        assert _asks_named(r.stop(PLAIN_END)) == [question, request]
+
+
+def test_a_decision_recorded_is_a_report():
+    for line in ('Decision recorded: the index stays', 'Decisions recorded: 214 and 198 go in'):
+        with rig() as r:
+            r.stop(f'{PLAIN_END}\n{line}')
+            r.notice()
+            assert r.stop(PLAIN_END) == '', line
+
+
+def test_an_item_number_in_the_parenthesis_does_not_stop_the_closing():
+    for name in ('1. merge the lock change', '2) merge the lock change'):
+        with rig() as r:
+            r.stop('Should I merge the lock change now?')
+            r.owner('yes')
+            assert r.stop(f'{PLAIN_END}\nAnswered ({name}): "yes"') == '', name
+            r.owner()
+            assert r.stop(PLAIN_END) == '', name
+
+
+def test_an_item_number_in_an_open_line_is_not_part_of_the_ask():
+    # Read as a number, the 2 would keep the line to the ask that holds one.
+    lock, index = (
+        'Should I merge the lock change now?',
+        'Should I delete 2 old index files tonight?',
+    )
+    with rig() as r:
+        r.stop(f'{lock}\n{index}')
+        r.owner()
+        line = 'Still open (since 23 December): 2. merge the lock change? I recommend merging.'
+        assert _asks_named(r.stop(f'{PLAIN_END}\n{line}')) == [index]
+
+
+def test_a_lone_item_number_closes_nothing():
+    ask = 'Should I delete 2 old index files tonight?'
+    with rig() as r:
+        r.stop(ask)
+        r.owner('yes')
+        advice = r.stop('Answered (2): "yes"')
+        assert _asks_named(advice) == [ask] and '(2)' in advice, advice
+
+
+def test_a_closing_line_that_fits_no_ask_is_named_once_a_round():
+    line = f'{PLAIN_END}\nAnswered (the deployment): "yes"'
+    with rig() as r:
+        r.stop(ASK)
+        for _ in range(2):
+            r.owner('yes')
+            assert _asks_named(r.stop(PLAIN_END)) == [ASK]
+            # The ask was named already, so without this the line would fail in silence.
+            advice = r.stop(line)
+            assert '(the deployment)' in advice and _asks_named(advice) == [], advice
+            assert r.stop(line) == '', 'named twice in one round'
+
+
+def test_a_closing_line_repeated_later_is_no_failure():
+    with rig() as r:
+        r.stop(f'{ASK}\nShould I archive the closing report tonight?')
+        r.owner('yes')
+        r.stop(f'{ANSWERED}\nStill open (since 23 December): archive the closing report?')
+        assert r.stop(f'{PLAIN_END}\n{ANSWERED}') == ''
+
+
+def test_a_closing_line_with_an_empty_list_is_not_named():
+    with rig() as r:
+        assert r.stop(f'{PLAIN_END}\n{ANSWERED}') == ''
+
+
+def test_short_words_do_not_carry_an_ask_in_the_same_turn():
+    ask = 'Should I fix search here or in its own pull request?'
+    with rig() as r:
+        r.stop(ask)
+        r.notice()
+        assert _asks_named(r.stop('The fix is in and its regression test passes.')) == [ask]
+
+
+def test_a_number_and_a_word_carry_an_ask_in_the_same_turn():
+    with rig() as r:
+        r.stop(ASK)
+        r.notice()
+        assert r.stop('The merge of 214 waits for the nightly run.') == ''
+
+
+def test_a_tie_goes_to_the_ask_still_owed():
+    asks = 'Should I merge the lock change now?\nShould I merge the index change now?'
+    line = 'Still open (since 23 December): the merge.'
+    with rig() as r:
+        r.stop(asks)
+        r.notice()
+        assert r.stop(f'{PLAIN_END}\n{line}\n{line}') == ''
+
+
+def test_a_hint_needs_the_numbers_of_the_ask():
+    with rig() as r:
+        r.stop(ASK)
+        r.owner('yes')
+        r.stop('Merged pull request 231 into main.')
+        assert r.events('maybe answered') == []
+
+
+def test_a_spaced_dash_counts_like_the_colon():
+    asks = [
+        'Approval needed - delete the old index tonight',
+        'Decision needed \u2014 which index stays',
+    ]
+    with rig() as r:
+        r.stop('\n'.join([*asks, 'Open questions for you \u2014']))
+        r.owner()
+        assert _asks_named(r.stop(PLAIN_END)) == asks
+
+
+def test_a_question_after_the_quotation_is_recorded():
+    question = "Should I delete the branch's copy too?"
+    for words in ('"yes"', "'yes'", '\u201cyes, don\u2019t wait\u201d'):
+        with rig() as r:
+            r.stop(ASK)
+            r.owner('yes')
+            assert r.stop(f'Answered (merge pull request 214): {words}. {question}') == ''
+            r.owner()
+            assert _asks_named(r.stop(PLAIN_END)) == [question], words
+
+
+def test_pipes_inside_a_sentence_do_not_make_it_a_table_row():
+    ask = 'Should I keep the filter a | b | c in the report?'
+    with rig() as r:
+        r.stop(f'| 1 | Should I merge now? | yes |\n{ask}')
+        r.notice()
+        assert _asks_named(r.stop(PLAIN_END)) == [ask]
+
+
+def test_the_style_can_be_followed_by_who_has_only_that_file():
+    flat = _style()
+    for rule in (
+        "Close it once, in the ask's own words",
+        'Each ask and each of the three lines stands on its own line, outside tables, '
+        'quotations and code blocks',
+        'an `Answered` line closes the question like any ask',
+        '(a function body, a snippet, an exact value), outside the 700',
+        'I recommend here, since ',
+    ):
+        assert rule in flat, rule
+
+
+def test_the_readme_says_how_a_false_ask_leaves():
+    readme = re.sub(r'\s+', ' ', (PLUGIN / 'README.md').read_text(encoding='utf-8'))
+    assert 'a `Withdrawn` line takes it off' in readme
+
+
 if __name__ == '__main__':
     test_a_message_that_owes_nothing_is_not_an_ask()
     test_a_decisions_heading_is_not_an_ask()
@@ -1182,4 +1445,27 @@ if __name__ == '__main__':
     test_health_counts_what_left_and_shows_it_once()
     test_a_hint_is_logged_once_and_while_work_is_in_flight()
     test_a_line_that_repeats_a_wordless_ask_carries_it()
+    test_real_processes_carry_one_ask_from_its_message_to_its_closing()
+    test_a_real_console_gets_what_it_cannot_encode()
+    test_a_statement_that_opens_with_a_negation_leaves_at_the_prompt()
+    test_a_label_followed_by_none_or_a_count_is_not_an_ask()
+    test_none_later_in_a_request_does_not_hide_it()
+    test_a_report_on_a_closed_ask_does_not_bring_it_back()
+    test_a_question_or_another_request_beside_a_closing_line_is_recorded()
+    test_a_decision_recorded_is_a_report()
+    test_an_item_number_in_the_parenthesis_does_not_stop_the_closing()
+    test_an_item_number_in_an_open_line_is_not_part_of_the_ask()
+    test_a_lone_item_number_closes_nothing()
+    test_a_closing_line_that_fits_no_ask_is_named_once_a_round()
+    test_a_closing_line_repeated_later_is_no_failure()
+    test_a_closing_line_with_an_empty_list_is_not_named()
+    test_short_words_do_not_carry_an_ask_in_the_same_turn()
+    test_a_number_and_a_word_carry_an_ask_in_the_same_turn()
+    test_a_tie_goes_to_the_ask_still_owed()
+    test_a_hint_needs_the_numbers_of_the_ask()
+    test_a_spaced_dash_counts_like_the_colon()
+    test_a_question_after_the_quotation_is_recorded()
+    test_pipes_inside_a_sentence_do_not_make_it_a_table_row()
+    test_the_style_can_be_followed_by_who_has_only_that_file()
+    test_the_readme_says_how_a_false_ask_leaves()
     print('ok: the style states the five forms and the gate keeps an ask until a line closes it')

@@ -38,7 +38,8 @@ FOUR_PARTS_OF_A_DECISION = (
 NOT_A_CHANNEL = 'not a channel'
 BOX_CARRIES_THE_QUESTION = 'the box carries the question'
 NEW_DECISION_BESIDE_A_BOX = (
-    'The message still holds each new decision in full, question included, and no second final one'
+    'The message still holds each new decision in full, question included, '
+    'and no second final question'
 )
 # A sentence that names the box and the Ask (or the question) and says "also",
 # "both" or "too" places the same question in the box and in the closing message.

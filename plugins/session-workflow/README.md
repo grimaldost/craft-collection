@@ -220,10 +220,12 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   the same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask
   put again, by a `Still open (since <date>): <the ask>?` line, or, in the turn that
   raised it, by two of its words. Only `Answered (<the ask>): "<words>"` and
-  `Withdrawn (<the ask>): <reason>` take a decision off, and one that fits two asks closes
-  neither; the labels are also read in Portuguese (`Em aberto`, `Respondida`, `Retirada`).
-  A list heading and a courtesy ("let me know if ...") leave at the next owner-typed
-  prompt. More than a day after the last one, each ask is owed in full, once. At a stop
+  `Withdrawn (<the ask>): <reason>` take a decision off; one that fits two asks, or none,
+  closes nothing and is named, once a round. The labels are also read in Portuguese
+  (`Em aberto`, `Respondida`, `Retirada`). A list heading, a courtesy ("let me know if ...")
+  and a statement that opens with a negation ("Nothing needs your ok") leave at the next
+  owner-typed prompt. The detector guesses, so a sentence that asks nothing can enter the
+  list; a `Withdrawn` line takes it off, as it does any ask. More than a day after the last one, each ask is owed in full, once. At a stop
   with nothing in flight (`background_tasks` empty or absent), the asks the message left
   out are recorded, once per ask and round, as an `observed` event; with
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as `additionalContext`
@@ -237,7 +239,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   `python hooks/final_block_gate.py --health` prints the counts, each ask that left the list
   and why (a cap of 40 asks, and of ten new ones a message, included), and, as `maybe
   answered`, each statement that reads like the answer to an ask left out, which changes
-  nothing. Neither the owner's words nor the reason of a closing line is stored. Since
+  nothing. The quotation and the reason of a closing line are not stored; a line that lacks
+  them is no closing line, and is read, and may be stored, as any other sentence. Since
   0.29.0 there is no hook on the desktop next-step box (`mcp__ccd_turn__wrap_up`): the
   collection hooks none of the desktop app's own tools, so a question shown only in the box
   does not count as carried, and the style keeps it in the message.

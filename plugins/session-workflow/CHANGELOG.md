@@ -46,26 +46,33 @@ tagged.
   with every open decision in full. Beside a next-step box the message still holds each new
   decision in full. Taken out: the fields Outcome, Decisions, Next and Ask; the rule that
   every ask is repeated in full in every closing message; the rule against pointing to an
-  earlier message; the note that the block has no total word cap; the line "Decisions: none";
-  and the Ask line under a next-step box. The description changed with it.
+  earlier message; the note that the block has no total word cap; the limit of three
+  sentences for Outcome and for Next; the line "Decisions: none"; the Ask line under a
+  next-step box; the list of what counts as a turn that did real work; "Synthesis is saved
+  for the final block"; and the closing test of a good final block. The description changed
+  with it.
 - **The pending-asks gate keeps an open ask until a line closes it** (T378a, T422a, T547a).
   The list outlives the turn: an owner-typed prompt starts a round in which each ask is owed
   a line again, and an ask that nothing carries is named once a round. Only an `Answered`
-  line with a quotation or a `Withdrawn` line with a reason takes a decision off, and one
-  that fits two asks closes neither. A question carries one ask, and only the same one; two
-  shared words count only for an ask raised in the same turn. More than 24 hours after the
+  line with a quotation or a `Withdrawn` line with a reason takes a decision off; one that
+  fits two asks, or none, closes nothing and is named in the advice, once a round. A question
+  carries one ask, and only the same one; two shared words of four letters or more, or
+  numbers, count only for an ask raised in the same turn. More than 24 hours after the
   last owner-typed prompt, each ask is owed in full, once. The words compared are those of
   three letters or more and numbers, and bold, list markers and item numbers are not part of
-  an ask. A heading "Decisions", alone or with "none", is no longer taken for an ask. The
-  gate stays in observe mode by default, and a ledger of an earlier version loads as it is.
+  an ask. A heading "Decisions" alone, a list label followed by "none" or only by a number,
+  and "Decision recorded: ..." are not asks, nor is a statement about an ask that the same
+  message closes. A line with two pipes is skipped as a table row only when it starts with
+  one. The gate stays in observe mode by default, and a ledger of an earlier version loads as it is.
   Taken out: the reset of the list at an owner-typed prompt, and two shared words as proof
   that two asks are the same.
 
 ### Added
 
 - **`final_block_gate.py --health` shows what left the list** (T378a, T547a): the asks
-  answered and withdrawn, the headings and courtesies that left at a prompt, the shorter text
-  of two joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
+  answered and withdrawn, the headings, the courtesies and the statements opening with a
+  negation that left at a prompt, the statements about a closed ask, the shorter text of two
+  joined asks, and the asks cut by the cap of 40 or past the tenth new one of a
   message, from a record outside the cap on events. It also prints the `maybe answered`
   hints: a statement that reads like the answer to an ask the message left out, which changes
   nothing. A character the console cannot encode is escaped.

@@ -23,9 +23,10 @@ English or Portuguese, and are never asks themselves:
     Withdrawn (<the ask>): <reason>                            Retirada (...)
 
 - `Answered` and `Withdrawn` are the only way an ask leaves the ledger, but for a list
-  heading and a courtesy ("let me know if ..."), which leave at the next owner-typed
-  prompt. A closing line that fits two asks closes neither. The quotation is not checked:
-  that would mean storing the prompts.
+  heading, a courtesy ("let me know if ...") and a statement that opens with a negation,
+  which leave at the next owner-typed prompt. A closing line that fits two asks, or none,
+  closes nothing and is named in the advice. The quotation is not checked: that would mean
+  storing the prompts.
 - An ask is carried by the same ask put again, by a `Still open` line, or, in the turn
   that raised it, by two of its words in the rest of the text. At a stop with nothing in
   flight (`background_tasks` empty or absent), the asks nothing carried are named through
@@ -144,15 +145,23 @@ _LABELS = {
 _LABEL = re.compile(rf'(?P<label>{"|".join(_LABELS)})\s*\((?P<body>.*)$')
 _PARENTHESIS_END = re.compile(r'\)\s*:')
 _QUOTATION = re.compile(
-    r'\s*["\'\u201c\u201e\u2018\u00ab]\s*[^\s"\u201d\u00bb][^"\u201d\u00bb]*["\'\u201c\u201d\u2019\u00bb]'
+    r'\s*(?:["\u201c\u201e\u00ab]\s*[^\s"\u201c\u201d\u00bb][^"\u201c\u201d\u00bb]*["\u201c\u201d\u00bb]'
+    r"|['\u2018](?=\S).*?\S['\u2019](?!\w))"  # an apostrophe inside a word does not end it
 )
 _REASON = re.compile(r'.*\w')
 _DECISIONS = re.compile(
     r'(decisions?|decis(ão|ao|ões|oes))\W*(none|nenhuma)?\W*$',  # ascii-ok
     re.I,
 )
-_NONE = re.compile(r'[:\u2013\u2014-]\s*(none|nothing|nenhuma?|nada)\W*$', re.I)
-_LABEL_ONLY = re.compile(r':\W*$')
+_RECORDED = re.compile(
+    r'(decisions?|decis(ão|ao|ões|oes)) (recorded|registradas?)\b',  # ascii-ok
+    re.I,
+)
+# What follows a label: after its colon, or after a dash between spaces.
+_SEPARATOR = re.compile(r':(?!\d)|\s[-\u2013\u2014](?:\s|$)')
+_NONE_OR_COUNT = re.compile(r'\W*(?:(?:none|nothing|nenhuma?|nada)\b|\d+\W*$)', re.I)
+_NEGATION = re.compile(r'(nothing|no|none|nada|nenhuma?|n[aã]o)\b', re.I)  # ascii-ok
+_LONE_NUMBER = re.compile(r'\W*\d{1,2}\W*$')
 _COURTESY = re.compile(
     r'\b(let me know if|if you want|me avise se|se voc[eê] quiser)\b',  # ascii-ok
     re.I,
@@ -284,14 +293,14 @@ def _load_stdin_json() -> dict:
 
 def _empty_ledger(session_id: object) -> dict:
     """`owner_at`: when the owner last typed. `gap`: more than a day has passed since, and
-    the asks of that moment were marked `full`. `unclear`: closing lines of this round that
-    fit several asks. `left`: what is no longer on the list, never cut."""
+    the asks of that moment were marked `full`. `failed`: the closing lines of this round
+    that closed nothing. `left`: what is no longer on the list, never cut."""
     return {
         'session_id': str(session_id or ''),
         'turn': 0,
         'owner_at': None,
         'gap': False,
-        'unclear': [],
+        'failed': [],
         'asks': [],
         'left': [],
         'events': [],
@@ -367,7 +376,8 @@ def _strip_code(text: str) -> str:
         if line.strip().startswith('```'):
             fence = not fence
             continue
-        if fence or line.lstrip().startswith('>') or line.count('|') >= 2:
+        row = line.lstrip().startswith('|') and line.count('|') >= 2
+        if fence or row or line.lstrip().startswith('>'):
             continue
         out.append(line)
     return '\n'.join(out)
@@ -379,7 +389,8 @@ def _plain(line: str) -> str:
 
 
 def _exact_line(line: str) -> tuple[str, str, str] | None:
-    """(kind, parenthesis, rest) when a plain `line` is one of the three exact lines.
+    """(kind, parenthesis, rest) when a plain `line` is one of the three exact lines. The
+    rest is what follows the colon or, in an `Answered` line, the quotation.
 
     An `Answered` without a quotation or a `Withdrawn` without a reason is not one."""
     match = _LABEL.match(line)
@@ -389,9 +400,12 @@ def _exact_line(line: str) -> tuple[str, str, str] | None:
     ends = list(_PARENTHESIS_END.finditer(body))
     whole = [e for e in ends if body.count('(', 0, e.start()) == body.count(')', 0, e.start())]
     for end in (whole or ends)[:1]:
-        kind, name, rest = _LABELS[match['label']], body[: end.start()].strip(), body[end.end() :]
-        proof = {'answered': _QUOTATION, 'withdrawn': _REASON}.get(kind)
-        if name and (proof is None or proof.match(rest)):
+        kind, name, rest = _LABELS[match['label']], _plain(body[: end.start()]), body[end.end() :]
+        if kind == 'answered':
+            quotation = _QUOTATION.match(rest)
+            if name and quotation:
+                return kind, name, rest[quotation.end() :]
+        elif name and (kind == 'open' or _REASON.match(rest)):
             return kind, name, rest
     return None
 
@@ -403,18 +417,32 @@ def _is_ask(sentence: str) -> bool:
     return bool((sentence.endswith('?') and asks_reader) or _IMPERATIVE.search(sentence))
 
 
+def _after_label(line: str) -> str | None:
+    """What follows the first colon or spaced dash of `line`; None when it has neither."""
+    parts = _SEPARATOR.split(line, maxsplit=1)
+    return parts[1] if len(parts) == 2 else None
+
+
 def _owes_nothing(line: str) -> bool:
-    """A Decisions heading alone, or any list heading that says "none"."""
-    return bool(_DECISIONS.match(line) or (_LIST_MARKER.search(line) and _NONE.search(line)))
+    """A Decisions heading alone, or a list label followed by "none" or only by a number."""
+    if _DECISIONS.match(line):
+        return True
+    rest = _after_label(line) if _LIST_MARKER.search(line) and '?' not in line else None
+    return rest is not None and bool(_NONE_OR_COUNT.match(rest))
 
 
 def _leaves_at_prompt(text: str) -> str | None:
-    """'heading' or 'courtesy' when a listed ask holds no decision of its own."""
+    """'heading', 'negation' or 'courtesy' when a listed ask holds no decision of its own."""
     line = _plain(text)
-    bare = _LABEL_ONLY.search(line) or not (':' in line or line.endswith('.') or _is_ask(line))
-    if _owes_nothing(line) or (_LIST_MARKER.search(line) and bare):
+    rest = _after_label(line)
+    holds_more = line.endswith('.') or _is_ask(line) if rest is None else re.search(r'\w', rest)
+    if _owes_nothing(line) or (_LIST_MARKER.search(line) and not holds_more):
         return 'heading'
-    return 'courtesy' if _COURTESY.search(line) and '?' not in line else None
+    if '?' in line:
+        return None
+    if _NEGATION.match(line):
+        return 'negation'
+    return 'courtesy' if _COURTESY.search(line) else None
 
 
 def read_message(text: str) -> Message:
@@ -430,13 +458,19 @@ def read_message(text: str) -> Message:
         if exact:
             kind, name, rest = exact
             if kind == 'open':
-                message.open_lines.append(rest.split('?', 1)[0])
+                message.open_lines.append(_plain(rest.split('?', 1)[0]))
             else:
                 message.closings.append((kind, name))
+            if kind == 'answered':  # a question after the quotation is one more ask
+                for part in _SENTENCE.split(rest):
+                    question = part.strip(' ,;.-')
+                    if question.endswith('?'):
+                        group = message.asks if _is_ask(question) else message.questions
+                        group.append(question)
             continue
         if not line or _owes_nothing(line):
             continue
-        if len(line) < 140 and _LIST_MARKER.search(line):
+        if len(line) < 140 and _LIST_MARKER.search(line) and not _RECORDED.match(line):
             message.asks.append(line)
         for part in _SENTENCE.split(line):
             sentence = _plain(part)
@@ -489,11 +523,16 @@ def _same_ask(a: str, b: str) -> bool:
 
 def restated(ask: str, text: str) -> bool:
     """True when `text` carries the ask's words again: two of its content words (one
-    when it has only one), or half of them by Jaccard. A lexical floor, not a judgment."""
-    ask_words = set(_words(ask))
+    when it has only one), or half of them by Jaccard. A lexical floor, not a judgment. Only
+    here a word needs four letters: plain prose meets shorter ones by chance."""
+
+    def long_words(of: str) -> set[str]:
+        return {w for w in _words(of) if _has_digit(w) or len(w) > 3}
+
+    ask_words = long_words(ask)
     if not ask_words:
         return ask.strip().lower() in (text or '').lower()
-    text_words = set(_words(text))
+    text_words = long_words(text)
     shared = len(ask_words & text_words)
     if shared >= min(2, len(ask_words)):
         return True
@@ -502,7 +541,9 @@ def restated(ask: str, text: str) -> bool:
 
 def _named_by(asks: list[dict], name: str) -> list[dict]:
     """The asks a closing line's parenthesis fits: the one with that text, else all that hold
-    each of its words."""
+    each of its words. The number of an item in a list names none."""
+    if _LONE_NUMBER.match(name):
+        return []
     by_text = [a for a in asks if _key(a['text']) == _key(name)]
     stems = set(_stems(name))
     return by_text[:1] or [a for a in asks if stems and stems <= set(_stems(a['text']))]
@@ -557,24 +598,31 @@ def _open_gap(ledger: dict) -> None:
         ask.update(advised=False, restated=False, full=True)
 
 
-def _close(ledger: dict, closings: list[tuple[str, str]]) -> list[dict]:
-    """Take off the asks the closing lines name; return those a line could not tell apart.
+def _close(ledger: dict, closings: list[tuple[str, str]]) -> tuple[list[dict], list[dict]]:
+    """Take off the asks the closing lines name. Returns (those asks, the ones still listed
+    that a line could not tell apart).
 
     Every line is read against the list as the message found it. A line that fits several
-    asks is reported once a round, so a model that repeats it is not advised without end."""
+    asks, or none, is kept in `failed` once a round, so a model that repeats it is not
+    advised without end. One that repeats an earlier closing is no failure."""
     found = list(ledger['asks'])
+    gone = [e for e in ledger['left'] if e['kind'] in ('answered', 'withdrawn')]
     closed: list[dict] = []
     unclear: list[dict] = []
     for kind, name in closings:
         named = _named_by(found, name)
-        if len(named) == 1 and not _in(closed, named[0]):
-            closed += named
-            _log_left(ledger, kind, named[0]['text'])
-        elif len(named) > 1 and name not in ledger['unclear']:
-            ledger['unclear'].append(name)
+        if len(named) == 1:
+            if not _in(closed, named[0]):
+                closed += named
+                _log_left(ledger, kind, named[0]['text'])
+            continue
+        if any(_key(f['name']) == _key(name) for f in ledger['failed']):
+            continue
+        if named or (found and not _named_by(gone, name)):
+            ledger['failed'].append({'name': name, 'fits': len(named), 'told': False})
             unclear += named
     ledger['asks'] = [a for a in found if not _in(closed, a)]
-    return [a for a in ledger['asks'] if _in(unclear, a)]
+    return closed, [a for a in ledger['asks'] if _in(unclear, a)]
 
 
 def _join(ledger: dict, sentence: str) -> dict | None:
@@ -600,8 +648,13 @@ def _join(ledger: dict, sentence: str) -> dict | None:
     return same[0]
 
 
-def _record(ledger: dict, sentences: list[str]) -> tuple[list[dict], list[dict]]:
-    """Put the message's asks on the list. Returns (the new ones, the listed ones put again)."""
+def _record(
+    ledger: dict, sentences: list[str], closed: list[dict]
+) -> tuple[list[dict], list[dict]]:
+    """Put the message's asks on the list. Returns (the new ones, the listed ones put again).
+
+    A statement that carries an ask this message has `closed` reports it ("with your yes, I
+    merged it") and is not a new one."""
     new: list[dict] = []
     again: list[dict] = []
     for sentence in sentences:
@@ -609,6 +662,8 @@ def _record(ledger: dict, sentences: list[str]) -> tuple[list[dict], list[dict]]
         if ask is not None:
             if not _in(new, ask):
                 again.append(ask)
+        elif '?' not in sentence and any(restated(c['text'], sentence) for c in closed):
+            _log_left(ledger, 'about a closed ask', sentence)
         elif len(new) < MAX_ASKS_PER_MESSAGE:
             new.append({'text': sentence, 'ts': _stamp(), 'advised': False, 'restated': False})
             ledger['asks'].append(new[-1])
@@ -650,8 +705,9 @@ def _hint(ledger: dict, statements: list[str], left_out: list[dict]) -> None:
             )
 
 
-def advice(asks: list[dict], unclear: list[str] | None = None) -> str:
-    """What the model is told: each ask left out, and the lines that would carry or close it."""
+def advice(asks: list[dict], failed: list[dict]) -> str:
+    """What the model is told: each ask left out, the closing lines that closed nothing, and
+    the lines that would carry or close an ask."""
 
     def listed(group: list[dict]) -> str:
         return '\n'.join(f'- {a["text"]}' for a in group)
@@ -671,11 +727,15 @@ def advice(asks: list[dict], unclear: list[str] | None = None) -> str:
             'once, as a question to the operator, with its options and your recommendation:\n'
             f'{listed(full)}'
         )
-    if unclear:
-        names = ', '.join(f'({name})' for name in unclear)
-        parts.append(f'These closing lines fit more than one ask and closed none: {names}.')
+    for reason, lines in (
+        ('more than one ask', [f for f in failed if f['fits']]),
+        ('no open ask', [f for f in failed if not f['fits']]),
+    ):
+        if lines:
+            names = ', '.join(f'({f["name"]})' for f in lines)
+            parts.append(f'These closing lines fit {reason} and closed none: {names}.')
     parts.append(
-        'For one that is closed, write instead, in the words of the ask, '
+        'To close one, write, in the words of the ask and not by its number, '
         '`Answered (<the ask>): "<the operator\'s words>"` or `Withdrawn (<the ask>): <reason>`.'
     )
     return '\n'.join(parts)
@@ -707,7 +767,7 @@ def handle_prompt_submit(payload: dict) -> int:
         ask.update(advised=False, restated=False, kept=True, full=full)
         asks.append(ask)
     ledger.update(
-        turn=int(ledger['turn']) + 1, owner_at=time.time(), gap=False, unclear=[], asks=asks
+        turn=int(ledger['turn']) + 1, owner_at=time.time(), gap=False, failed=[], asks=asks
     )
     save_ledger(session_id, ledger)
     return 0
@@ -741,8 +801,8 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
     ledger = load_ledger(session_id)
     _open_gap(ledger)
     message = read_message(text)
-    unclear = _close(ledger, message.closings)
-    new, again = _record(ledger, message.asks)
+    closed, unclear = _close(ledger, message.closings)
+    new, again = _record(ledger, message.asks, closed)
     old = [a for a in ledger['asks'] if not _in(new, a)]
     carried = _carry(ledger, message, again, old)
     for ask in unclear:
@@ -752,14 +812,18 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
     tasks = payload.get('background_tasks')
     busy = isinstance(tasks, list) and len(tasks) > 0
     output = None
-    unclear_names = [n for n in ledger['unclear'] if len(_named_by(missing, n)) > 1]
-    if text.strip() and missing and not busy:
+    failed = [
+        f
+        for f in ledger['failed']
+        if not f['told'] and (len(_named_by(missing, f['name'])) > 1 if f['fits'] else old)
+    ]
+    if text.strip() and (missing or failed) and not busy:
         delivered = True
         if current_mode == 'on':
             output = {
                 'hookSpecificOutput': {
                     'hookEventName': 'Stop',
-                    'additionalContext': advice(missing, unclear_names),
+                    'additionalContext': advice(missing, failed),
                 }
             }
             if emit is not None:
@@ -770,6 +834,8 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
         if delivered:
             for ask in missing:
                 ask['advised'] = True
+            for line in failed:
+                line['told'] = True
             kind = 'advised' if current_mode == 'on' else 'observed'
             ledger['events'].append(
                 {
@@ -777,6 +843,7 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
                     'kind': kind,
                     'n': len(missing),
                     'asks': [a['text'] for a in missing],
+                    'failed': [f['name'] for f in failed],
                 }
             )
     while len(ledger['asks']) > MAX_ASKS:
