@@ -12,9 +12,10 @@ so the pre-commit hygiene fixers and the freshness gate never fight over bytes.
     python scripts/gen_agents_md.py --check   # exit 1 if AGENTS.md is stale
 
 AGENTS.md is a derived artifact (ADR-0001): never hand-edit it — change the
-frontmatter it renders from and re-run this generator. The frontmatter parser
-is reused from the toolkit-awareness plugin (single-sourced there because the
-plugin must stay standalone when installed); loaded by file path via importlib.
+frontmatter it renders from, or PREAMBLE below, and re-run this generator. The
+frontmatter parser is reused from the toolkit-awareness plugin (single-sourced
+there because the plugin must stay standalone when installed); loaded by file
+path via importlib.
 """
 
 from __future__ import annotations
@@ -37,6 +38,12 @@ BANNER = (
     'Regenerate: uv run --no-project -- python scripts/gen_agents_md.py -->'
 )
 
+# The preamble ends with keel's vocabulary block, pasted as text so the index renders
+# the same where keel is not installed. To renew it: run `keel vocabulary --write` on a
+# scratch folder holding an AGENTS.md, copy the block here with both markers and the
+# digest, regenerate, then check with `keel vocabulary --check .`. A block edited by hand
+# fails test_gen_agents_md.py; one that is whole but old is seen only by that last command.
+# The line above the block is ours: this index is also read from other projects.
 PREAMBLE = """# craft-collection — agent toolkit index
 
 Skills for any agent that can read files. Each entry below is a trigger
@@ -53,7 +60,15 @@ Dispatch protocol (the compact form of humblepowers' `choosing-tools`):
   cost; load at most one process discipline at a time.
 - When nothing clearly fits, proceed without loading — "no skill owns this" is
   a correct outcome.
-- Set aside a loaded skill that turns out not to fit, explicitly."""
+- Set aside a loaded skill that turns out not to fit, explicitly.
+
+For work in this repository only; a project that just uses this index keeps its own words:
+
+<!-- keel:vocabulary begin digest=4302f69a8d4a -->
+Work-unit nouns: program, series, task, wave, phase, round, window.
+When no listed noun fits, use the nearest listed noun with a description and ask whoever owns the project's vocabulary.
+Senses, allowed terms and sources: run `keel vocabulary`.
+<!-- keel:vocabulary end -->"""
 
 
 def _load_read_frontmatter():
