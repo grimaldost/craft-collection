@@ -130,7 +130,7 @@ Skills reference other tools without depending on them. Four rules and a test:
    role-generic, with a working fallback.
 2. **Cross-tool references are role-generic with a named example and a
    working fallback**: "when a capacity-dispatch policy is installed
-   (e.g. humblepowers' choosing-models), its tier rule wins — otherwise
+   (e.g. humblepowers' choosing-models), its answer wins — otherwise
    this heuristic." Name the role, give the example, work alone.
 3. **Artifacts never carry tool dependencies.** A plan or spec that embeds
    "REQUIRED SUB-SKILL: <tool>" locks the artifact to a toolchain; state the

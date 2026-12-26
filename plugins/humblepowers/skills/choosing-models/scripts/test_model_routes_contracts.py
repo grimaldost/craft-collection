@@ -45,10 +45,10 @@ OWNER_WAIT = 'model-routes.owner-wait/1'
 # here is a contract change: decide first whether readers of the old version survive it.
 DIGESTS = {
     REQUEST: 'a12f6c1dbc795744f9d7295e207cf951d684d3c6ac8a5bc507c5e64a6676f81e',
-    RESPONSE: 'ec6c1996a052d74b58fab4d026a2ea47e29a6207d061de540fff1fd61e1b87da',
-    FILE: '9228455e046e9b4fde806b1a6490d7c2ddb98238389076d331e97363b34c2061',
-    OUTCOME: '2d32521d22cf18b7422abac6e23507c81e787a0c5dc12eab04506737dfd4bd4b',
-    OWNER_WAIT: '099fc2049a15f81538b3c67c07b2c49044679b21b1b025cfa76b79a9737d2d56',
+    RESPONSE: 'fde4f04dd1da3cce90cd41c946b5c95cae0ab1de75559b6ea151c2cf268df90e',
+    FILE: '6ec1cb2a01c5ffbcc5c3b0ebe116be3321a16887ebab597fd9c8a375cebda301',
+    OUTCOME: '98ed4e344978850d0a576824dc30860b145df140425f0c899926977ca11a0622',
+    OWNER_WAIT: 'd761493331ca4f5b3900d2945b31e19832933f13a9dfa83331f6de15362c3b50',
 }
 
 # What the response contract added to or renamed in the design's first sketch of a response,
@@ -281,6 +281,8 @@ def test_response():
         ('empty_reason', 'other', ('empty_reason', 'enum', '')),
         ('warnings/0/code', 'other', ('warnings/0/code', 'enum', '')),
         ('prediction_id', '3f9c2a71d04e', ('prediction_id', 'pattern', '')),
+        ('resolved_at', '2027-01-12T14:03:00', ('resolved_at', 'pattern', '')),
+        ('provenance/registry', 'today', ('provenance/registry', 'pattern', '')),
     ):
         assert_only_error(RESPONSE, valid, path, value, expected)
     print('ok: response')
@@ -302,6 +304,21 @@ def test_routes_file():
         ('policy/class_floor/explore', 'closed', ('policy/class_floor/explore', 'enum', '')),
         ('routes/0/grants/0/expires', DROP, ('routes/0/grants/0', 'required', 'expires')),
         ('routes/0/launch_model', DROP, ('routes/0', 'required', 'launch_model')),
+        ('registry', 'today', ('registry', 'pattern', '')),
+        ('defaults_review_by', '2027-13-01', ('defaults_review_by', 'pattern', '')),
+        ('routes/0/reach/checked', 'today', ('routes/0/reach/checked', 'pattern', '')),
+        ('routes/0/reach/expires', '20270701', ('routes/0/reach/expires', 'pattern', '')),
+        (
+            'routes/0/grants/0/expires',
+            '2027-07-01T00:00:00Z',
+            ('routes/0/grants/0/expires', 'pattern', ''),
+        ),
+        ('routes/0/grants/0/tested', 'today', ('routes/0/grants/0/tested', 'pattern', '')),
+        (
+            'routes/0/cost/list_usd_per_mtok/as_of',
+            '2027',
+            ('routes/0/cost/list_usd_per_mtok/as_of', 'pattern', ''),
+        ),
     ):
         assert_only_error(FILE, VALID_FILE, path, value, expected)
     print('ok: routes file')
@@ -315,6 +332,10 @@ def test_outcome():
         (VALID_OUTCOME, 'gate', DROP, ('', 'required', 'gate')),
         (VALID_OUTCOME, 'gate/verdict', 'maybe', ('gate/verdict', 'enum', '')),
         (VALID_OUTCOME, 'prompt', 'text', ('', 'additional', 'prompt')),
+        (VALID_OUTCOME, 'recorded_at', '2027-01-12T15:20:00', ('recorded_at', 'pattern', '')),
+        (VALID_OUTCOME, 'repair_rounds', -1, ('repair_rounds', 'minimum', '')),
+        (VALID_OUTCOME, 'cost_usd', -0.01, ('cost_usd', 'minimum', '')),
+        (VALID_OUTCOME, 'duration_s', -1, ('duration_s', 'minimum', '')),
     ):
         assert_only_error(OUTCOME, valid, path, value, expected)
     print('ok: outcome')
@@ -326,6 +347,8 @@ def test_owner_wait():
         ('subject', DROP, ('', 'required', 'subject')),
         ('kind', 'other', ('kind', 'enum', '')),
         ('status', 'closed', ('status', 'enum', '')),
+        ('raised_at', '2027-01-12T24:00:00Z', ('raised_at', 'pattern', '')),
+        ('answered_at', '2027-01-12', ('answered_at', 'pattern', '')),
     ):
         assert_only_error(OWNER_WAIT, VALID_OWNER_WAIT, path, value, expected)
     print('ok: owner-wait')

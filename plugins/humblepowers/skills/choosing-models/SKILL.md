@@ -1,121 +1,124 @@
 ---
 name: choosing-models
 description: >-
-  Choose which Claude model and effort a task should run on — a
-  capacity-dispatch step when work is about to be delegated or priced. Use when
-  spawning subagents or workflow agents (where the harness has them), when authoring a governed multi-PR
-  series file (e.g. a convoy series.toml governance block, and per-PR tiers
-  where the engine supports them), when a planning tool asks for a per-task
-  tier (a route-and-budget phase, per-role picks in an execution plan), when
-  sizing a review panel's model ladder, or when deciding "is Haiku enough for
-  this task?" / "which tier should this PR run at?". Scores the task with the
-  bundled rubric, maps score to tier to current model via models.toml, then
-  applies context modifiers (oracle coverage, reversibility, retry economics).
-  Model facts — ids, prices, context windows, API mechanics — belong to the
-  platform's model reference (e.g. the claude-api skill); this skill reads that
-  data and owns only the task-to-tier routing policy. Not for choosing which
-  skill owns a task (that is choosing-tools), not for toolkit inventory (that
-  is toolkit-awareness), and not an in-run auto-escalation mechanism —
-  escalation is an authoring or retry decision.
+  Choose the model and effort a task should run on, a capacity-dispatch step
+  when work is about to be delegated or priced. Use when spawning subagents or
+  workflow agents (where the harness has them), when authoring a governed
+  multi-PR series file (e.g. a convoy series.toml governance block, and per-PR
+  tiers where the engine supports them), when a planning tool asks for a
+  per-task tier (a route-and-budget phase, per-role picks in an execution
+  plan), when sizing a review panel's model ladder, or when deciding "which
+  Claude model should this agent use?" / "is the cheapest model enough for this
+  task?" / "which tier should this PR run at?". Describes the task in a few
+  fields, runs a bundled script that lists the admitted models and efforts in
+  order, launches on the first, and records the outcome. Model facts — ids,
+  prices, context windows, API mechanics — belong to the platform's model
+  reference (e.g. the claude-api skill); this skill owns only which of them a
+  task gets. Not for choosing which skill owns a task (that is choosing-tools),
+  not for toolkit inventory (that is toolkit-awareness), and not an in-run
+  auto-escalation mechanism — escalation is an authoring or retry decision.
 ---
 
 # Choosing Models
 
-Capacity dispatch. choosing-tools decides which skill owns a task; this skill
-decides how much model the task gets. The output is a **(model, effort)
-pair** — model is capacity, effort is thinking depth, and the two are chosen
-together, per task, at the moment work is delegated or priced.
+Capacity dispatch: which model and effort a task runs on, settled while its
+brief is written. You describe the task (its *measure*); a script answers with
+an ordered list of *routes*, each a harness, a model and an effort that policy
+admits for such a task; you launch on the first and record what came of it. The
+script calls no model, so no agent is spent on choosing.
 
-This is a **flexible** skill: the procedure below is the default shape of the
-decision; the judgment inside each step is yours.
+This is a **flexible** skill: the measure is your judgment; the order of the
+list is not.
 
-## Where the decision is taken
+## Resolve
 
-Consulting the rubric costs what the deciding session costs, and that runs
-opposite to what it is worth: across three deciding tiers the measured premium
-per task spans two orders of magnitude, while agreement with the session's
-unaided choice rises as the decider gets dearer. So:
+**Each launch gets its own call, and a set of launches is resolved before the
+first one starts.** One answer accounts for one launch, however alike two tasks
+look.
 
-- **A strong-tier session routing a single task skips the rubric.** It lands
-  on the tier it would have chosen unaided, at the highest price of any
-  deciding context — a break-even no correction rate reaches. **Two or more
-  agents dispatched in one decision are a batch, and this exception does not
-  reach a batch**.
-- **Score batches, and score them at the weak tier.** The fixed cost amortises
-  there, and that is the only deciding context where the scoring changed any
-  decision at all. It is also the tier where the rubric was seen misapplied, so
-  check an emitted tier against the thresholds. Numbers: `models.toml`.
-- **Not scored, per agent:** reviewers, verifiers, refuters, design judges,
-  or agents a declared default pins; they record role, tier, reason instead.
+```bash
+uv run --no-project --python ">=3.11" -- python \
+  "${CLAUDE_PLUGIN_ROOT}/skills/choosing-models/scripts/model_routes.py" resolve <<'EOF'
+{"measure": {"role": "implement", "class": "bounded", "effort": "standard",
+             "reversible": true, "public": false,
+             "judge": "independent_gate", "attempt": "first"},
+ "context": {"environment": "personal", "harnesses": ["claude-code"],
+             "data": "private", "task_ref": "billing-export/PR03"}}
+EOF
+```
 
-## The procedure
+If the variable is not set, the script is `scripts/model_routes.py` beside this
+file; a shell with no here-document takes `--request FILE`. Let the answer print
+to the screen; `| tee FILE` keeps a copy.
 
-1. **Score the task** with [references/scoring-rubric.md](references/scoring-rubric.md),
-   at authoring or spawn time. The rubric owns *how to score* and never moves
-   without calibration evidence.
-2. **Map score → tier** with the thresholds in [models.toml](models.toml),
-   which owns *what runs* and changes when models ship.
-3. **Map tier → the surface's vocabulary** (table below).
-4. **Apply the context modifiers** (next section).
-5. **For batches**, present the per-task table (task, score, tier, model,
-   estimated cost) with an all-top-tier comparison row, so the saving is
-   visible.
-6. **Persist the prediction** where run telemetry can reach it — comments on
-   each task block of the series file (`# choosing-models: score=42 tier=mid`)
-   or the series design doc. A score that lives only in chat is never
-   reconciled, and recurring misses are the rubric's evidence.
+| Field | Value |
+|---|---|
+| `role` | `implement`, `fix`, `mechanical`, `review`, `explore` (read and report), `plan`, `write_public` (text outsiders read) |
+| `class` | `open` when the brief leaves the agent a design or domain decision; else `enumerated` when it lists what to change and where, item by item; else `bounded` |
+| `effort` | `standard`; `economy` for rote steps; `careful` when a mistake is likely and hard to see |
+| `reversible`, `public` | can a wrong result be undone; do outsiders see it. For a review, answer for the work reviewed |
+| `judge` | `independent_gate` for checks the agent neither writes nor edits and that cover the likely failures; `agent_review`; `none` |
+| `environment` | the one your routes file names (`check` prints its path); any name when none is installed |
+| `harnesses` | those you can launch on |
+| `data` | `public` only when everything the run can read is public |
+| `task_ref` | your name for the task, unique in the environment |
 
-## Context modifiers
+A value in doubt, or an optional field: [references/measure.md](references/measure.md).
 
-- **Oracle-coverage discount.** Downshifting one tier on implementation work
-  is licensed by the *quality of the oracle around the task*, not by the
-  presence of a gate. Ask what oracle will exist for **this** task in **this**
-  run — including one about to be authored — not the one the environment
-  already has. Downshift when the gate carries independent checks covering
-  the task's dominant failure classes; a lint-plus-types-plus-tests gate does
-  not qualify on its own. The discount presumes the gated failure is
-  **diagnosable at the discounted tier** — a red gate the cheaper model cannot
-  read buys a repair loop, not a saving — and that a gate sees it at all:
-  where the fix site sits outside the shipped suite's coverage, that suite
-  caught none of 26 measured failures. Evidence: `models.toml`.
-- **Ungated, hard-to-reverse, or interface-defining work** stays at or above
-  its scored tier.
-- **Review and design judgment route by stakes,** not by implementation
-  score — the top tier for a hard-to-reverse call, a lower rung when the
-  stakes don't justify it.
-- **Escalation is an authoring or retry decision.** The frontier tier is
-  never score-assigned; opt in when a strong-tier attempt failed and the
-  retry needs more model, for the batch's highest-stakes hardest-to-reverse
-  design work, or at score ≥ 90 when the task cannot be decomposed. No in-run auto-escalation — an
-  engine that tried it cut it ("fired on the wrong signal"), and stronger
-  models attempting more ambitious strategies can be *less* reliable on
-  long-horizon irreversible work.
+## Launch
 
-## Emission, effort, and staleness
+Launch on the first candidate's `harness`, with its `launch_model` as the model
+and its `effort` as the effort, both passed explicitly.
 
-Effort defaults, each surface's own tier vocabulary, and the two tripwires that
-say when the table has stopped being trustworthy:
-[references/emission-and-effort.md](references/emission-and-effort.md). Read it
-when writing a tier out, not while deciding one. Where the harness has no spawn
-tool or per-spawn model setting, write the pair into the brief or plan for
-whoever starts the work, and count a run that cannot be told its model as
-inheriting the session's.
+- **Workflow script:** resolve first; pass the pairs in as its argument.
+- **Series file:** `scripts/emit_lineup.py --format task --response FILE` prints
+  one task's two keys. Whole series, other surfaces, tier words:
+  [references/emission-and-effort.md](references/emission-and-effort.md).
+- **No spawn tool, or none that takes a model:** write `model` and `effort` into
+  the brief for whoever starts the work. A run that cannot be told its model
+  gets the session's; say so, and do not record it as the route's.
 
-## Data and overrides
+## When the answer needs care
 
-`models.toml` owns the thresholds, tier assignments, aliases, provenance and
-cost observations; its header carries the thin-file rule and the
-**project-override chain** — a project copy wins over the plugin's.
-`/refresh-models` updates all of it (without slash commands, load the
-refresh-models skill by name).
+| In the answer | Do |
+|---|---|
+| `incomplete_measure` | correct what `empty_detail` names; resolve again |
+| `no_route_for_effort` | resolve again with one of `empty_detail.available_intents` |
+| `subscription_exhausted` | launch nothing: the routes in `waiting` can run once the usage limit resets; tell the user |
+| any other `empty_reason` | launch nothing on a guess; give the user the reason |
+| `second_reader` on a candidate | an extra reading of a review, never its only judge |
+| warning `daily_spend_unknown` | run `spend` on the same script, add its `spent_today_usd` to `context`, resolve again |
+
+Set `"subscription_headroom": false` in `context` once the harness reports its
+usage limit reached; leave it out when you cannot tell. The warnings
+`factory_table` (the shipped defaults answered) and `headroom_assumed` need no
+action.
+
+## Record
+
+One line per attempt: the same command with `record` in place of `resolve`, and
+the values of the answer the attempt ran on.
+
+```json
+{"prediction_id": "<prediction_id>", "environment": "personal",
+ "task_ref": "billing-export/PR03", "route_run": "<route>",
+ "attempt": "first", "gate": {"verdict": "fail", "failure_class": "content"}}
+```
+
+`verdict` is `pass`, `fail` or `none` (not judged); `failure_class` is null
+unless it failed. Add `cost_usd` only for a run billed in money. After a
+failure:
+
+- `infrastructure` (a timeout, a rate limit): run the next candidate.
+- `content` (the result is wrong): resolve again with `attempt` `repair`; or,
+  once per task and in a clean context, `escalation`, with `failed_route` and
+  `failed_class` copied from the failed candidate's `route` and `class`. Keep
+  the `task_ref`; record under the new `prediction_id`.
+- `model_limit` (out of turns, tokens or time): narrow the brief or split the
+  task; do not rerun it as it is.
+- An `open` candidate or an escalation failed: the task goes back to the user.
 
 ## Boundaries
 
-- **choosing-tools** owns which skill or tool runs; the two fire at the same
-  moments and answer different questions.
-- **toolkit-awareness** owns what is installed.
-- **Model facts** (ids, prices, limits, API mechanics) come from the
-  platform's model reference (e.g. the claude-api skill); this skill consumes
-  those facts and owns only the routing policy.
-- **skill-authoring** owns this description; when the skill wins or loses
-  dispatch wrongly, fix the trigger surface there.
+**choosing-tools** owns which skill or tool runs, **toolkit-awareness** what is
+installed, and the platform's model reference the facts about each model.

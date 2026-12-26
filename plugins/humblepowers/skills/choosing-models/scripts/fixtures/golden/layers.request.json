@@ -1,0 +1,25 @@
+{
+  "measure": {
+    "role": "review",
+    "class": "bounded",
+    "effort": "standard",
+    "reversible": true,
+    "public": false,
+    "judge": "independent_gate",
+    "attempt": "first",
+    "second_reader": true
+  },
+  "context": {
+    "environment": "personal",
+    "harnesses": [
+      "claude-code",
+      "opencode"
+    ],
+    "data": "public",
+    "subscription_headroom": true,
+    "avoid_families": [
+      "naïve"
+    ],
+    "task_ref": "series/01"
+  }
+}

@@ -1,0 +1,533 @@
+{
+  "policy": {
+    "ceilings": {
+      "per_task_usd": 5.0,
+      "per_day_usd": 20.0
+    },
+    "order": {
+      "subscription_first": true,
+      "unknown_cost": "warn"
+    },
+    "headroom": {
+      "assume_when_absent": true
+    },
+    "families": {
+      "exclude": [],
+      "avoid": []
+    },
+    "stale_file": {
+      "after_days": 30,
+      "mode": "warn"
+    },
+    "gate_exception": {
+      "enabled": true,
+      "order": "after"
+    },
+    "escalation": {
+      "max": 1
+    },
+    "effort": {
+      "fallback": "report"
+    },
+    "class_floor": {
+      "fix": "bounded",
+      "repair": "bounded",
+      "write_public": "bounded",
+      "explore": "bounded"
+    },
+    "review": {
+      "second_reader": "on_request"
+    },
+    "verify": {
+      "max_list_age_days": 14
+    },
+    "hook": {
+      "mode": "observe",
+      "exempt_agent_types": [
+        "fork"
+      ]
+    }
+  },
+  "routes": [
+    {
+      "id": "claude-code/anthropic/claude-haiku-5-5@medium",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-haiku-5-5",
+      "launch_model": "haiku",
+      "model_key": "anthropic/claude-haiku-5-5",
+      "family": "anthropic",
+      "effort": "medium",
+      "intent": "economy",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "enumerated",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 0.1,
+          "output": 0.5,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-haiku-5-5@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-haiku-5-5",
+      "launch_model": "haiku",
+      "model_key": "anthropic/claude-haiku-5-5",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "enumerated",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 0.1,
+          "output": 0.5,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-haiku-5-5@xhigh",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-haiku-5-5",
+      "launch_model": "haiku",
+      "model_key": "anthropic/claude-haiku-5-5",
+      "family": "anthropic",
+      "effort": "xhigh",
+      "intent": "careful",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "enumerated",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 0.1,
+          "output": 0.5,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-sonnet-5-6@medium",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-sonnet-5-6",
+      "launch_model": "sonnet",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "family": "anthropic",
+      "effort": "medium",
+      "intent": "economy",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 2,
+          "output": 10,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-sonnet-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-sonnet-5-6",
+      "launch_model": "sonnet",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 2,
+          "output": 10,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-sonnet-5-6@xhigh",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-sonnet-5-6",
+      "launch_model": "sonnet",
+      "model_key": "anthropic/claude-sonnet-5-6",
+      "family": "anthropic",
+      "effort": "xhigh",
+      "intent": "careful",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "bounded",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 2,
+          "output": 10,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-opus-5-6@medium",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-opus-5-6",
+      "launch_model": "opus",
+      "model_key": "anthropic/claude-opus-5-6",
+      "family": "anthropic",
+      "effort": "medium",
+      "intent": "economy",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 4,
+          "output": 20,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-opus-5-6@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-opus-5-6",
+      "launch_model": "opus",
+      "model_key": "anthropic/claude-opus-5-6",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 4,
+          "output": 20,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-opus-5-6@xhigh",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-opus-5-6",
+      "launch_model": "opus",
+      "model_key": "anthropic/claude-opus-5-6",
+      "family": "anthropic",
+      "effort": "xhigh",
+      "intent": "careful",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": false,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 4,
+          "output": 20,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-fable-5-2@medium",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-fable-5-2",
+      "launch_model": "fable",
+      "model_key": "anthropic/claude-fable-5-2",
+      "family": "anthropic",
+      "effort": "medium",
+      "intent": "economy",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": true,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 8,
+          "output": 40,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-fable-5-2@high",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-fable-5-2",
+      "launch_model": "fable",
+      "model_key": "anthropic/claude-fable-5-2",
+      "family": "anthropic",
+      "effort": "high",
+      "intent": "standard",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": true,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 8,
+          "output": 40,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    },
+    {
+      "id": "claude-code/anthropic/claude-fable-5-2@xhigh",
+      "harness": "claude-code",
+      "provider": "anthropic",
+      "endpoint": null,
+      "model": "claude-fable-5-2",
+      "launch_model": "fable",
+      "model_key": "anthropic/claude-fable-5-2",
+      "family": "anthropic",
+      "effort": "xhigh",
+      "intent": "careful",
+      "currency": "subscription",
+      "data": [
+        "public",
+        "private"
+      ],
+      "main_session_only": true,
+      "reach": {
+        "status": "reachable",
+        "checked": "2026-12-25",
+        "expires": null
+      },
+      "grants": [
+        {
+          "roles": "*",
+          "class": "open",
+          "status": "inherited",
+          "basis": "operating_default",
+          "expires": null
+        }
+      ],
+      "cost": {
+        "list_usd_per_mtok": {
+          "input": 8,
+          "output": 40,
+          "as_of": "2026-12-25"
+        },
+        "measured": []
+      }
+    }
+  ]
+}
