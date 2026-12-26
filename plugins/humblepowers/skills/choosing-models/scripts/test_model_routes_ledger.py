@@ -9,6 +9,7 @@ records is held to the JSON Schemas by the corpus of `test_model_routes_resolve.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -69,6 +70,10 @@ class House:
     def ledger(self, month: str = MONTH) -> list[dict]:
         path = self.state / 'outcomes' / month
         return lines(path) if path.exists() else []
+
+    def no_routes_file(self) -> dict:
+        """The variables of the same machine with no routes file and none named."""
+        return {'MODEL_ROUTES_FILE': '', 'XDG_CONFIG_HOME': str(self.folder / 'no config')}
 
     def written(self, response) -> str:
         """A recorded response, as a file."""
@@ -218,20 +223,6 @@ def test_lines_are_validated_as_the_schemas_say():
             assert got == want, f'{build.__name__} {name}: command {got}, schema {want}'
 
 
-def test_an_instant_on_no_day_of_the_calendar_is_unusable():
-    """The schemas give an instant its form alone, so this check stays outside the corpus."""
-    for build, problems, key in (
-        (full_outcome, mr.outcome_problems, 'recorded_at'),
-        (full_owner_wait, mr.owner_wait_problems, 'raised_at'),
-        (full_owner_wait, mr.owner_wait_problems, 'answered_at'),
-    ):
-        line = {**build(), key: '2027-02-30T00:00:00Z'}
-        assert problems(line) == [] and valid(line['schema'], line), f'{key}: a matter of form'
-        assert mr.unusable_instants(build()) == [], key
-        found = mr.unusable_instants(line)
-        assert len(found) == 1 and found[0].startswith(key), f'{key}: {found}'
-
-
 # --- What `resolve` appends. ---
 
 
@@ -296,32 +287,53 @@ def test_a_line_never_joins_one_that_was_cut_short():
 
 
 def test_the_line_of_a_request_refused_at_step_0():
-    asked = base.request(task_ref='series/PR-01')
-    no_role = base.without(asked, ('measure', 'role'))
-    for name, given, group, environment, task_ref in (
-        ('no role', no_role, None, 'personal', 'series/PR-01'),
-        ('nothing', {}, None, '', None),
-        ('a role not in the list', base.replaced(asked, ('measure', 'role'), 'x'), None, 0, 0),
-        ('a role that is a list', base.replaced(asked, ('measure', 'role'), []), None, 0, 0),
-        ('a class not in the list', base.replaced(asked, ('measure', 'class'), 'x'), 1, 0, 0),
-        ('no measure', {**asked, 'measure': 'none'}, None, 0, 0),
-        ('no context', {**asked, 'context': [1]}, 1, '', None),
-        ('odd context', {**asked, 'context': {'environment': 5, 'task_ref': 5}}, 1, '', None),
-        ('a bad reference', base.replaced(asked, ('context', 'task_ref'), 'a b'), 1, 0, 'a b'),
+    """The response echoes what was received; the line keeps what the contract admits of it."""
+    ref = 'series/PR-01'
+    asked = base.request(task_ref=ref)
+    measure, context = asked['measure'], asked['context']
+    role, cls, task = ('measure', 'role'), ('measure', 'class'), ('context', 'task_ref')
+    text = 'two words'
+    noted = {
+        'brief': text,
+        'measure': {**measure, 'why': text, 'answers': {'open_decision': True, 'note': text}},
+        'context': {**context, 'notes': [text], 'max_usd': text},
+    }
+    kept = {'measure': {**measure, 'answers': {'open_decision': True}}, 'context': context}
+    no_role = base.without(asked, role)
+    odd = {'environment': 5, 'task_ref': 5}
+    code, here = 'code_change', 'personal'
+    for name, given, request, group, environment, task_ref in (
+        ('no role', no_role, no_role, None, here, ref),
+        ('nothing', {}, {}, None, '', None),
+        ('a role not in the list', base.replaced(asked, role, text), no_role, None, here, ref),
+        ('a role that is a list', base.replaced(asked, role, []), no_role, None, here, ref),
+        ('no class', base.replaced(asked, cls, text), base.without(asked, cls), code, here, ref),
+        ('no measure', {**asked, 'measure': text}, {'context': context}, None, here, ref),
+        ('no context', {**asked, 'context': [text]}, {'measure': measure}, code, '', None),
+        ('odd', {**asked, 'context': odd}, {'measure': measure, 'context': {}}, code, '', None),
+        ('no ref', base.replaced(asked, task, text), base.without(asked, task), code, here, None),
+        ('texts under unknown keys', noted, kept, code, here, ref),
     ):
         with house() as at:
-            code, out, _ = at('resolve', given=given)
+            exit_code, out, _ = at('resolve', given=given)
             response = json.loads(out)
-            assert code == 0 and response['empty_reason'] == 'incomplete_measure', name
+            assert exit_code == 0 and response['empty_reason'] == 'incomplete_measure', name
+            assert response['request'] == given, f'{name}: the response is no echo'
             (line,) = at.ledger()
             assert valid('model-routes.outcome/1', line), f'{name}: {line}'
-            assert line['request'] == given and line['candidates'] == [], name
+            assert text not in json.dumps(line), f'{name}: the ledger holds the text of a task'
+            assert line['request'] == request and line['candidates'] == [], f'{name}: {line}'
             assert line['effective_class'] is line['class_basis'] is None, name
             assert line['empty_reason'] == 'incomplete_measure', name
             assert line['prediction_id'] == response['prediction_id'], name
-            assert line['role_group'] == ('code_change' if group else None), name
-            assert line['environment'] == ('personal' if environment == 0 else environment), name
-            assert line['task_ref'] == ('series/PR-01' if task_ref == 0 else task_ref), name
+            assert line['role_group'] == group, name
+            assert line['environment'] == environment, name
+            assert line['task_ref'] == task_ref, name
+    with house() as at:
+        at('resolve', given=noted)
+        at('resolve', given=kept)
+        whole, part = (line['prediction_id'] for line in at.ledger())
+        assert whole != part, 'the prediction id is not that of the whole input'
     with house() as at:
         at.policy('[')
         at('resolve', given=asked)
@@ -378,15 +390,118 @@ def test_a_failed_write_leaves_the_answer_unchanged():
         for args, given in ((['record'], outcome()), (['record', '--owner-wait'], wait())):
             code, out, err = at(*args, given=given, MODEL_ROUTES_STATE=state)
             assert (code, out) == (1, b'') and b'ledger' in err, f'{args}: {code} {out} {err}'
-        with mock.patch.object(Path, 'home', side_effect=RuntimeError('no home')):
-            code, out, err = at('resolve', given=asked, MODEL_ROUTES_STATE='')
-        assert (code, out) == (0, want) and b'no home' in err, f'{code} {err}'
         if os.name == 'posix' and os.geteuid() != 0:
             at.state.mkdir()
             at.state.chmod(0o500)
             code, out, err = at('resolve', given=asked)
             at.state.chmod(0o700)
             assert (code, out) == (0, want) and b'ledger' in err, f'{code} {err}'
+        else:
+            print('skip: a read-only state folder, which needs POSIX and an ordinary user')
+
+
+def test_an_unknown_home_folder_holds_no_ledger():
+    with house() as at:
+        asked = base.request()
+        want = at('resolve', '--no-record', given=asked)[1]
+        with mock.patch.object(Path, 'home', side_effect=RuntimeError('no home')):
+            for args, given, status in (
+                (['resolve'], asked, 0),
+                (['record'], outcome(), 1),
+                (['record', '--owner-wait'], wait(), 1),
+                (['spend'], None, 0),
+            ):
+                code, out, err = at(*args, given=given, MODEL_ROUTES_STATE='')
+                assert code == status, f'{args}: {code} {err}'
+                assert err.count(b'\n') == 1 and b'no home folder' in err, f'{args}: {err}'
+                assert b'internal' not in err, f'{args}: {err}'
+                if args == ['spend']:
+                    assert json.loads(out) == day(0, 0, 0), out
+                else:
+                    assert out == (want if status == 0 else b''), f'{args}: {out}'
+
+
+@contextmanager
+def writes(raw: type[io.FileIO]):
+    """Ledger files opened as this kind of raw file, buffered when the command asks for it."""
+    real = Path.open
+
+    def opened(path, mode='r', buffering=-1, **more):
+        if mode != 'a+b':
+            return real(path, mode, buffering, **more)
+        file = raw(path, 'a+')
+        return file if buffering == 0 else io.BufferedRandom(file)
+
+    with mock.patch.object(Path, 'open', opened):
+        yield
+
+
+class FullOnce(io.FileIO):
+    """A disk that is full at the first write and has room again at the second."""
+
+    full = True
+
+    def write(self, data):
+        if self.full:
+            self.full = False
+            raise OSError(28, 'No space left on device')
+        return super().write(data)
+
+
+class Short(io.FileIO):
+    """A disk with room for a part of what is written."""
+
+    def write(self, data):
+        return super().write(bytes(data)[:9])
+
+
+def test_a_write_that_fails_leaves_no_line_behind():
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
+        path = Path(tmp) / 'outcomes' / MONTH
+        for raw, left in ((FullOnce, b''), (Short, b'{"n":"xxx')):
+            with writes(raw):
+                try:
+                    mr.append_line(path, {'n': 'x' * 20})
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError(f'{raw.__name__}: a failed write was taken for a line')
+            assert path.read_bytes() == left, f'{raw.__name__}: {path.read_bytes()}'
+        mr.append_line(path, {'n': 1})
+        assert path.read_bytes() == b'{"n":"xxx\n{"n":1}\n', 'the fragment was not isolated'
+
+
+HOLDER = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import model_routes as mr
+from pathlib import Path
+with mr.locked(Path(sys.argv[2])):
+    print('held', flush=True)
+    time.sleep(100)
+"""
+
+
+def test_a_process_that_dies_releases_the_lock():
+    with tempfile.TemporaryDirectory(prefix='model routes ') as tmp:
+        path = Path(tmp) / MONTH
+        holder = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [sys.executable, '-c', HOLDER, str(SCRIPTS), str(path)], stdout=subprocess.PIPE
+        )
+        try:
+            assert holder.stdout.readline().strip() == b'held'
+            with mock.patch.object(mr, 'LOCK_WAIT_SECONDS', 0.2):
+                try:
+                    mr.append_line(path, {'n': 0})
+                except TimeoutError:
+                    pass
+                else:
+                    raise AssertionError('the child does not hold the lock')
+        finally:
+            holder.kill()
+            holder.communicate(timeout=60)
+        mr.append_line(path, {'n': 1})
+        assert lines(path) == [{'n': 1}]
 
 
 def test_a_lock_not_obtained_is_a_ledger_that_cannot_be_written():
@@ -410,6 +525,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import model_routes as mr
 from pathlib import Path
+mr.LOCK_WAIT_SECONDS = 90  # this test is about whole lines, not about a loaded machine
 for n in range(100):
     mr.append_line(Path(sys.argv[2]), {'writer': int(sys.argv[3]), 'n': n, 'pad': 'x' * 400})
 """
@@ -446,6 +562,18 @@ def test_where_the_state_folder_is():
         assert mr.locate('state', env, lambda: home) == expected, env
 
 
+def test_the_help_states_the_limits():
+    for command, needle in (
+        ('resolve', f'{mr.LOCK_WAIT_SECONDS} seconds'),
+        ('record', 'never the text of a task'),
+        ('verify', 'escalation is not checked'),
+    ):
+        code, out, _ = base.inside(command, '--help')
+        said = ' '.join(out.decode('ascii').split())
+        assert code == 0 and needle in said, f'{command}: {said}'
+    assert f'{mr.LOCK_WAIT_SECONDS} seconds' in mr.__doc__
+
+
 # --- record. ---
 
 
@@ -457,7 +585,9 @@ def wait(**over) -> dict:
 
 def test_record_fills_the_line_and_prints_it():
     with house() as at:
-        given = outcome(cost_usd=0.5, tokens={'input': 3}, model_served='mod\u00e8le')
+        tokens = {'input': 3, 'cache': {'read': 0}, 'output': None}
+        given = outcome(cost_usd=0.5, tokens=tokens, request=base.request())
+        given['model_served'] = 'mod\u00e8le'
         code, out, err = at('record', given=given)
         assert (code, err) == (0, b''), err
         (line,) = at.ledger()
@@ -495,7 +625,11 @@ def test_record_refuses_what_makes_no_line():
             ('an outcome', ['--owner-wait'], outcome()),
             ('a negative cost', [], outcome(cost_usd=-0.01)),
             ('a negative duration', [], outcome(duration_s=-1)),
-            ('an answer at a word', ['--owner-wait'], wait(answered_at='yesterday')),
+            ('a text among the tokens', [], outcome(tokens={'input': 3, 'note': 'text'})),
+            ('a text below the tokens', [], outcome(tokens={'cache': {'note': 'text'}})),
+            ('a text in the request', [], outcome(request={**base.request(), 'brief': 'text'})),
+            ('an answer', ['--owner-wait'], wait(answer='yes')),
+            ('the time of an answer', ['--owner-wait'], wait(answered_at=NOW)),
             (
                 'an answer on no day of the calendar',
                 ['--owner-wait'],
@@ -524,7 +658,7 @@ def test_record_owner_wait():
             (wait(subject='another'), NOW),
             (wait(kind='phase_stop'), NOW),
             (wait(), '2027-01-13T00:00:00Z'),
-            (wait(id='w-given'), NOW),
+            (wait(id='w-given', answer=None, answered_at=None), NOW),
         ):
             assert at('record', '--owner-wait', given=given, now=now)[0] == 0
         same, *others = [record['id'] for record in lines(path)[1:]]
@@ -535,11 +669,17 @@ def test_record_owner_wait():
 # --- spend. ---
 
 
+def day(count: int, total: float, uncosted: int) -> dict:
+    said = {'date': '2027-01-12', 'lines': count, 'spent_today_usd': total}
+    return {**said, 'outcomes_without_cost': uncosted}
+
+
 def test_spend_sums_the_day():
     with house() as at:
+        at.state.mkdir()
         code, out, err = at('spend')
         assert (code, err) == (0, b''), err
-        assert json.loads(out) == {'date': '2027-01-12', 'lines': 0, 'spent_today_usd': 0}
+        assert json.loads(out) == day(0, 0, 0)
         for cost, now in (
             (0.1, '2027-01-12T00:00:00Z'),
             (0.2, '2027-01-12T23:59:59Z'),
@@ -547,14 +687,15 @@ def test_spend_sums_the_day():
             (DROP, NOW),
             (0, NOW),
             (5, '2027-01-11T23:59:59Z'),
+            (None, '2027-01-11T23:59:59Z'),
             (7, '2027-01-13T00:00:00Z'),
         ):
             assert at('record', given=outcome(cost_usd=cost), now=now)[0] == 0
         at('resolve', given=base.request())
         code, out, err = at('spend')
-        assert (code, err) == (0, b''), err
+        assert (code, err) == (0, b''), f'a subscription route has no cost to state: {err}'
         got = json.loads(out)
-        assert got == {'date': '2027-01-12', 'lines': 3, 'spent_today_usd': 0.3}, got
+        assert got == day(3, 0.3, 2), got
         assert out == (json.dumps(got, sort_keys=True, indent=2) + '\n').encode(), out
         with (at.state / 'outcomes' / MONTH).open('ab') as ledger:
             ledger.write(b'{"kind":"outc\n{"kind":"outcome","cost_usd":9}\n')
@@ -562,14 +703,41 @@ def test_spend_sums_the_day():
         assert code == 0 and json.loads(out) == got and b'2 lines' in err, f'{code} {out} {err}'
 
 
+def test_spend_names_the_paid_routes_that_state_no_cost():
+    paid = 'claude-code/acme/p@high'
+    with house(base.route('a'), base.paid('p')) as at:
+        for route, cost in ((A, None), (paid, None), (paid, DROP), (paid, 0.5), ('gone', None)):
+            assert at('record', given=outcome(route_run=route, cost_usd=cost))[0] == 0
+        code, out, err = at('spend')
+        assert code == 0 and json.loads(out) == day(1, 0.5, 4), f'{code} {out}'
+        assert err.count(b'\n') == 1 and b'2 outcomes' in err and paid.encode() in err, err
+        assert A.encode() not in err and b'gone' not in err, err
+        code, out, err = at('spend', **at.no_routes_file())
+        assert (code, err) == (0, b'') and json.loads(out) == day(1, 0.5, 4), f'{code} {err}'
+
+
+def test_spend_says_when_the_state_folder_named_is_none():
+    with house() as at:
+        file = at.folder / 'a file'
+        file.write_bytes(b'')
+        for state in (at.folder / 'absent', file, file / 'below'):
+            code, out, err = at('spend', MODEL_ROUTES_STATE=str(state))
+            assert code == 0 and json.loads(out) == day(0, 0, 0), f'{code} {out}'
+            assert b'MODEL_ROUTES_STATE' in err and err.count(b'\n') == 1, f'{state}: {err}'
+        unnamed = {'MODEL_ROUTES_STATE': '', 'XDG_STATE_HOME': str(at.folder / 'absent')}
+        assert at('spend', **unnamed)[2] == b'', 'a first day with nothing recorded is no news'
+
+
 # --- verify. ---
 
 
-def problems(done: tuple[int, bytes, bytes]) -> list[tuple]:
-    """The problems of a `verify` that answered, after what its exit code must say."""
+def problems(done: tuple[int, bytes, bytes], said: bytes = b'') -> list[tuple]:
+    """The problems of a `verify` that answered, after what its exit code and its standard error
+    must say: nothing, unless a case names what is `said`."""
     code, out, err = done
     found = json.loads(out)
-    assert err == b'' and set(found) == {'ok', 'problems'}, f'{found} {err}'
+    assert set(found) == {'ok', 'problems'}, found
+    assert said in err if said else err == b'', err
     assert found['ok'] == (not found['problems']) and code == (0 if found['ok'] else 1), done
     assert all(set(p) == {'route', 'reason', 'code'} and p['reason'] for p in found['problems'])
     return [(p['route'], p['code']) for p in found['problems']]
@@ -610,6 +778,71 @@ def test_verify_refuses_an_old_list():
         at.routes()
         both = problems(at('verify', recorded, now='2027-01-28T00:00:00Z'))
         assert both == [(None, 'list_too_old'), (A, 'not_admitted')], both
+
+
+def test_verify_refuses_a_list_of_the_future():
+    with house() as at:
+        recorded = at.written(json.loads(at('resolve', given=base.request())[1]))
+        assert problems(at('verify', recorded, now='2027-01-11T14:03:00Z')) == [], 'one day'
+        ahead = problems(at('verify', recorded, now='2027-01-11T14:02:59Z'))
+        assert ahead == [(None, 'resolved_in_the_future')], ahead
+
+
+def test_verify_says_when_there_is_no_routes_file():
+    with house() as at:
+        at.routes(*base.FACTORY['routes'])
+        response = json.loads(at('resolve', given=base.request())[1])
+        assert response['candidates'], response
+        recorded = at.written(response)
+        assert problems(at('verify', recorded)) == []
+        gone = at.no_routes_file()
+        got = problems(at('verify', recorded, **gone), said=b'factory table')
+        assert got == [(None, 'no_routes_file')], got
+        of_the_factory = json.loads(at('resolve', given=base.request(), **gone)[1])
+        recorded = at.written(of_the_factory)
+        assert problems(at('verify', recorded, **gone), said=b'factory table') == []
+
+
+def test_verify_names_a_file_it_cannot_use_and_blames_no_route():
+    with house() as at:
+        response = json.loads(at('resolve', given=base.request())[1])
+        listed = at.written(response)
+        nobody = str(base.write_json(at.folder / 'e.json', {**response, 'candidates': []}))
+        block = f"[[model_routes]]\nresponse = '{json.dumps(response)}'\n"
+        series = at.folder / 'series.toml'
+        series.write_text(2 * block, encoding='utf-8')
+        routes = at.folder / 'routes.json'
+        good = routes.read_bytes()
+        newer = json.dumps(base.table(schema='model-routes.file/2')).encode()
+        for name, data, policy, needle in (
+            ('no JSON', b'{', '', 'JSON'),
+            ('another version', newer, '', 'model-routes.file/2'),
+            ('no TOML', good, '[', 'TOML'),
+        ):
+            routes.write_bytes(data)
+            at.policy(policy)
+            for path in (listed, nobody, str(series)):
+                done = at('verify', path)
+                got = problems(done, said=b'file')
+                assert got == [(None, 'invalid_file')], f'{name}: {got}'
+                reason = json.loads(done[1])['problems'][0]['reason']
+                assert needle in reason and str(at.folder) not in reason, f'{name}: {reason}'
+
+
+def test_verify_reports_a_route_that_is_only_a_second_reader_now():
+    review = {'role': 'review', 'public': True, 'judge': 'independent_gate', 'second_reader': True}
+    asked = base.request(review)
+    with house(base.route('a')) as at:
+        response = json.loads(at('resolve', given=asked)[1])
+        (held,) = response['candidates']
+        assert held['first_attempt_only'] and 'second_reader' not in held, held
+        recorded = at.written(response)
+        assert problems(at('verify', recorded)) == []
+        at.routes(base.route('a', base.grant('bounded', 'provisional')))
+        now_held = json.loads(at('resolve', given=asked)[1])
+        assert now_held['candidates'][0]['second_reader'], now_held
+        assert problems(at('verify', recorded)) == [(A, 'not_admitted')]
+        assert problems(at('verify', at.written(now_held))) == [], 'it was a second reader before'
 
 
 def test_verify_admits_a_route_whose_grant_changed():
