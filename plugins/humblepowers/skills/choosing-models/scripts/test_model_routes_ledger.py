@@ -38,7 +38,7 @@ def valid(schema_id: str, value) -> bool:
     if base.jsonschema is None:
         own = {'model-routes.outcome/1': mr.outcome_problems}
         return not own.get(schema_id, mr.owner_wait_problems)(value)
-    return base.jsonschema.Draft202012Validator(SCHEMAS[schema_id]).is_valid(value)
+    return base.DRAFT(SCHEMAS[schema_id]).is_valid(value)
 
 
 class House:
@@ -177,7 +177,13 @@ VERDICTS = [
     (full_outcome, ('gate',), DROP, False),
     (full_outcome, ('gate', 'verdict'), 'maybe', False),
     (full_outcome, ('gate', 'failure_class'), DROP, False),
+    (full_outcome, ('recorded_at',), '2027-01-12T14:03:00', False),
+    (full_outcome, ('recorded_at',), '2027-02-30T14:03:00Z', True),
     (full_outcome, ('repair_rounds',), 1.5, False),
+    (full_outcome, ('repair_rounds',), -1, False),
+    (full_outcome, ('repair_rounds',), 0, True),
+    (full_outcome, ('cost_usd',), -0.01, False),
+    (full_outcome, ('duration_s',), -1, False),
     (full_outcome, ('cost_usd',), None, True),
     (full_outcome, ('cost_usd',), '1', False),
     (full_outcome, ('tokens',), [], False),
@@ -186,6 +192,9 @@ VERDICTS = [
     (full_owner_wait, ('subject',), DROP, False),
     (full_owner_wait, ('kind',), 'other', False),
     (full_owner_wait, ('status',), 'closed', False),
+    (full_owner_wait, ('raised_at',), '2027-01-12', False),
+    (full_owner_wait, ('answered_at',), 'yesterday', False),
+    (full_owner_wait, ('answered_at',), None, True),
     (full_owner_wait, ('answer',), None, True),
 ]
 
@@ -207,6 +216,20 @@ def test_lines_are_validated_as_the_schemas_say():
         for name, value in base.variants(build()):
             got, want = not problems(value), valid(schema_id, value)
             assert got == want, f'{build.__name__} {name}: command {got}, schema {want}'
+
+
+def test_an_instant_on_no_day_of_the_calendar_is_unusable():
+    """The schemas give an instant its form alone, so this check stays outside the corpus."""
+    for build, problems, key in (
+        (full_outcome, mr.outcome_problems, 'recorded_at'),
+        (full_owner_wait, mr.owner_wait_problems, 'raised_at'),
+        (full_owner_wait, mr.owner_wait_problems, 'answered_at'),
+    ):
+        line = {**build(), key: '2027-02-30T00:00:00Z'}
+        assert problems(line) == [] and valid(line['schema'], line), f'{key}: a matter of form'
+        assert mr.unusable_instants(build()) == [], key
+        found = mr.unusable_instants(line)
+        assert len(found) == 1 and found[0].startswith(key), f'{key}: {found}'
 
 
 # --- What `resolve` appends. ---
@@ -470,6 +493,14 @@ def test_record_refuses_what_makes_no_line():
             ('a status of its own', ['--owner-wait'], wait(status='answered')),
             ('an id that is no text', ['--owner-wait'], wait(id=None)),
             ('an outcome', ['--owner-wait'], outcome()),
+            ('a negative cost', [], outcome(cost_usd=-0.01)),
+            ('a negative duration', [], outcome(duration_s=-1)),
+            ('an answer at a word', ['--owner-wait'], wait(answered_at='yesterday')),
+            (
+                'an answer on no day of the calendar',
+                ['--owner-wait'],
+                wait(answered_at='2027-02-30T00:00:00Z'),
+            ),
             ('a file that is absent', ['--input', str(at.folder / 'absent')], None),
         ):
             code, out, err = at('record', *args, given=given)
