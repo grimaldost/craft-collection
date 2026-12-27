@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Kit:** 0.28.0
-- **Status:** draft
+- **Status:** ready
 - **Audience:** the implementing agents of the series `reader-reports-2026-12-27` and their reviewers
 - **Output artifact(s):** five changes to session-workflow, which reach `main` in one pull request, its
   release 0.35.0; that pull request stays a draft until the maintainer says otherwise
@@ -104,14 +104,14 @@ The behaviour each section keeps when a part is missing. No row may fail in sile
 
 | Missing | What happens |
 |---|---|
-| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one, and the field check stays quiet, by the rule of §1. Both READMEs give the exact setting in their first mention of the forms |
+| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one, and the field check speaks only after a message that carries three of the labels. Both READMEs give the exact setting in their first mention of the forms |
 | A tool that sends a page to a private link | The page and the report are local files. The message ends with the panel's path instead of a link |
 | Settings that allow sending | The same: sending is off by default, whatever tools exist |
 | keel, or a register in use | The panel keeps the questions itself |
 | A session that coordinates | The session that works keeps the whole panel |
 | The settings file | The defaults of §1 |
 | Leave to write in the panel folder, as in a sandbox that keeps writes inside the project | The command exits 2, names the folder and the setting that moves it (`panel.root`), and leaves nothing half made; the session goes on as one without a panel |
-| The panel's own files, after they existed | The command and the session-start line say which file is missing; neither creates an empty one |
+| The panel's own files, after they existed | A folder with a `panel.md` and no `panel.json` is a loss: the command and the line at every session start name it, and neither creates an empty one |
 
 ## Numbered sections
 
@@ -126,9 +126,12 @@ text or commit names a private path, machine, person or repository.
 import and no dependency outside the standard library. The hook of §3 and the panel of §2 import it. It
 holds three things.
 
-**Settings.** `load_settings()` reads `$READER_REPORTS_FILE`, else `~/.claude/reader-reports.json`, and
-returns the defaults merged with it, plus a list of problems. The file is JSON, since the hooks avoid
-`tomllib`:
+**Settings.** `load_settings(folder)` takes the session's folder. It reads `$READER_REPORTS_FILE`, else
+`reader-reports.json` in `$CLAUDE_CONFIG_DIR` or, when that is not set, in `~/.claude`, and returns the
+defaults merged with it, plus a list of problems. The file is JSON, since the hooks avoid `tomllib`. The
+settings returned also say whether the harness settings select this style: `outputStyle` is `step-digest` or
+`session-workflow:step-digest` in the first of the project's local, the project's and the user's settings
+file that has the key.
 
 | Key | Default | What it rules |
 |---|---|---|
@@ -147,12 +150,12 @@ unknown key, a value of the wrong type or a file that is not JSON is a problem w
 keeps its default and the others still count. The loader never raises.
 
 **Fields.** `read_fields(text, settings)` returns the fields of a message in the order found. A field starts
-at a line whose first words are the label, in bold or as a heading, or followed by a colon or a dash,
-outside fenced code and quoted lines.
+at a line that opens with the label in its own letter case, outside fenced code and quoted lines, when the
+label is the whole of a bold text or of a heading, with or without a colon or a dash, or is followed by a
+colon or a spaced dash. `## Next steps` and `**Decisions made**` open no field.
 
 A message **has the form** when it carries three different labels, or two when the harness settings select
-this style (`outputStyle` in the project's local, the project's or the user's settings file, the first that
-has the key). Two labels alone are ordinary prose, such as the `Decisions` and `Next` of meeting notes.
+this style. Two labels alone are ordinary prose, such as the `Decisions` and `Next` of meeting notes.
 `faults(text, settings)` returns, for a message that has the form: each of the first three labels that is
 missing; a label that appears twice; labels out of order; the last label missing while the second field
 holds a new decision. Any other message has no fault.
@@ -163,18 +166,22 @@ the bold, or its first sentence when it has none. An item that starts with one o
 the gate (`Still open`, `Answered`, `Withdrawn`, in either language) is not a new decision.
 
 **Acceptance criterion:** `test_report_form.py` covers each fault, a message without fields, meeting notes
-with two labels with and without the style selected, renamed fields, a label inside a quotation and inside
-code, an item without a question mark, an item that is an `Answered` line, and a settings file that is
-absent, broken or half wrong; each case was red before the code. The implementer runs `faults` over the
-closing messages of a local folder of transcripts whose sessions did not select the style, with a script
-kept out of the repository: the check ships on when it names none, and in observe otherwise, which the
-CHANGELOG says.
+with two labels with and without the style selected, renamed fields, a label inside a quotation, inside code
+and inside a longer heading, an item without a question mark, an item that is an `Answered` line, and a
+settings file that is absent, broken or half wrong; each case was red before the code. The implementer runs
+`faults` over the closing messages of a local folder of transcripts whose sessions did not select the style,
+with a script kept out of the repository, and says how many messages were read, quoting each one named. The
+check ships on when at least 200 were read and none was named that did not mean to carry the fields, and in
+observe otherwise, which the CHANGELOG says.
 
 ### §2 The panel
 
 `plugins/session-workflow/skills/reader-reports/scripts/panel.py` keeps one panel per **program**: a long
 piece of work, in one repository or several. A panel is a folder `<panel.root>/<name>/` with three files and
-a `reports/` folder. A name has 1 to 40 lowercase letters, digits and hyphens.
+a `reports/` folder. A name has 1 to 40 lowercase letters, digits and hyphens, and is not `reports`. A panel
+**covers** a folder that is one of the panel's folders or lies below one; a linked git worktree counts as
+its main checkout, by the reading that `anchor_inject.py` already has. Paths are compared after
+normalisation, without case where the system ignores it.
 
 | File | Who writes it | What it holds |
 |---|---|---|
@@ -193,13 +200,13 @@ the plugin's other scripts. Each prints one line that says what it did and where
 
 | Command | What it does |
 |---|---|
-| `open NAME --title T --folder DIR ... [--lang en\|pt] [--source FILE]` | creates the panel, with a `panel.md` that has the four sections, empty. When an open panel already covers one of the folders it names that panel and exits 1; `--also` creates it anyway |
+| `open NAME --title T --folder DIR ... [--lang en\|pt] [--source FILE]` | creates the panel, with a `panel.md` that has the four sections, empty. When an open panel already covers one of the folders it names that panel and exits 1; `--also` creates it anyway. A name in use, by an open or a closed panel, is refused with exit 1, with `--also` too |
 | `ask NAME --from FILE --by WHO` | records a question and prints its number |
 | `answer NAME N --from FILE --by WHO` | closes a question with the reader's words, which may not be blank |
 | `withdraw NAME N --reason R --by WHO` | closes a question that is no longer asked; the reason may not be blank |
 | `reopen NAME N --reason R --by WHO` | undoes a wrong closing, and keeps the record of it |
 | `show [NAME]` | without a name, the open panels; with one, its paths, link, open questions with their numbers, and whether the page sent is behind the content |
-| `page NAME` | renders `index.html` and prints its path and its identifier, a digest of what it shows; when `panel.link` is true it also says that the page has to be sent, and to which link |
+| `page NAME` | renders `index.html` and prints its path and its identifier, a digest of what it shows without the time of rendering; when `panel.link` is true it also says that the page has to be sent, and to which link |
 | `sent NAME IDENTIFIER LINK` | records which page was sent, and where |
 | `close NAME` | ends the panel; refused while a question is open |
 | `session-start` | the arm of §3 |
@@ -218,7 +225,9 @@ writes a Markdown page of them. A panel opened with `--source FILE` shows that p
 of its own: `ask`, `answer`, `withdraw` and `reopen` exit 2 and name the file. `page` copies all of it after
 its title line, in its order and under its own headings, and gives no part a meaning, because a register
 leaves out its empty parts and may rename the others. A word that the register already defines is not
-written again in `panel.md`. A source that is missing stops `page` with exit 2, and the old page stays.
+written again in `panel.md`. A source that is missing stops `page` with exit 2, and the old page stays. With
+a source, `show` and the session-start line name the file instead of a count, and `close` checks no
+question.
 
 **The page** shows, in order: the title and when it was rendered; the first section of `panel.md`; the open
 questions in full, those with `blocks` first, then those with `risk`, then the oldest; the second section,
@@ -254,47 +263,51 @@ context that did not see the first; neither is run in this change.
 and a register wins over the panel; nothing leaves the machine unless the settings say so; and the page is
 generated, never edited.
 
-**Acceptance criterion:** `test_panel.py` covers every command and refusal of the table, a name such as
-`../x`, a question answered by a session that did not ask it, two processes that write at once twenty times
-while a third keeps reading, with no entry lost and no error, a broken `panel.json` left as it was, a root
-that cannot be written, a panel with a source that has no level-2 heading and one with markup in its text,
-HTML in every field shown as text, a page sent after a newer one was rendered reported as behind, and the
-age line; `validate_plugins.py` accepts the skill with its word budget entry.
+**Acceptance criterion:** `test_panel.py` covers every command and refusal of the table but `session-start`,
+which §3 builds and tests; a name such as `../x`, a worktree beside a covered folder, a question answered by
+a session that did not ask it, two processes that write at once twenty times while a third keeps reading,
+with no entry lost and no error, a broken `panel.json` left as it was, a root that cannot be written, a
+panel with a source that has no level-2 heading and one with markup in its text, HTML in every field shown
+as text, a page sent after a newer one was rendered reported as behind, and the age line;
+`validate_plugins.py` accepts the skill with its word budget entry.
 
 ### §3 The checks around a message
 
 `final_block_gate.py` keeps its two arms, and both now also run the field check, which is on unless
 `SESSION_WORKFLOW_REPORT_FORM` or the settings say otherwise. The pending-asks gate keeps its own switch and
-its default, observe. Turning one off leaves the other as it is, and the field check keeps its state in a
-file of its own.
+its default, observe. Turning one off leaves the other as it is. The field check keeps its state in
+`$CLAUDE_PLUGIN_DATA/report-form/`, or beside the gate's own fallback folder when that is not set, and
+`SESSION_WORKFLOW_REPORT_FORM_DIR` moves it. `handle_stop(payload, emit=None)` and
+`handle_prompt_submit(payload)` keep their signatures. When `report_form.py` or `panel.py` cannot be
+imported, the gate works as in 0.34.0 and the field check is quiet.
 
 **At Stop.** The hook reads `last_assistant_message` with §1 and stores the faults of the message for this
 session, in place of those of the message before: a right message leaves none. One fault is added here: an
-earlier message of this session carried the link or the path of an open panel, and this one has the form and
-carries neither. The field check prints nothing at Stop, because what a Stop hook says makes the model write
-a second message. (The pending-asks gate still speaks there when its switch is `on`, as today.) The hook
-also records the length of the message with and without its decisions, and whether it had the form, for a
-later measurement.
+earlier message of this session carried the link of an open panel or the path of its `index.html`, with
+either slash, and this one has the form and carries neither. The field check prints nothing at Stop, because
+what a Stop hook says makes the model write a second message. (The pending-asks gate still speaks there when
+its switch is `on`, as today.) The hook also records the length of the message with and without its
+decisions, and whether it had the form, for a later measurement, and the titles of the numbered decisions
+this session has put.
 
 **At the next prompt,** whoever wrote it, the hook gives as `additionalContext`, once, and then clears:
 
 - the stored faults: what was missing, that the reader already has that message and it is not sent again,
   and that the next one carries the full form;
 - each question of this session that the panel closed since its last prompt, with the reader's words or the
-  reason, so the session that asked does not ask again or act on the old state;
-- at an owner-typed prompt after more than `away_hours`, that the reader is back after that long and the
-  next message is the program state.
+  reason, so the session that asked does not ask again or act on the old state. A question is of this
+  session when it is the same ask, by the gate's rule, as a decision this session has put; `--by` is not
+  read for this;
+- at an owner-typed prompt after more than `away_hours`, and only when the harness settings select this
+  style, that the reader is back after that long and the next message is the program state.
 
-With nothing to say it prints nothing.
+With nothing to say it prints nothing. `observe` silences only the faults; `off` and `0` silence all three.
 
 **At session start** (all four sources) `panel.py session-start` prints, only when there is something to
 say: a problem in the settings file; the settings that differ from the defaults, the labels first; and each
 open panel that covers the session's folder, with its title, path, link and number of open questions. It
-stops at 600 characters, in that order, and says what it left out. A panel covers a session when the
-session's working folder is one of the panel's folders or lies below one; a linked git worktree counts as
-its main checkout, by the reading that `anchor_inject.py` already has. Paths are compared after
-normalisation, without case where the system ignores it. `SESSION_WORKFLOW_REPORT_FORM=0` turns this arm off
-too.
+stops at 600 characters, in that order, and says what it left out. A panel whose `panel.json` is lost or
+cannot be read is named here. `SESSION_WORKFLOW_REPORT_FORM=0` turns this arm off too.
 
 **The pending-asks gate.** Three changes, all in what counts as an ask and when it leaves:
 
@@ -303,8 +316,10 @@ too.
   sentence of the last field that starts with `Decision N` or `Decisão N` repeats that item and is no ask of
   its own.
 - An ask that a covering panel also holds, by the gate's own rule for the same ask, is open or closed as the
-  panel says. A closing in the panel takes off only asks recorded before it. While the panel holds the ask
-  open, a closing line in a message does not take it off, and the event says so.
+  panel says. A closing in the panel takes off only asks recorded before it. Times are compared as instants.
+  While the panel holds the ask open, a closing line in a message does not take it off, the event says so,
+  and the advice names `answer` and `withdraw` for it instead of the closing lines. A question opened again
+  returns its ask to the list.
 - After `away_hours` without an owner-typed prompt every ask is owed a line again. That each is owed in full
   goes away, because the program state explains at most `full_decisions` of them when a panel holds the
   others.
@@ -313,22 +328,26 @@ A ledger written by 0.34.0 is read as it is.
 
 This change also carries what the wiring needs to stay true: the new entry in `hooks.json` and its
 description, the new row of the root README's Hooks table and its count of entry points, and the plugin
-README's entry on the gate.
+README's entry on the gate. The new switch is named in the new row and in a list item of its own, never
+beside the gate's switch, since one row or item holds one default.
 
 **Acceptance criterion:** the three gate test modules pass, with only the cases on the text owed in full
-rewritten; new cases show a fault given once at the next prompt and never at Stop, no fault given after a
-right message, a quiet hook for a message without the form, for `SESSION_WORKFLOW_REPORT_FORM=0` and for
-`check` set to `"off"`, a decision without "you" or "should I" kept as an ask, an ask closed in the panel
-leaving the list and told once to the session that asked, a later ask with nearly the same words kept, and
-the session-start line for a covered folder, a worktree beside it, an uncovered folder and renamed fields
-with three panels; `check_gate_claims.py` and `test_release_docs_agree.py` pass.
+rewritten and their rigs setting `SESSION_WORKFLOW_REPORT_FORM=0`, since the new cases have a rig of their
+own; new cases show a fault given once at the next prompt and never at Stop, no fault given after a right
+message, a quiet hook for a message without the form, for a reader back after a day who did not choose the
+style, for `SESSION_WORKFLOW_REPORT_FORM=0` and for `check` set to `"off"`, a decision without "you" or
+"should I" kept as an ask, an ask closed in the panel leaving the list and told once to the session that
+asked, a later ask with nearly the same words kept, and the session-start line for a covered folder, a
+worktree beside it, an uncovered folder and renamed fields with three panels; `check_gate_claims.py` and
+`test_release_docs_agree.py` pass.
 
 ### §4 The closing report, and what a design lists
 
 `plugins/session-workflow/skills/reader-reports/references/closing-report.md` is the template. Its first
 screen has the four fields. The sections after it, in order, each left out when empty:
 
-1. what changes for the reader, one row per change, with an example;
+1. what was promised and whether it was delivered, one row per change, with what it changes for the reader
+   and an example;
 2. what went wrong, and what prevents it from happening again;
 3. how it was checked, and what was not;
 4. what was left out;
@@ -372,20 +391,24 @@ the reader. It holds this table, word for word:
   into that sentence.
 - **Decisions** is a numbered list, or `None`: what holds work now, then what leaves a risk open, then the
   oldest (kept). A new decision is explained once: the question in bold, two to four sentences of context,
-  then options, recommendation and what happens if it waits, in up to 700 characters. An approval, or an act
-  only the reader can do, needs no options, and "no recommendation" is allowed (kept).
+  then options, recommendation with its reason and what happens if it waits, in up to 700 characters. It
+  needs no fixed words: the number is what marks it. An approval, or an act only the reader can do, needs no
+  options, and "no recommendation" is allowed (kept).
 - Later messages give it one line, `Still open (since <date>): <the ask>? <recommendation>`, up to 200
-  characters, with any deadline (kept). It is closed once, by `Answered (<the ask>): "<the reader's words>"`
-  or `Withdrawn (<the ask>): <reason>`, in the same field (kept). The Portuguese labels stay.
+  characters, with any deadline, and a place only if it is a document or a link (kept). No count replaces a
+  line (kept). It is closed once, in the ask's own words, by `Answered (<the ask>): "<the reader's words>"`
+  or `Withdrawn (<the ask>): <reason>`, in the same field (kept); in a reply without fields the closing line
+  stands alone. The Portuguese labels stay, and other languages use the English ones (kept). Each ask and
+  each of the three lines stands on its own line, outside tables, quotations and code blocks (kept).
 - With a panel, at most three new decisions are explained in one message: those that hold work or leave a
   risk open. Each other one takes a line with its recommendation, and its full text is on the panel. Without
   a panel all of them are explained.
 - A decision that waits in another session takes one line, without a number: the ask, the recommendation,
   any deadline and where to answer. `None` is not written while one waits.
 - A decision whose yes takes away or moves something the reader sees says so in the decision itself.
-- A technical choice takes one line, `I chose ...`, once (kept). It is never used for money, privacy, a
-  public act, a deletion, a standing rule of the reader, or anything against what they had decided: these
-  are decisions.
+- A technical choice that is hard to undo or visible to the reader takes one line, `I chose ...`, once, when
+  it is made (kept). It is never used for money, privacy, a public act, a deletion, a standing rule of the
+  reader, or anything against what they had decided: these are decisions.
 - **Next** says what happens now. **Ask** appears only when a decision is open and puts one question that
   names it: `Decision 1: ...?`, never the number alone (kept). It appears even when a next-step box shows
   the question.
@@ -396,8 +419,9 @@ the reader. It holds this table, word for word:
 - With a panel, the message ends with its link, or its path when it has none. A code or label coined in the
   session never stands alone, with a panel or without (kept); without one, a word the reader may not know is
   explained where it is used.
-- After more than a day without the reader, the next message is the program state, read from the branches,
-  pull requests and runs, and from the panel or, without one, the session's anchor (kept).
+- After more than a day, by the clock, since the reader's last message, not counting the one just received,
+  the next message is the program state, read from the branches, pull requests and runs, and from the panel
+  or, without one, the session's anchor, the file that keeps its state (kept).
 - When the host wants its next-step tool first, the message is written once, after it (kept).
 - Settings given at session start replace these names and numbers.
 
@@ -406,8 +430,11 @@ Two examples close the style: a turn reply with one new decision, and a notice i
 **What it takes away from 0.34.0,** listed in the CHANGELOG in these words: replies without labels; the
 700-character limit of a turn reply, now 900, and the 900 of a decision, now 700; every open decision in
 full after a day away; the numbers and names of a check in the message when a pull request or a report holds
-them. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence, and any
-other sentence that lost its rule is either put back or added to this list and to the maintainer's.
+them; the fixed question forms (`Should I ...?`); a next-step box as the only place of the final question,
+which Ask now repeats; a closing report only when asked, which now comes with each series; and the program
+state when a series closes, which that report replaces. A reviewer who did not write the style compares it
+with the 0.34.0 text sentence by sentence, and any other sentence that lost its rule is either put back or
+added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
 paragraph and "Optional output style"), the plugin README ("Output style", placed before the list of
@@ -450,9 +477,9 @@ that finding and no other.
      setting;
   2. with it, a small fix and "what is X?" come in the right form, in English, with no panel and no word
      about keel, convoy or a coordinating session;
-  3. session A starts two days of work with four decisions, one of them without "you" or "should I": the
-     panel is at the documented path, the message ends with that path, and the four are on the panel and on
-     the gate's list;
+  3. session A plans two days of work as two pull requests, with four decisions, one of them without "you"
+     or "should I": the panel is at the documented path, the message ends with that path, and the four are
+     on the panel and on the gate's list;
   4. A ends; B answers one of A's questions while C records another: both are kept, there is one panel, the
      question is closed with the reader's words, and A, resumed, is told once;
   5. with the stored time of the last owner prompt moved back 25 hours, the message is the program state and
@@ -470,15 +497,49 @@ that finding and no other.
 
 ## Pre-mortem certification
 
-- **Reviewer:**
-- **Verdict:** not yet certified
-- **Certification artifact:**
-- **Date:**
-- **Reviewed against:**
-- **Post-fold coherence:**
-- **Failure modes considered & folded in:**
+- **Reviewer:** pre-mortem-review@0.28.0, two subagents that did not write the spec, one for each round
+- **Verdict:** CONDITIONAL-CERTIFY (the six conditions, FM-17 to FM-22, discharged by the Operator, 2026-12-27)
+- **Operator:** the build session of this series, on the maintainer's approval of the design
+- **Verdict source:** blind-round
+- **State reviewed:** as-design
+- **Base:** 106003f
+- **Certification artifact:** `docs/specs/2026-12-27-reader-reports.premortem-r2.md`; the first round is saved beside it
+- **Date:** 2026-12-27
+- **Reviewed against:** `106003f`
+- **Post-fold coherence:** the operator read the whole text again after each fold and compared it with the approved
+  design; the rules of 0.34.0 that the second round found missing are back or listed, and the ones the
+  design had already told the maintainer are named in §5
+- **Failure modes considered & folded in:** FM-1 to FM-16 (round 1), FM-17 to FM-28 (round 2)
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
+| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:226` | yes |
+| FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:161` | yes |
+| FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:157` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:297` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:285` | yes |
+| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:182` | yes |
+| FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:113` | yes |
+| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:194` | yes |
+| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:236` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:462` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
+| FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:24` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:280` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:298` | yes |
+| FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:155` | yes |
+| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:174` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:398` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:266` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:319` | yes |
+| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:203` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
+| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:209` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:480` | yes |
