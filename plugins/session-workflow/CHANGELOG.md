@@ -35,6 +35,12 @@ tagged.
   `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
   choices behind the panel. The new `reader-reports` skill says when a panel is due, who
   changes it and who sends it; its trigger dataset ships unmeasured. Nothing was taken out.
+- **A session starts with the panels of its folder.** A new SessionStart entry,
+  `panel.py session-start`, says in at most 600 characters what is wrong in the settings
+  file, which settings differ from the defaults, which panels are lost, and the title, page,
+  link and number of open questions of each open panel that covers the folder, a linked
+  worktree included. It is on by default, silent with nothing to say, and
+  `SESSION_WORKFLOW_REPORT_FORM=0` turns it off. Nothing was taken out.
 
 ## [0.34.0] - 2026-12-26
 

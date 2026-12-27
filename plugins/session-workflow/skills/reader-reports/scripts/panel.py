@@ -10,6 +10,7 @@
     panel.py sent NAME IDENTIFIER LINK
     panel.py source NAME FILE|none
     panel.py close NAME
+    panel.py session-start            the SessionStart hook: its payload on stdin
 
 A panel is a folder `<panel.root>/<name>/`: panel.json (written only here, under a lock),
 panel.md (the sections, edited by the sessions), index.html (the page) and reports/.
@@ -1076,6 +1077,80 @@ def _close(args: argparse.Namespace, settings: dict) -> str:
     return f'close {args.name}: {folder} is closed'
 
 
+# ---------------------------------------------------------------- session start
+
+START_LIMIT = 600  # characters of what a session start adds to the context
+CHECK_ENV = 'SESSION_WORKFLOW_REPORT_FORM'
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 3].rstrip() + '...'
+
+
+def _changed(settings: dict, defaults: dict, prefix: str = '') -> Iterator[tuple[str, str]]:
+    """Each setting that is not at its default, in the order of DEFAULTS: the labels first."""
+    for key, default in defaults.items():
+        value = settings[key]
+        if isinstance(default, dict):
+            yield from _changed(value, default, f'{prefix}{key}.')
+        elif value != default:
+            shown = ', '.join(value) if isinstance(value, list) else value
+            yield prefix + key, shown if isinstance(shown, str) else json.dumps(shown)
+
+
+def _start_lines(cwd: str) -> list[tuple[str, str]]:
+    """(name, line) of each thing a session in `cwd` is told, the most important first."""
+    settings, problems = report_form.load_settings(cwd)
+    defaults = {**report_form.DEFAULTS}
+    # The default root follows the environment, which DEFAULTS read when it was imported.
+    defaults['panel'] = {**defaults['panel'], 'root': report_form._panel_root()}
+    lines = [('a problem in the settings', _cut(problem, 250)) for problem in problems]
+    for name, value in _changed(settings, defaults):
+        lines.append((name, _cut(f'Reader reports setting {name}: {value}', 250)))
+    for path in unreadable(settings):
+        name = Path(path).parent.name
+        lines.append((f'panel {name}', f'{path} is lost or cannot be read: tell the reader.'))
+    for panel in covering(cwd, settings):
+        waiting = len(_open_questions(panel))
+        held = f'{waiting} open question{"" if waiting == 1 else "s"}'
+        if panel['source'] is not None:
+            held = f'its questions are in {panel["source"]}'
+        page = Path(panel['dir']) / 'index.html'
+        line = f'Panel {panel["name"]}, "{_cut(panel["title"], 80)}": {held}; page {page}; '
+        lines.append((f'panel {panel["name"]}', line + (panel['link'] or 'no link')))
+    return lines
+
+
+def _start_text(lines: list[tuple[str, str]]) -> str:
+    """As many whole lines as fit, and the names of the others."""
+    text = '\n'.join(line for _, line in lines)
+    count = len(lines)
+    while len(text) > START_LIMIT:
+        count -= 1
+        left = ', '.join(name for name, _ in lines[count:])
+        if len(left) > 200:
+            left = f'{len(lines) - count} more lines'
+        tail = f'Left out: {left}. `panel.py show` lists the panels.'
+        text = '\n'.join([*(line for _, line in lines[:count]), tail])
+    return text
+
+
+def _session_start() -> int:
+    """The SessionStart hook. It prints nothing when there is nothing to say, and nothing when
+    something fails: a hook must not break a session."""
+    try:
+        if os.environ.get(CHECK_ENV) == '0':
+            return 0
+        payload = json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))
+        text = _start_text(_start_lines(payload['cwd']))
+        if text:
+            given = {'hookEventName': 'SessionStart', 'additionalContext': text}
+            print(json.dumps({'hookSpecificOutput': given}, ensure_ascii=False))
+    except Exception:
+        return 0
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='panel.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -1114,6 +1189,7 @@ def _parser() -> argparse.ArgumentParser:
     command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
     command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
     command('close', _close, 'end a panel', 'NAME')
+    command('session-start', None, 'the SessionStart hook: its payload on stdin')
     return parser
 
 
@@ -1122,6 +1198,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     args = _parser().parse_args(argv)
+    if args.command == 'session-start':
+        return _session_start()
     settings, _ = report_form.load_settings()
     try:
         print(args.run(args, settings))

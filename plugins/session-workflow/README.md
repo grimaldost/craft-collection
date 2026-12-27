@@ -224,6 +224,12 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   plugin-MCP call so this nudge had something to read; the transcript already
   carried that, so the nudge reads it directly and the second write path is
   gone.
+- **SessionStart (startup/resume/clear/compact)** — the reader reports: a problem in their
+  settings file; the settings that differ from the defaults, the labels first; each panel
+  whose `panel.json` is lost or cannot be read; and each open panel that covers the
+  session's folder, with its title, page, link and number of open questions. It stops at 600
+  characters and names what it left out. With nothing to say it prints nothing. On by
+  default; `SESSION_WORKFLOW_REPORT_FORM=0` turns it off.
 - **UserPromptSubmit / Stop** — pending-asks gate: an open ask is owed a line once a round,
   until a line closes it. At every stop the hook reads `last_assistant_message` (never the
   transcript, which may lag) and records the sentences that ask the operator for a decision,

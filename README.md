@@ -73,11 +73,11 @@ travelling `record.yaml` / `report.md` pair.
 `llm-signature`, `tool-feedback`, `feedback-triage`, `compaction-survival`, and
 `reader-reports`; the `/anchor` command; a live `scan_toolkit.py` inventory; the headless
 skill-eval engine in `scripts/`; a selectable `step-digest` output style; and
-twelve hook entry points (see the Hooks table and the plugin README): control-anchor
+thirteen hook entry points (see the Hooks table and the plugin README): control-anchor
 re-injection, a stale skill-body check, an anchor-size warning that also records
 each anchor's owner session, a feedback-debt nudge, the series guard, the
-governance-change notice and the owner-acts gate, and the pending-asks gate, which
-runs in observe mode.
+governance-change notice, the owner-acts gate and the session-start line of the reader
+reports, and the pending-asks gate, which runs in observe mode.
 
 **humblepowers** — skills `choosing-tools`, `skill-authoring`, `brainstorming`,
 `test-driven-development`, `systematic-debugging`,
@@ -130,6 +130,7 @@ Opt-outs (and `=on` or `=deny` for an observe-mode hook) go in the `env` block o
 | session-workflow | Feedback-debt nudge: one line of context on the next owner-typed prompt, never a block (UserPromptSubmit; silent unless a feedback-targets file resolves) | on | `SESSION_WORKFLOW_FEEDBACK_NUDGE=0` |
 | session-workflow | Pending-asks gate: keeps the open asks and starts a new round on an owner-typed prompt (UserPromptSubmit) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off |
 | session-workflow | Pending-asks gate: records the open asks the final message left out, until an `Answered` or `Withdrawn` line closes each; with `=on`, names them as additionalContext (Stop) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off, the same switch |
+| session-workflow | Reader reports: names a problem in their settings, the settings that differ from the defaults and each open panel that covers the folder, in at most 600 characters (SessionStart). The same switch rules the check of a report's four fields, which has no entry of its own | on | `SESSION_WORKFLOW_REPORT_FORM=0` |
 | session-workflow | Series guard: records the repository of a PR a `gh pr create` printed (PostToolUse on Bash/PowerShell) | on | `SESSION_WORKFLOW_SERIES_GUARD=0`; `=observe` logs without denying |
 | session-workflow | Series guard: denies a second `gh pr create` in one repository and session unless it carries `KEEL_SERIES=<series file or spec>` or `KEEL_SERIES=none:<reason>`; a Bash command that opens with a `cd` out of the session's start folder is only logged, because most of the calls it matched had not moved the folder (PreToolUse on Bash/PowerShell) | on; the `cd` rule observes | `SESSION_WORKFLOW_SERIES_GUARD=0`, the same switch, for both rules; `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the `cd` rule refuse, `=0` turns it off alone |
 | session-workflow | Governance-change notice: records the hash of the governed `CLAUDE.md` once per session, so a compact or resume keeps the old baseline (SessionStart) | on | `SESSION_WORKFLOW_GOVERNANCE_NOTICE=0` |
