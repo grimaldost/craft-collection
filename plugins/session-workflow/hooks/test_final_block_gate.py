@@ -136,11 +136,12 @@ def test_a_missing_background_key_still_advises():
         assert gate.handle_stop(_stop(NO_ASK, background=None)) is not None
 
 
-def test_prompt_submit_resets_the_ledger():
+def test_an_owner_prompt_keeps_the_ledger():
+    # An answer in the prompt closes nothing: only an `Answered` or `Withdrawn` line does.
     with _fresh_state():
         gate.handle_stop(_stop(ASK))
         gate.handle_prompt_submit({'session_id': SESSION, 'prompt': 'sim, pode apagar'})
-        assert gate.handle_stop(_stop(NO_ASK)) is None
+        assert 'apagar os seis itens' in _context(gate.handle_stop(_stop(NO_ASK)))
 
 
 def test_observe_mode_records_without_output():
@@ -205,12 +206,14 @@ def test_a_synthetic_prompt_keeps_the_ledger():
             assert 'apagar os seis itens' in _context(gate.handle_stop(_stop(NO_ASK)))
 
 
-def test_an_owner_prompt_after_a_notification_still_resets():
+def test_an_owner_prompt_after_a_notification_starts_a_new_round():
     with _fresh_state():
         gate.handle_stop(_stop(ASK))
+        assert gate.handle_stop(_stop(NO_ASK)) is not None
         gate.handle_prompt_submit({'session_id': SESSION, 'prompt': TASK_NOTIFICATION})
+        assert gate.handle_stop(_stop(NO_ASK)) is None, 'a notification starts no round'
         gate.handle_prompt_submit({'session_id': SESSION, 'prompt': 'pode seguir'})
-        assert gate.handle_stop(_stop(NO_ASK)) is None
+        assert 'apagar os seis itens' in _context(gate.handle_stop(_stop(NO_ASK)))
 
 
 class _BrokenStdout(io.StringIO):
@@ -383,7 +386,7 @@ def test_hooks_json_wires_the_gate_without_the_wrap_up_entry():
 if __name__ == '__main__':
     test_the_switch_values()
     test_a_synthetic_prompt_keeps_the_ledger()
-    test_an_owner_prompt_after_a_notification_still_resets()
+    test_an_owner_prompt_after_a_notification_starts_a_new_round()
     test_an_ask_is_marked_advised_only_after_the_advice_was_written()
     test_subprocess_on_advises_once_across_a_task_notification()
     test_subprocess_default_prints_nothing_and_records_the_would_be_advice()
@@ -397,7 +400,7 @@ if __name__ == '__main__':
     test_a_restated_ask_is_not_advised()
     test_background_tasks_defer_the_advice_but_keep_the_ledger()
     test_a_missing_background_key_still_advises()
-    test_prompt_submit_resets_the_ledger()
+    test_an_owner_prompt_keeps_the_ledger()
     test_observe_mode_records_without_output()
     test_an_empty_final_message_never_advises()
     test_waits_on_subagents_and_ci_are_not_asks()

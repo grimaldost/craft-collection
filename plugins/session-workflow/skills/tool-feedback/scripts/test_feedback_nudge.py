@@ -662,44 +662,58 @@ def _context(out: str) -> str:
     return block['hookSpecificOutput']['additionalContext']
 
 
-def test_stale_body_names_both_versions_and_the_fix():
+# The whole notice for one stale skill, compaction-survival, with 0.24.4 installed.
+STALE_LINE = (
+    'Stale skill bodies (installed session-workflow 0.24.4): compaction-survival. '
+    'Invoke one again before its next use.'
+)
+
+
+def test_stale_body_notice_is_one_short_line_naming_the_plugin_and_every_skill():
+    """Five stale skills, loaded out of alphabetical order: all are named, in that order."""
+    loaded = (
+        'tool-feedback',
+        'compaction-survival',
+        'toolkit-awareness',
+        'review-panel',
+        'context-handoff',
+    )
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _install_registry(root, {'session-workflow': '0.24.4'})
         transcript = _write_records(
             root / 't.jsonl',
-            [
-                _skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'compaction-survival')),
-                _skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'tool-feedback')),
-            ],
+            [_skill_load(_cache_base(root, 'session-workflow', '0.21.0', s)) for s in loaded],
         )
         rc, out = _stale_run(transcript)
     assert rc == 0, out
     out.encode('ascii')  # raises -> non-ASCII on stdout (cp1252 hazard)
-    context = _context(out)
-    lines = context.splitlines()
-    assert len(lines) == 1, f'one line per plugin, got {lines}'
-    line = lines[0]
-    for want in ('session-workflow', '0.21.0', '0.24.4', 'compaction-survival', 'tool-feedback'):
-        assert want in line, (want, line)
-    assert 'again' in line and 'anchor' in line, f'the fix is not named: {line}'
+    assert _context(out) == (
+        'Stale skill bodies (installed session-workflow 0.24.4): compaction-survival, '
+        'context-handoff, review-panel, tool-feedback, toolkit-awareness. '
+        'Invoke one again before its next use.'
+    )
 
 
-def test_stale_body_notice_asks_a_reload_before_the_next_use_not_every_skill_now():
+def test_stale_body_lines_of_two_plugins_never_read_alike():
+    """One line per plugin. Two plugins at the same installed version, each with a stale skill
+    of the same name, get two lines that differ by the plugin's name."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        _install_registry(root, {'session-workflow': '0.24.4'})
+        _install_registry(root, {'session-workflow': '0.24.4', 'humblepowers': '0.24.4'})
         transcript = _write_records(
             root / 't.jsonl',
-            [_skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'tool-feedback'))],
+            [
+                _skill_load(_cache_base(root, 'session-workflow', '0.21.0', 'compaction-survival')),
+                _skill_load(_cache_base(root, 'humblepowers', '0.17.0', 'compaction-survival')),
+            ],
         )
         rc, out = _stale_run(transcript)
     assert rc == 0, out
-    line = _context(out)
-    assert 'before its next use' in line, line
-    assert 'decisions already taken stand' in line, line
-    assert 'again' in line and 'anchor' in line, line
-    assert 'Invoke each skill' not in line, line
+    assert _context(out).splitlines() == [
+        STALE_LINE.replace('session-workflow', 'humblepowers'),
+        STALE_LINE,
+    ]
 
 
 def test_stale_body_same_version_is_silent():
@@ -725,7 +739,7 @@ def test_stale_body_a_later_reload_clears_the_warning():
         assert _stale_run(cleared) == (0, ''), 'a reload at the installed version must clear'
         back = _write_records(root / 'b.jsonl', [_skill_load(new), _skill_load(old)])
         rc, out = _stale_run(back)
-        assert rc == 0 and '0.21.0' in _context(out), 'the LAST load decides'
+        assert rc == 0 and _context(out) == STALE_LINE, 'the LAST load decides'
 
 
 def test_stale_body_reattached_bodies_count_as_loads():
@@ -736,7 +750,7 @@ def test_stale_body_reattached_bodies_count_as_loads():
         new = _cache_base(root, 'session-workflow', '0.24.4', 'compaction-survival')
         stale = _write_records(root / 'a.jsonl', [_reattached(old)])
         rc, out = _stale_run(stale)
-        assert rc == 0 and '0.21.0' in _context(out), 'a re-served body is in context too'
+        assert rc == 0 and _context(out) == STALE_LINE, 'a re-served body is in context too'
         fresh = _write_records(root / 'b.jsonl', [_skill_load(old), _reattached(new)])
         assert _stale_run(fresh) == (0, '')
 
@@ -749,7 +763,7 @@ def test_stale_body_bom_and_crlf_tolerated():
         transcript = root / 't.jsonl'
         transcript.write_bytes(b'\xef\xbb\xbf' + json.dumps(load).encode('utf-8') + b'\r\n')
         rc, out = _stale_run(transcript)
-    assert rc == 0 and '0.21.0' in _context(out), 'a BOM on the first line hid the load'
+    assert rc == 0 and _context(out) == STALE_LINE, 'a BOM on the first line hid the load'
 
 
 def test_parse_skill_base_accepts_both_separators():
@@ -1045,7 +1059,7 @@ def test_stale_body_large_transcript_stays_fast():
         start = time.thread_time()
         rc, out = _stale_run(transcript)
         cpu = time.thread_time() - start
-    assert rc == 0 and '0.21.0' in _context(out), out
+    assert rc == 0 and _context(out) == STALE_LINE, out
     assert cpu < 5.0, f'{size} bytes took {cpu:.2f} s of CPU'
 
 
@@ -1095,8 +1109,8 @@ def main() -> int:
     test_the_filter_fails_open_when_no_repo_resolves()
     test_a_session_of_only_unregistered_skills_owes_nothing()
     test_a_registered_skill_beside_an_unregistered_one_still_nudges()
-    test_stale_body_names_both_versions_and_the_fix()
-    test_stale_body_notice_asks_a_reload_before_the_next_use_not_every_skill_now()
+    test_stale_body_notice_is_one_short_line_naming_the_plugin_and_every_skill()
+    test_stale_body_lines_of_two_plugins_never_read_alike()
     test_stale_body_same_version_is_silent()
     test_stale_body_a_later_reload_clears_the_warning()
     test_stale_body_reattached_bodies_count_as_loads()

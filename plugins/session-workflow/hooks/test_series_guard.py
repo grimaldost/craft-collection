@@ -90,7 +90,17 @@ class Box:
         )
         return proc
 
-    def pre(self, command: str, cwd: Path, tool: str = 'Bash', session: str = SESSION, mode=None):
+    def pre(
+        self,
+        command: str,
+        cwd: Path,
+        tool: str = 'Bash',
+        session: str = SESSION,
+        mode=None,
+        start: Path | None = None,
+    ):
+        """`start` is the folder the session began in, when it is not `cwd`: a leading `cd`
+        that stays inside it is not refused, so the series rule decides."""
         payload = {
             'session_id': session,
             'hook_event_name': 'PreToolUse',
@@ -98,6 +108,10 @@ class Box:
             'tool_name': tool,
             'tool_input': {'command': command},
         }
+        if start is not None:
+            transcript = self.root / 'transcript.jsonl'
+            transcript.write_text(json.dumps({'cwd': str(start)}) + '\n', encoding='utf-8')
+            payload['transcript_path'] = str(transcript)
         return self.run('--pre-tool-use', payload, mode)
 
     def post(
@@ -358,9 +372,9 @@ def test_keel_series_relative_path_resolves_against_the_cd_directory():
         (target / 'plan' / 'series.toml').write_text('[series]\n', encoding='utf-8')
         b.created('gh pr create -R o/r', target)
         cmd = f'cd {target.as_posix()} && KEEL_SERIES=plan/series.toml gh pr create --fill'
-        assert decision(b.pre(cmd, other)) == 'allow'
+        assert decision(b.pre(cmd, other, start=b.root)) == 'allow'
         bad = f'cd {target.as_posix()} && KEEL_SERIES=plan/missing.toml gh pr create --fill'
-        assert decision(b.pre(bad, other)) == 'deny'
+        assert decision(b.pre(bad, other, start=b.root)) == 'deny'
 
 
 def test_keel_series_powershell_backslash_path_resolves_on_any_host():
@@ -383,9 +397,12 @@ def test_bash_cd_into_the_checkout_from_another_repo_is_denied():
         other = b.repo('stack', 'https://github.com/me/stack.git')
         target = b.repo('or', 'https://github.com/o/r.git')
         b.created('gh pr create -R o/r', target)
-        assert decision(b.pre(f'cd {target.as_posix()} && gh pr create --fill', other)) == 'deny'
-        assert decision(b.pre(f'cd "{target}"; gh pr create --fill', other)) == 'deny'
-        assert decision(b.pre(f'cd {target.as_posix()}\ngh pr create --fill', other)) == 'deny'
+        for cmd in (
+            f'cd {target.as_posix()} && gh pr create --fill',
+            f'cd "{target}"; gh pr create --fill',
+            f'cd {target.as_posix()}\ngh pr create --fill',
+        ):
+            assert decision(b.pre(cmd, other, start=b.root)) == 'deny', cmd
 
 
 def test_powershell_cd_quoted_into_the_checkout_is_denied():
@@ -439,7 +456,7 @@ def test_relative_cd_resolves_against_the_payload_cwd():
         other = b.repo('stack', 'https://github.com/me/stack.git')
         target = b.repo('or', 'https://github.com/o/r.git')
         b.created('gh pr create -R o/r', target)
-        assert decision(b.pre('cd ../or && gh pr create --fill', other)) == 'deny'
+        assert decision(b.pre('cd ../or && gh pr create --fill', other, start=b.root)) == 'deny'
         cmd = 'Set-Location ..\\or; gh pr create --fill'
         assert decision(b.pre(cmd, other, tool='PowerShell')) == 'deny'
 
@@ -450,9 +467,10 @@ def test_git_bash_and_home_paths_are_translated():
         target = b.repo('home/or', 'https://github.com/o/r.git')
         b.created('gh pr create -R o/r', target)
         if os.name == 'nt':
-            assert decision(b.pre(f'cd {msys(target)} && gh pr create', other)) == 'deny'
-        assert decision(b.pre('cd ~/or && gh pr create', other)) == 'deny'
-        assert decision(b.pre('cd ~; cd or; gh pr create', other)) == 'deny'
+            cmd = f'cd {msys(target)} && gh pr create'
+            assert decision(b.pre(cmd, other, start=b.root)) == 'deny'
+        for cmd in ('cd ~/or && gh pr create', 'cd ~; cd or; gh pr create'):
+            assert decision(b.pre(cmd, other, start=b.root)) == 'deny', cmd
 
 
 def test_a_directory_with_no_origin_is_not_keyed():

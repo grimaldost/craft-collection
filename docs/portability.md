@@ -64,7 +64,8 @@ runtime needed:
   argument). It snapshots the run's control anchor to `.claude/anchors/`.
 - **step-digest** (`plugins/session-workflow/output-styles/step-digest.md`) —
   paste or reference it as a standing instruction ("communicate per this
-  file"); it defines the lean-narration + end-of-turn digest contract.
+  file"); it defines the lean narration, the five forms of a closing message and
+  the lines that keep a decision open or close it.
 
 ## Measurement scope (read before claiming parity)
 

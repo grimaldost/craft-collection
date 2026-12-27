@@ -11,14 +11,27 @@ user environment variable on a generic go-on ("pode seguir com as
 recomendacoes"). A prose rule against it was in context and lost at the moment of
 choice; this hook is the mechanism.
 
-How. The UserPromptSubmit arm records, per session, the text of the latest
-owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
+How. The UserPromptSubmit arm records, per session, the first 20,000 characters of the
+latest owner-typed prompt (`prompt_kind.py`; a task notification, subagent hand-back or
 peer message leaves the record as it was, and so does a prompt an adapter on another
 harness marks as its own, `toolframe.prompt_origin` `adapter`) under the plugin's data
 directory. A payload whose `toolframe` origin is none of `harness`, `command` and
-`adapter` clears the record instead, so an authorization never outlives a prompt the
-gate could not read, and logs the origin received (never the prompt). The
-PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
+`adapter`, or is `harness` or `command` with a prompt that is not text, clears the record
+instead and logs the origin received (never the prompt), and so does a prompt that holds a
+marker of such a message in its first 500 characters without opening with it, since the
+owner may be quoting one (`_unread_reason`; a marker inside a reminder block counts too); a
+prompt that cannot be stored makes the record unreadable in place (`_write_record`) and is
+logged too. An earlier authorization still stands after a newer prompt in these cases:
+
+- every way to change the record fails, or the payload names no session: the log line has
+  `cleared` false, and a Claude Code payload with no session leaves no line;
+- this arm does not start, is killed at the 10 s hooks.json gives it, or gets an input it
+  cannot decode; no line says so;
+- the owner's prompt opens with a quoted marker, so it reads as the harness's, or a Claude
+  Code payload's prompt is missing or not text; no line either;
+- two prompt hooks of one session finish out of order: the older prompt can be the one kept.
+
+The PreToolUse arm, on Bash, PowerShell, Edit, Write, MultiEdit and NotebookEdit,
 finds four families of act:
 
 1. a write to the governed `CLAUDE.md`, `settings.json` or `settings.local.json`
@@ -56,12 +69,12 @@ not run, since nothing it finds could change that verdict. Only when the 0.31.0 
 verdict is allow (no act, or every act authorized or only logged) does this reader run,
 for NEW_READER_BUDGET seconds and never past HOOK_CEILING seconds from this module's load,
 and its acts that the 0.31.0 reader did not find are decided within the same deadline. It
-checks the deadline between units of work (`_checkpoint` says what a unit is and the longest
-one measured). When it raises, or the deadline passes before its acts are decided, the
-failure is logged and the 0.31.0 reader's allow stands: the time this reader takes can only
-end in the verdict 0.31.0 gives. `shell_acts`, which harness-kit's owner-acts pack calls,
-returns the acts of both readers. If the copy is missing or does not load, this reader goes
-on alone, under the same deadline, and the log says so.
+checks the deadline between units of work (`_checkpoint` says what a unit is and the bound
+the tests hold between two checks). When it raises, or the deadline passes before its acts
+are decided, the failure is logged and the 0.31.0 reader's allow stands: the time this reader
+takes can only end in the verdict 0.31.0 gives. `shell_acts` returns the acts of both readers;
+the hook does not call it for a shell command. If the copy is missing or does not load, this
+reader goes on alone, under the same deadline, and the log says so.
 
 The rule (`authorizing_sentence`). A matched act is allowed only when one sentence
 of the recorded prompt names its object (family 1: the file's name; family 2:
@@ -98,8 +111,11 @@ Gate: `SESSION_WORKFLOW_OWNER_ACTS_GATE`. Unset: on (an exact trigger). `observe
 every decision is logged and nothing is denied. `0`: off, nothing is read or
 written. Every decision on a matched act (allow, deny, observe) appends one line
 to `owner-acts-gate/log.ndjson` in the plugin's data directory; the line names the
-family and its key (path, plugin id, variable name, git key), never a value; a reader
-that fails or runs out of time appends one line naming the reader and the exception's
+family and its key (path, plugin id, variable name, git key) and, for an allowed act, only
+the words of the owner's sentence that name the object (`_logged_names`), never a value,
+with one exception: an option's value that the reader takes for the name, as in
+`setx /p <password> ...`. The session's record, under `prompts/`, holds the prompt itself. A
+reader that fails or runs out of time appends one line naming the reader and the exception's
 type. Output is UTF-8 whatever the console codepage and whatever the characters (a lone
 surrogate is written as its escape). Every path exits 0 and a failure prints nothing: a
 hook must not break a session.
@@ -109,6 +125,7 @@ from __future__ import annotations
 
 import bisect
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -127,9 +144,15 @@ _STARTED = _clock()  # the hook process's start, as near as this module can see 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from governed_home import GOVERNED_FILES, governed_home
-    from prompt_kind import is_owner_typed
+    from prompt_kind import (
+        SYNTHETIC_HEAD_CHARS,
+        SYNTHETIC_MARKERS,
+        SYNTHETIC_PREFIXES,
+        is_owner_typed,
+    )
 except Exception:  # a partial install fails open: the hook does nothing at all
-    GOVERNED_FILES = ()
+    GOVERNED_FILES = SYNTHETIC_MARKERS = SYNTHETIC_PREFIXES = ()
+    SYNTHETIC_HEAD_CHARS = 0
 
     def governed_home(environ=None):  # type: ignore[no-redef]
         raise RuntimeError('governed_home.py is missing')
@@ -138,7 +161,9 @@ except Exception:  # a partial install fails open: the hook does nothing at all
         return False
 
 
-try:  # the payload form of the rule; without it no prompt is recorded, so nothing is authorized
+# Each stand-in below acts only when `prompt_kind` loads without that name (a copy older than
+# this file). With the module missing, the block above has already turned the whole gate off.
+try:  # the payload form of the rule; without it no prompt is recorded, an earlier record stays
     from prompt_kind import is_owner_typed_payload
 except Exception:
 
@@ -146,7 +171,7 @@ except Exception:
         return False
 
 
-try:  # the prompt origin; without it any payload with the key clears the record (fails closed)
+try:  # the prompt origin; without it any payload with the key clears the record
     from prompt_kind import UNRECOGNIZED_ORIGIN, read_prompt_origin
 except Exception:
     UNRECOGNIZED_ORIGIN = 'unrecognized'
@@ -1286,10 +1311,10 @@ def shell_acts(
     then those of the 0.31.0 reader's that are not among them (by family and key). When this
     reader raises or runs out of time, the failure is logged and the 0.31.0 reader's acts
     stand alone. When the frozen copy is missing or does not load, this reader goes on alone
-    and the log says so (`_frozen_reader`). harness-kit's owner-acts pack calls this and
-    authorizes the acts itself; the hook does not call it for a shell command, but decides
-    in two steps with the same two readers (`_decide_shell`), running this reader only where
-    the 0.31.0 reader's verdict is allow.
+    and the log says so (`_frozen_reader`). `tool_acts` calls this for a shell call, and the
+    tests call it directly; the hook calls `tool_acts` only for a file call. For a shell
+    command it decides in two steps with the same two readers (`_decide_shell`), running this
+    reader only where the 0.31.0 reader's verdict is allow.
     """
     if depth != 0 or not isinstance(command, str):
         return read_shell_acts(command, shell, cwd, depth)
@@ -1330,9 +1355,22 @@ def _checkpoint() -> None:
     deciding one of the new reader's own acts. A unit's time grows with the input and, for
     a word that expands the home path many times, with that path's length; the intervals
     measured on one laptop are in the 0.31.2 entry of the CHANGELOG.
-    `test_owner_acts_gate.py` holds the interval under 0.5 s at 256 KB for each pass, and under
-    0.3 s in `_family_tokens` on three quoted arguments of 8 MB and in four passes over a
-    command of 500,000 words.
+
+    What `test_owner_acts_gate.py` holds between two checks is an amount of work, on the inputs
+    it builds, and one CPU time for what a loop count does not see:
+
+    - at most 8 * CHECK_EVERY loop iterations of Python code (`_WORK_PER_CHECK`), leaving out
+      three walks that count as one unit (`_ONE_UNIT_PASSES`): on one input per pass, of 256 KB
+      (16 KB for a deep path; the read of `path names` may stop at its deadline before the
+      input ends), in `test_every_pass_of_the_new_reader_checks_its_deadline_often`; on 131,072
+      items (one run of 8 MB), in
+      `test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work`; and on a
+      wrapper's argument of up to 220 KB, in
+      `test_a_wrapped_word_with_git_config_repeated_is_searched_in_linear_time`;
+    - at most SEARCH_WINDOW characters and the reach past them in one windowed search, with a
+      check before each, in `test_the_windowed_searches_check_the_deadline_once_per_window`;
+    - at most 0.5 s of this thread's CPU time (`_GAP_LIMIT`), in the first and the third test
+      named above: a call into C goes round no Python loop.
     """
     if _deadline is not None and _clock() >= _deadline:
         raise ReaderTimeoutError
@@ -1371,9 +1409,8 @@ def _frozen_reader():
     """The 0.31.0 gate, a frozen copy loaded once from the file beside this one, or None.
 
     It is loaded by its path, never through `sys.path`, so the copy that runs is this
-    folder's whichever folder imported this module (the hook, or harness-kit's pack). A
-    copy that is missing or does not load is logged once per process, and the gate goes
-    on with the new reader alone.
+    folder's, wherever this module is imported from. A copy that is missing or does not load
+    is logged once per process, and the gate goes on with the new reader alone.
 
     Once loaded, the copy's `_same_path` is replaced (`_text_same_path`): a pair in which
     either path is a UNC or device path (`_remote_or_device`) is compared by its normalized
@@ -1684,60 +1721,103 @@ def _state_dir() -> Path:
 
 
 def _safe_session(session_id: object) -> str:
-    return re.sub(r'[^A-Za-z0-9._-]', '_', str(session_id or 'unknown'))[:80]
+    """The session's file name: the id itself when it can be one (every Claude Code id is a
+    UUID), otherwise the id altered and cut, `~` and a short hash of the whole id, so that two
+    ids do not share a record. No unaltered id holds a `~`. Two unaltered ids that differ only
+    in case still share a file where the file system ignores case; `_read_record` takes only
+    the session's own."""
+    text = str(session_id or 'unknown')
+    safe = re.sub(r'[^A-Za-z0-9._-]', '_', text)[:80]
+    if safe == text:
+        return safe
+    digest = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
+    return f'{safe}~{digest[:16]}'
 
 
 def prompt_path(session_id: object) -> Path:
     return _state_dir() / 'prompts' / f'{_safe_session(session_id)}.json'
 
 
-def record_prompt(session_id: object, prompt: str) -> None:
-    path = prompt_path(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
-    record = {
-        'session_id': str(session_id),
-        'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-        'prompt': prompt[:MAX_PROMPT_CHARS],
-    }
-    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
-    os.replace(tmp, path)
+REPLACE_ATTEMPTS = 3
+REPLACE_RETRY_S = 0.05
 
 
-CLEAR_ATTEMPTS = 3
-CLEAR_RETRY_S = 0.05
+class _Written(NamedTuple):
+    error: str | None  # the type of the exception that kept the record from being replaced
+    cleared: bool  # no earlier authorization is left on record
 
 
-def clear_prompt(session_id: object, origin: str) -> bool:
-    """Replace the session's record with one that holds no prompt, so nothing stays authorized
-    until the next recognized prompt, and keep the origin received for the refusal's text.
+def _write_record(session_id: object, prompt: str | None, why: str | None = None) -> _Written:
+    """Replace the session's record with `prompt`, or, when that fails, leave no prompt on record.
 
-    A reader holding the record open on Windows makes the replace fail for a moment, and a
-    record left in place keeps an authorization the owner may have just withdrawn, so the
-    replace is tried `CLEAR_ATTEMPTS` times. True when the record was replaced."""
+    A record left in place keeps an authorization the owner may have just withdrawn. On Windows
+    a process that holds it open makes the replace fail, whatever sharing it opened it with, so
+    the replace is tried `REPLACE_ATTEMPTS` times and then the record is voided in place
+    (`_void_record`). `why` says why a prompt was discarded (`discarded`), for the refusal.
+    """
     path = prompt_path(session_id)
     tmp = path.with_suffix(f'.{os.getpid()}.tmp')
-    record = {
+    empty = {
         'session_id': str(session_id),
         'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'prompt': None,
-        'discarded_origin': origin,
     }
+    if why is not None:
+        empty['discarded'] = why
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(_json_text(record), encoding='utf-8')
-    except OSError:
-        return False
-    for attempt in range(CLEAR_ATTEMPTS):
+        tmp.write_text(_json_text({**empty, 'prompt': prompt}), encoding='utf-8')
+        _replace(tmp, path)
+        return _Written(None, True)
+    except Exception as exc:  # whatever stopped it, the earlier record must not stand
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        return _Written(type(exc).__name__, _void_record(path, _json_text(empty)))
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    for attempt in range(REPLACE_ATTEMPTS):
         try:
             os.replace(tmp, path)
-            return True
+            return
         except OSError:
-            if attempt + 1 < CLEAR_ATTEMPTS:
-                time.sleep(CLEAR_RETRY_S)
-    with contextlib.suppress(OSError):
-        tmp.unlink()
+            if attempt + 1 == REPLACE_ATTEMPTS:
+                raise
+            time.sleep(REPLACE_RETRY_S)
+
+
+def _void_record(path: Path, empty: str) -> bool:
+    """Make the record at `path` hold no prompt without replacing the file: write `empty` over
+    it, else truncate it, else delete it. False when all three fail and the record stands.
+
+    Measured on Windows (2026-12-26): a reader that opened the record with Python's `open`,
+    which shares writes and not deletion, makes the replace and the delete fail and lets the
+    write and the truncation through; one that shares deletion and not writes lets only the
+    delete through; one that shares neither stops all of them."""
+    for change in (
+        lambda: path.write_text(empty, encoding='utf-8'),
+        lambda: os.truncate(path, 0),
+        path.unlink,
+    ):
+        try:
+            change()
+            return True
+        except (FileNotFoundError, NotADirectoryError):
+            return True  # there is no record
+        except OSError:
+            continue
     return False
+
+
+def record_prompt(session_id: object, prompt: str) -> _Written:
+    """Store the owner's latest prompt as the session's record."""
+    return _write_record(session_id, prompt[:MAX_PROMPT_CHARS])
+
+
+def clear_prompt(session_id: object, why: str | None = None) -> bool:
+    """Leave no prompt on the session's record, so nothing stays authorized until the next
+    recognized prompt. False when the earlier record could not be changed and still stands."""
+    return _write_record(session_id, None, why).cleared
 
 
 def _read_record(session_id: object) -> dict | None:
@@ -1745,7 +1825,8 @@ def _read_record(session_id: object) -> dict | None:
         data = json.loads(prompt_path(session_id).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    own = isinstance(data, dict) and data.get('session_id') == str(session_id)
+    return data if own else None
 
 
 def recorded_prompt(session_id: object) -> str | None:
@@ -1754,14 +1835,14 @@ def recorded_prompt(session_id: object) -> str | None:
     return prompt if isinstance(prompt, str) else None
 
 
-def discarded_origin(session_id: object) -> str | None:
-    """The origin of the prompt that cleared the session's record, or None when the record
-    holds a prompt or none was cleared."""
+def discarded(session_id: object) -> str | None:
+    """What was wrong with the prompt that cleared the session's record: its origin, as
+    `origin_shown` writes it, or `QUOTED`. None when the record holds a prompt or says nothing."""
     data = _read_record(session_id)
     if data is None or data.get('prompt') is not None:
         return None
-    origin = data.get('discarded_origin')
-    return origin if isinstance(origin, str) else None
+    why = data.get('discarded')
+    return why if isinstance(why, str) else None
 
 
 MAX_ORIGIN_CHARS = 60
@@ -1769,15 +1850,18 @@ MAX_ORIGIN_CHARS = 60
 
 def origin_shown(payload: dict) -> str:
     """The prompt origin a payload carries, as one short line for the log and the refusal:
-    the value as JSON text, `(missing)`, or `(toolframe is <type>)`; never the prompt."""
-    extension = payload.get('toolframe')
+    the value as JSON text, `(missing)`, `(toolframe is <type>)`, or `(no toolframe)` for a
+    Claude Code payload; never the prompt."""
+    if 'toolframe' not in payload:
+        return '(no toolframe)'
+    extension = payload['toolframe']
     if not isinstance(extension, dict):
         return f'(toolframe is {type(extension).__name__})'
     if 'prompt_origin' not in extension:
         return '(missing)'
     value = extension['prompt_origin']
     try:
-        text = json.dumps(value, ensure_ascii=False)
+        text = json.dumps(value)  # ASCII: every control and line separator is escaped
     except (TypeError, ValueError, RecursionError):
         text = f'({type(value).__name__})'
     return text[:MAX_ORIGIN_CHARS]
@@ -1821,32 +1905,82 @@ def append_logs(entries: list[dict]) -> None:
 
 
 def handle_prompt_submit(payload: dict) -> None:
-    """Record the owner's latest prompt. A prompt whose `toolframe` origin is not recognized
-    (`prompt_kind.read_prompt_origin`) clears the record instead, since it may be the owner
-    withdrawing an authorization, and leaves one log line with the origin received."""
+    """Record the owner's latest prompt. A prompt the gate cannot read clears the record
+    instead, since it may be the owner withdrawing an authorization, and one that cannot be
+    stored leaves no earlier one on record (`_write_record`); each leaves one log line."""
     current = mode()
     if current == 'off':
         return
     session_id = payload.get('session_id')
-    if not session_id:
-        return
-    if read_prompt_origin(payload) == UNRECOGNIZED_ORIGIN:
-        origin = origin_shown(payload)
-        cleared = clear_prompt(session_id, origin)
-        append_log(
-            {
-                'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
-                'session_id': str(session_id),
-                'event': 'prompt-discarded',
-                'origin': origin,
-                'cleared': cleared,
-                'mode': current,
-            }
-        )
-        return
+    origin = read_prompt_origin(payload)
     prompt = payload.get('prompt')
+    unread = _unread_reason(origin, prompt)
+    if not session_id:
+        # No record to write or clear: from another harness, a prompt that would have done
+        # either leaves its line.
+        if origin is not None and (unread or is_owner_typed_payload(payload)):
+            why = unread or 'no session_id'
+            _log_prompt(
+                '', 'prompt-discarded', current, False, origin=origin_shown(payload), why=why
+            )
+        return
+    if unread:
+        shown = origin_shown(payload)
+        # The refusal names the origin only when the origin is what was wrong.
+        why = shown if origin == UNRECOGNIZED_ORIGIN else unread if unread == QUOTED else None
+        cleared = clear_prompt(session_id, why)
+        _log_prompt(session_id, 'prompt-discarded', current, cleared, origin=shown, why=unread)
+        return
     if isinstance(prompt, str) and is_owner_typed_payload(payload):
-        record_prompt(session_id, prompt)
+        written = record_prompt(session_id, prompt)
+        if written.error is not None:
+            _log_prompt(
+                session_id, 'prompt-not-stored', current, written.cleared, error=written.error
+            )
+
+
+# What a prompt from Claude Code itself opens with, after its reminder blocks. The last one is a
+# heading that Claude Code put before the `Background` marker of two spawned sessions; the one
+# before it stands ahead of a peer message in the cases of `test_prompt_kind.py`.
+_HARNESS_OPENINGS = (
+    *SYNTHETIC_PREFIXES,
+    *SYNTHETIC_MARKERS,
+    'A message from a peer session follows.',
+    'Task (from the session that started this one)',
+)
+QUOTED = 'a marker does not open the prompt'
+
+
+def _unread_reason(origin: str | None, prompt: object) -> str | None:
+    """Why the gate cannot tell whether a prompt is the owner's, or None when it can. A marker
+    or a prefix of `prompt_kind` near the start that does not open the prompt may be the owner
+    quoting a message (`is_owner_typed` looks for a prefix only at the start)."""
+    if origin == UNRECOGNIZED_ORIGIN:
+        return 'origin not recognized'
+    if origin in ('harness', 'command') and not isinstance(prompt, str):
+        return 'prompt is not text'
+    if origin != 'adapter' and isinstance(prompt, str):
+        body = _REMINDER.sub('', prompt).strip()
+        head = body[:SYNTHETIC_HEAD_CHARS]
+        marked = not is_owner_typed(prompt) or any(p in head for p in SYNTHETIC_PREFIXES)
+        if marked and body and not body.startswith(_HARNESS_OPENINGS):
+            return QUOTED
+    return None
+
+
+def _log_prompt(session_id: object, event: str, current: str, cleared: bool, **extra: str) -> None:
+    """One log line on a prompt that was not recorded; never the prompt. `cleared` false means
+    an earlier authorization may still stand."""
+    append_log(
+        {
+            'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'session_id': str(session_id),
+            'event': event,
+            **extra,
+            'cleared': cleared,
+            'mode': current,
+        }
+    )
 
 
 def _safe_key(key: str | None) -> bool:
@@ -1873,21 +2007,28 @@ def example_for(act: Act) -> str:
     return EXAMPLES[act.family]
 
 
-def deny_reason(denied: list[Act], discarded: str | None = None) -> str:
-    """The refusal's text. `discarded` is the origin of a prompt that cleared the record
-    (`discarded_origin`): the text then says the owner's latest prompt was not read, instead
-    of saying it names no act, and that retyping it does not help."""
+def deny_reason(denied: list[Act], why_discarded: str | None = None) -> str:
+    """The refusal's text. `why_discarded` says what was wrong with a prompt that cleared the
+    record (`discarded`): the text then says the owner's latest prompt was not read, instead of
+    saying it names no act, and whether typing the sentence again helps."""
     families = sorted({a.family for a in denied})
     acts = '; '.join(a.summary for a in denied)
-    if discarded is None:
+    if why_discarded is None:
         why = (
             ", an act only the owner authorizes, and no sentence of the owner's latest "
             'prompt names it with an act verb. A general go-ahead does not cover it.'
         )
+    elif why_discarded == QUOTED:
+        why = (
+            ', an act only the owner authorizes, and no owner prompt is on record: the latest '
+            'prompt held a message of another session or a notice, so the gate did not read it '
+            'and dropped any earlier authorization. The owner should repeat the authorization '
+            'in a prompt without it.'
+        )
     else:
         why = (
             ', an act only the owner authorizes, and no owner prompt is on record: the latest '
-            f'prompt came with the prompt origin {discarded}, and only a prompt whose origin is '
+            f'prompt came with the prompt origin {why_discarded}, and only a prompt whose origin is '
             "exactly `harness` or `command` is read as the owner's, so it was set aside and "
             'any earlier authorization dropped. Retyping the sentence does not help while the '
             'adapter sends that origin; tell the owner.'
@@ -1904,6 +2045,21 @@ def deny_reason(denied: list[Act], discarded: str | None = None) -> str:
         + '.',
     ]
     return ' '.join(lines)
+
+
+# Where a name itself holds a value: a URL's user and password, and `=` with what follows it.
+_VALUE_IN_NAME = re.compile(r'(?<=://)[^/]*@|=.*', re.S)
+
+
+def _logged_names(act: Act, sentence: str | None) -> dict[str, str | None]:
+    """The log line's `key`, and as its `sentence` only the words that name the act's object:
+    what stands before or after them may be a value the owner typed."""
+    names = {'key': act.key, 'sentence': None}
+    if sentence:
+        norm = fold(sentence).strip()
+        start, end = _object_spans(act, norm, sentence)[0]
+        names['sentence'] = norm[start:end]
+    return {k: v and _VALUE_IN_NAME.sub('', v) for k, v in names.items()}
 
 
 class _Decisions:
@@ -1947,11 +2103,10 @@ class _Decisions:
                     'tool': self.tool_name,
                     'family': act.family,
                     'arm': act.arm,
-                    'key': act.key,
+                    **_logged_names(act, sentence),
                     'decision': decision,
                     'would': would,
                     'mode': self.mode,
-                    'sentence': sentence,
                     'recorded_prompt': prompt is not None,
                 }
             )
@@ -2087,7 +2242,7 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
             'hookEventName': 'PreToolUse',
             'permissionDecision': 'deny',
             'permissionDecisionReason': deny_reason(
-                denied, discarded_origin(decisions.session_id) if decisions.session_id else None
+                denied, discarded(decisions.session_id) if decisions.session_id else None
             ),
         }
     }

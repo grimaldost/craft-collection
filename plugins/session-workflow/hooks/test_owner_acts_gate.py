@@ -19,6 +19,7 @@ Stdlib-runnable: `python plugins/session-workflow/hooks/test_owner_acts_gate.py`
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import itertools
 import json
@@ -229,7 +230,7 @@ def test_a_sentence_naming_the_claude_md_edit_allows_only_the_edit():
         _denied(box.bash('setx FOO 1'))
         entries = box.log()
         assert [e['decision'] for e in entries] == ['allow', 'deny', 'deny'], entries
-        assert entries[0]['sentence'] == 'pode editar o CLAUDE.md', entries[0]
+        assert entries[0]['sentence'] == 'claude.md', entries[0]
 
 
 def test_negated_conditional_purpose_and_question_sentences_deny_the_edit():
@@ -537,7 +538,45 @@ def test_a_unicode_owner_prompt_is_read_as_utf8():
     with tmp:
         box.prompt('pode definir a vari\u00e1vel de ambiente FOO \u2192 1')
         _allowed_silently(box.bash('setx FOO 1'))
-        assert box.log()[0]['sentence'].startswith('pode definir a vari\u00e1vel'), box.log()
+        assert box.log()[0]['sentence'] == 'variavel de ambiente', box.log()
+
+
+def test_the_log_never_holds_a_value_typed_beside_the_name_of_the_act():
+    """The owner's sentence, and the command, may hold the value of the variable or of the git
+    key: before the name, after it, or inside the word the reader takes for the name."""
+    typed = 'S3gr3do-123'
+    calls = (
+        (f'pode definir a vari\u00e1vel PROBE_KEY com o valor {typed}', f'setx PROBE_KEY {typed}'),
+        (f'grave {typed} em PROBE_KEY', f'setx PROBE_KEY {typed}'),
+        (f'grave {typed} na vari\u00e1vel de ambiente PROBE_KEY', f'setx PROBE_KEY {typed}'),
+        (f'defina PROBE_KEY={typed}', f'setx PROBE_KEY={typed}'),
+        (
+            f'altere o git config: http.extraHeader com {typed}',
+            f'git config --global http.extraHeader {typed}',
+        ),
+        (
+            'pode alterar o git config',
+            f'git config --global url.https://u:{typed}@example.com/.insteadOf x',
+        ),
+        (
+            f'pode adicionar https://u:{typed}@example.com/m no claude plugin',
+            f'claude plugin marketplace add https://u:{typed}@example.com/m',
+        ),
+        (f'adicione {typed} no CLAUDE.md, no fim do arquivo', None),
+    )
+    for sentence, command in calls:
+        for mode in (None, 'observe'):
+            tmp, box = _sandbox(mode=mode, inproc=True)
+            with tmp:
+                box.prompt(sentence)
+                act = (box.bash, command) if command else (box.edit, box.home / 'CLAUDE.md')
+                _allowed_silently(act[0](act[1]))  # the line carries what authorized it
+                box.prompt(GO_ON)
+                act[0](act[1])  # denied, or observed: the line carries the act alone
+                assert [e['would'] for e in box.log()] == ['allow', 'deny'], box.log()
+                assert box.log()[0]['sentence'], box.log()
+                kept = json.dumps(box.log(), ensure_ascii=False)
+                assert typed.lower() not in kept.lower(), kept
 
 
 def test_a_deny_with_a_character_outside_cp1252_reaches_a_cp1252_stdout():
@@ -1622,8 +1661,9 @@ _PLUGIN_OK = 'pode atualizar o claude plugin.'
 
 def _hook(box: Sandbox, command: str) -> subprocess.CompletedProcess:
     """The hook's PreToolUse arm on a Bash command, in this process, outside `Sandbox.run`:
-    harness-kit's owner-acts pack replays the calls made through `Sandbox.run` with its own
-    reading, which runs the new reader again and decides without the hook's deadline."""
+    the replay that compares the hook with its run through the opencode adapter sends the
+    calls made through `Sandbox.run` to the hook again (`scripts/test_parity_seams.py`), as a
+    new process, where the readers and the clock that these tests put in place are absent."""
     return _pre_tool_use_inproc(box, command)
 
 
@@ -1853,8 +1893,7 @@ def test_the_0_31_0_reader_compares_unc_and_device_paths_as_text():
     limit of its own, so `ls //192.0.2.1/x/CLAUDE.md` after `git config --global user.name foo`
     took the hook past its 10 s and the git config act went undecided (2026-11-22
     verification). The copy's bytes do not change; the gate replaces its loaded `_same_path`.
-    Direct `shell_acts` and `_frozen_acts` calls only, no hook: harness-kit's owner-acts pack
-    replays this module's tests and counts the hook runs it skips."""
+    Direct `shell_acts` and `_frozen_acts` calls only, no hook."""
     measured = 'git config --global user.name foo\nls //192.0.2.1/x/CLAUDE.md'
     assert gate._frozen_reader() is not None, 'the gate did not load the frozen reader'
     with tempfile.TemporaryDirectory() as folder, _no_remote_resolve() as remote:
@@ -2192,6 +2231,54 @@ def test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape():
         assert [(e['key'], e['decision']) for e in box.log()] == [
             (key, 'deny') for _, _, key in cases
         ], box.log()
+
+
+def test_a_lone_surrogate_in_a_prompt_does_not_keep_the_earlier_authorization():
+    """The record of such a prompt could not be encoded: the write raised, main() swallowed it
+    and the earlier prompt went on authorizing."""
+    revoking = 'n\u00e3o edite mais o CLAUDE.md \ud83d'
+    tmp, box = _sandbox()
+    with tmp:
+        box.prompt('pode editar o CLAUDE.md')
+        _allowed_silently(box.edit_claude_md())
+        box.prompt(revoking)
+        _denied(box.edit_claude_md())
+        box.prompt('pode editar o CLAUDE.md \ud83d')
+        _allowed_silently(box.edit_claude_md())
+
+
+def _write_to_a_full_disk(self, *args, **kwargs):
+    raise OSError(errno.ENOSPC, 'no space left')
+
+
+def _replace_a_held_file(source, target):
+    raise PermissionError(errno.EACCES, 'held open by another process')
+
+
+def test_a_prompt_that_cannot_be_stored_does_not_keep_the_earlier_authorization():
+    """With the temporary file's write or the replace failing, the earlier prompt went on
+    authorizing; the record is now made unreadable in place, and one log line says so."""
+    revoking = 'n\u00e3o edite mais o CLAUDE.md'
+    for owner, name, failure, error in (
+        (Path, 'write_text', _write_to_a_full_disk, 'OSError'),
+        (os, 'replace', _replace_a_held_file, 'PermissionError'),
+    ):
+        tmp, box = _sandbox(inproc=True)
+        with tmp:
+            box.prompt('pode editar o CLAUDE.md')
+            _allowed_silently(box.edit_claude_md())
+            saved = getattr(owner, name)
+            setattr(owner, name, failure)
+            try:
+                box.prompt(revoking)
+            finally:
+                setattr(owner, name, saved)
+            _denied(box.edit_claude_md())
+            (line,) = [e for e in box.log() if 'event' in e]
+            assert line['event'] == 'prompt-not-stored' and line['cleared'] is True, line
+            assert line['error'] == error and 'edite' not in json.dumps(line), line
+            box.prompt('pode editar o CLAUDE.md')
+            _allowed_silently(box.edit_claude_md())
 
 
 class _WordCopies:
@@ -2657,6 +2744,7 @@ if __name__ == '__main__':
     test_a_shell_write_to_a_governed_file_is_observed_not_denied()
     test_no_recorded_owner_prompt_denies()
     test_a_unicode_owner_prompt_is_read_as_utf8()
+    test_the_log_never_holds_a_value_typed_beside_the_name_of_the_act()
     test_a_deny_with_a_character_outside_cp1252_reaches_a_cp1252_stdout()
     test_a_cli_call_without_a_flag_dispatches_on_the_event_name()
     test_acts_found_in_commands()
@@ -2701,6 +2789,8 @@ if __name__ == '__main__':
     test_the_longest_passes_check_the_deadline_within_a_bounded_amount_of_work()
     test_the_windowed_searches_check_the_deadline_once_per_window()
     test_a_lone_surrogate_in_a_denied_key_is_written_as_an_escape()
+    test_a_lone_surrogate_in_a_prompt_does_not_keep_the_earlier_authorization()
+    test_a_prompt_that_cannot_be_stored_does_not_keep_the_earlier_authorization()
     test_long_words_are_denied_in_work_linear_in_their_length()
     test_unclosed_setenvironmentvariable_calls_are_denied_in_work_linear_in_their_number()
     test_every_pass_of_the_new_reader_checks_its_deadline_often()
