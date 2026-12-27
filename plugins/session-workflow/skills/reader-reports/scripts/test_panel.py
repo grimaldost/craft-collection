@@ -1117,6 +1117,193 @@ def test_output_is_utf8_whatever_the_console_code_page():
         assert title in done.stdout.decode('utf-8')
 
 
+# ---------------------------------------------------------------- refused inputs and states
+
+
+def test_every_command_says_what_is_wrong_with_the_settings_file():
+    with home() as h:
+        h.open()
+        settings = h.tmp / '.claude/reader-reports.json'
+        for content, named in (
+            (settings.read_text(encoding='utf-8')[:-1] + ',}', 'is not JSON'),
+            ('{"panel": {"rot": "x"}}', 'panel.rot'),
+        ):
+            write(settings, content)
+            code, _, err = run('show')
+            assert code == 0 and named in err and str(settings) in err, (code, err)
+
+
+def test_a_panel_json_with_a_wrong_value_is_refused_by_every_command():
+    def entry(data):
+        return data['questions'][0]
+
+    def answered(data, **over):
+        entry(data).update(state='answered', answer='yes', closed_at='2026-12-27T00:00:00Z')
+        entry(data).update(over)
+
+    edits = {
+        'state': lambda d: entry(d).update(state='Open'),
+        'n-text': lambda d: entry(d).update(n='1'),
+        'n-twice': lambda d: d['questions'].append(dict(entry(d))),
+        'at': lambda d: entry(d).update(at=5),
+        'closed-at': lambda d: answered(d, closed_at=None),
+        'answer': lambda d: answered(d, answer=None),
+        'history': lambda d: entry(d).update(history=None),
+        'no-name': lambda d: entry(d)['question'].pop('name'),
+        'folder': lambda d: d.update(folders=['a\0b']),
+        'title': lambda d: d.update(title=3),
+        'closed': lambda d: d.update(closed='no'),
+        'sent': lambda d: d.update(sent={}),
+        'surrogate': lambda d: d.update(title='\ud800'),
+    }
+    with home() as h:
+        h.open()
+        h.ask()
+        path = h.root / 'pilot/panel.json'
+        good = h.panel()
+        question, words = h.file('q.json', QUESTION), h.file('w.txt', 'yes')
+        commands = (
+            ('show', 'pilot'),
+            ('page', 'pilot'),
+            ('close', 'pilot'),
+            ('ask', 'pilot', '--from', question, '--by', 'x'),
+            ('answer', 'pilot', 1, '--from', words, '--by', 'x'),
+            ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('sent', 'pilot', '0' * 12, 'https://example.com'),
+            ('source', 'pilot', 'none'),
+        )
+        for name, edit in edits.items():
+            data = json.loads(json.dumps(good))
+            edit(data)
+            path.write_text(json.dumps(data), encoding='utf-8')
+            before = path.read_bytes()
+            for command in commands:
+                assert str(path) in refused(2, *command), (name, command)
+            assert path.read_bytes() == before, name
+            assert panel.unreadable(h.settings()) == [str(path)], name
+
+
+def test_a_replace_that_is_never_allowed_fails_and_keeps_the_old_file():
+    def fail(target):
+        raise PermissionError(13, 'in use')
+
+    with home() as h:
+        h.open()
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        wait, panel.WAIT_S = panel.WAIT_S, 0.2
+        try:
+            with replacing(fail):
+                assert 'panel.json' in refused(2, 'close', 'pilot')
+        finally:
+            panel.WAIT_S = wait
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+
+
+def test_covering_waits_once_for_all_the_files_that_are_held():
+    real = Path.read_text
+
+    def held(path, *args, **kwargs):
+        if path.name == 'panel.json':
+            raise PermissionError(13, 'in use')
+        return real(path, *args, **kwargs)
+
+    with home() as h:
+        for number in range(4):
+            h.open(f'p{number}', folder=h.tmp / f'f{number}')
+        settings = h.settings()
+        Path.read_text = held
+        try:
+            start = time.monotonic()
+            assert panel.covering(h.tmp / 'f0', settings) == []
+            assert time.monotonic() - start < 2.5
+        finally:
+            Path.read_text = real
+
+
+def test_a_panel_with_an_impossible_folder_hides_no_other():
+    with home() as h:
+        h.open()
+        h.open('bad', folder=h.tmp / 'far')
+        data = h.panel('bad')
+        data['folders'] = ['a\0b']
+        write(h.root / 'bad/panel.json', json.dumps(data))
+        assert names(h, h.project) == ['pilot']
+        assert panel.unreadable(h.settings()) == [str(h.root / 'bad/panel.json')]
+
+
+def test_open_names_the_panels_it_could_not_read():
+    with home() as h:
+        h.open()
+        path = write(h.root / 'pilot/panel.json', '{')
+        code, out, err = run('open', 'again', '--title', 'T', '--folder', h.project)
+        assert code == 0 and str(path) in err and 'open again' in out, (code, out, err)
+
+
+def test_open_refuses_a_source_that_is_not_there_and_an_empty_folder():
+    with home() as h:
+        gone = h.tmp / 'gone.md'
+        args = ('open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert str(gone) in refused(2, *args, '--source', gone)
+        assert '--folder' in refused(2, 'open', 'pilot', '--title', 'T', '--folder', '')
+        assert not (h.root / 'pilot').exists()
+
+
+def test_an_option_labelled_none_is_a_bad_input():
+    with home() as h:
+        h.open()
+        options = [{'label': 'none', 'text': 'do nothing'}, {'label': 'b', 'text': 'B'}]
+        over = {**QUESTION, 'options': options}
+        over['recommendation'] = {'option': 'none', 'reason': 'cheap'}
+        path = h.file('q.json', over)
+        assert 'none' in refused(2, 'ask', 'pilot', '--from', path, '--by', 'x')
+
+
+def test_closing_and_reopening_print_the_name_of_the_question():
+    with home() as h:
+        h.open()
+        h.ask()
+        words = h.file('w.txt', 'keep')
+        for args in (
+            ('answer', 'pilot', 1, '--from', words, '--by', 'x'),
+            ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+        ):
+            out = ok(*args)
+            assert QUESTION['name'] in out and len(out.splitlines()) == 1, out
+
+
+def test_a_file_is_on_the_disk_before_it_replaces_the_old_one():
+    seen = []
+    real = os.fsync
+
+    def synced(descriptor):
+        seen.append('fsync')
+        real(descriptor)
+
+    with home() as h:
+        h.open()
+        os.fsync = synced
+        try:
+            with replacing(lambda target: seen.append('replace')):
+                ok('close', 'pilot')
+        finally:
+            os.fsync = real
+        assert seen == ['fsync', 'replace'], seen
+
+
+def test_a_fence_opens_and_closes_as_in_the_reading_of_a_message():
+    with home() as h:
+        register = (
+            '## Waiting\n\n```keel show Q7``` prints it\n\n## Now\n\n'
+            '````\n```\n## inside\n```\n````\n\n## Glossary\n\ny\n'
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        page, _ = rendered(h)
+        assert_in_order(page, '>Waiting</h2>', '>Now</h2>', '>Glossary</h2>')
+        assert '>inside</h2>' not in page and '## inside' in page
+
+
 # ---------------------------------------------------------------- the settings page
 
 

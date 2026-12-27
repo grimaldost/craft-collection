@@ -48,6 +48,7 @@ _OPTIONAL = ('deadline', 'risk', 'blocks', 'where')
 _CLOSING = ('state', 'answer', 'reason', 'closed_by', 'closed_at')
 _ENTRY = {'n', 'by', 'at', 'question', 'history', *_CLOSING}
 _PANEL = {'title', 'lang', 'folders', 'source', 'link', 'closed', 'questions', 'sent'}
+_STATES = ('open', 'answered', 'withdrawn')
 
 
 class PanelError(Exception):
@@ -100,9 +101,9 @@ def _root(settings: dict) -> Path:
 # ---------------------------------------------------------------- reading
 
 
-def _read_text(path: Path) -> str:
+def _read_text(path: Path, deadline: float | None = None) -> str:
     # Windows refuses an open for the instant in which the file is being replaced.
-    deadline = time.monotonic() + 1
+    deadline = deadline or time.monotonic() + 1
     while True:
         try:
             return path.read_text(encoding='utf-8-sig')
@@ -119,25 +120,48 @@ def _input(path: str | Path) -> str:
         raise PanelError(f'{path} cannot be read: {error}') from None
 
 
+def _is_entry(entry: object) -> bool:
+    if not (isinstance(entry, dict) and set(entry) >= _ENTRY):
+        return False
+    state = entry['state']
+    if state not in _STATES or type(entry['n']) is not int:
+        return False
+    if not (isinstance(entry['at'], str) and isinstance(entry['history'], list)):
+        return False
+    said = entry['answer' if state == 'answered' else 'reason']
+    if state != 'open' and not (isinstance(entry['closed_at'], str) and isinstance(said, str)):
+        return False
+    try:
+        _check_question(entry['question'], 'a question')
+    except PanelError:
+        return False
+    return True
+
+
 def _is_panel(data: object) -> bool:
+    """Whether every value the commands and the page read is one they can read."""
+    if not (isinstance(data, dict) and data.get('version') == 1 and set(data) >= _PANEL):
+        return False
+    folders, questions, sent = data['folders'], data['questions'], data['sent']
     return (
-        isinstance(data, dict)
-        and data.get('version') == 1
-        and set(data) >= _PANEL <= set(data)
-        and isinstance(data['folders'], list)
-        and all(isinstance(folder, str) for folder in data['folders'])
-        and isinstance(data['questions'], list)
-        and all(
-            isinstance(q, dict) and set(q) >= _ENTRY and isinstance(q['question'], dict)
-            for q in data['questions']
-        )
+        isinstance(data['title'], str)
+        and isinstance(data['lang'], str)
+        and isinstance(data['closed'], bool)
+        and all(data[key] is None or isinstance(data[key], str) for key in ('source', 'link'))
+        and (sent is None or (isinstance(sent, dict) and isinstance(sent.get('id'), str)))
+        and isinstance(folders, list)
+        and all(isinstance(folder, str) and '\0' not in folder for folder in folders)
+        and isinstance(questions, list)
+        and all(map(_is_entry, questions))
+        and len({entry['n'] for entry in questions}) == len(questions)
     )
 
 
-def _load(folder: Path) -> dict:
+def _load(folder: Path, deadline: float | None = None) -> dict:
     path = folder / 'panel.json'
     try:
-        data = json.loads(_read_text(path))
+        data = json.loads(_read_text(path, deadline))
+        json.dumps(data, ensure_ascii=False).encode('utf-8')  # no lone surrogate to show
     except (OSError, ValueError, RecursionError):
         data = None
     if not _is_panel(data):
@@ -163,6 +187,7 @@ def _scan(settings: dict) -> tuple[list[tuple[Path, dict]], list[str]]:
     except OSError:
         return [], [str(root)]
     found, lost = [], []
+    deadline = time.monotonic() + 1  # one wait for all, so a hook is never held long
     for folder in folders:
         if not _NAME.fullmatch(folder.name) or folder.name == _NOT_A_NAME:
             continue
@@ -170,7 +195,7 @@ def _scan(settings: dict) -> tuple[list[tuple[Path, dict]], list[str]]:
         if not os.path.lexists(path) and not os.path.lexists(folder / 'panel.md'):
             continue
         try:
-            found.append((folder, _load(folder)))
+            found.append((folder, _load(folder, deadline)))
         except PanelError:
             lost.append(str(path))
     return sorted(found, key=lambda each: _born(each[0])), lost
@@ -276,10 +301,18 @@ def _replace(source: Path, target: Path, deadline: float) -> None:
             time.sleep(0.02)
 
 
+def _save(path: Path, text: str) -> None:
+    """Write `text` and wait until the disk has it."""
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def _write(path: Path, text: str, deadline: float) -> None:
     temp = path.with_name(f'{path.name}.{uuid.uuid4().hex}.tmp')
     try:
-        temp.write_text(text, encoding='utf-8', newline='\n')
+        _save(temp, text)
         _replace(temp, path, deadline)
     except (OSError, ValueError) as error:
         raise _cannot_write(path, error) from None
@@ -349,6 +382,8 @@ def _check_question(question: object, what: str) -> None:
             _keys(option, ('label', 'text'), (), f'{what}: an option')
             _texts(option, ('label', 'text'), f'{what}: an option')
             labels.append(option['label'])
+        if 'none' in labels:
+            raise PanelError(f'{what}: "none" is what a recommendation says, not a label')
         if len(set(labels)) != len(labels):
             raise PanelError(f'{what}: two options have one label')
     recommendation = question['recommendation']
@@ -383,6 +418,10 @@ def _entry(panel: dict, number: int, is_open: bool) -> dict:
     if (entry['state'] == 'open') != is_open:
         raise RefusedError(f'question {number} is already {entry["state"]}')
     return entry
+
+
+def _name_of(entry: dict) -> str:
+    return ' '.join(entry['question']['name'].split())
 
 
 def _open_questions(panel: dict) -> list[dict]:
@@ -480,7 +519,6 @@ t.insertAdjacentText('afterend',' ('+s.replace('{n}',Math.floor(h<48?h:h/24))+')
 _INLINE = re.compile(
     r'`([^`]+)`|\[([^\[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*(?=\S)(.+?)(?<=\S)\*\*'
 )
-_FENCE = re.compile(r'\s*(```|~~~)')
 _HEADING = re.compile(r'(#{2,3})[ \t]+(.+)')
 _BULLET = re.compile(r'[-*+][ \t]+(.*)')
 _AS_TEXT = re.compile(r'\s|>|#|\d+[.)]\s|\|')  # what starts a block that is shown as it is
@@ -532,18 +570,9 @@ def _inline(text: str) -> str:
     return ''.join(out) + _esc(text[end:])
 
 
-def _fenced(lines: list[str]) -> Iterator[bool]:
-    """For each line, whether it belongs to a fenced block, its two fences included."""
-    fence = ''
-    for line in lines:
-        mark = _FENCE.match(line)
-        if fence:
-            yield True
-            if mark and mark[1] == fence:
-                fence = ''
-        else:
-            fence = mark[1] if mark else ''
-            yield bool(mark)
+def _fenced(lines: list[str]) -> list[bool]:
+    """For each line, whether it belongs to a fenced block, as a message is read."""
+    return [kept is not None for kept in report_form.fence_lines(lines)]
 
 
 def _is_table(lines: list[str], at: int) -> bool:
@@ -883,6 +912,10 @@ def _identifier(panel: dict, content: tuple[str, str | None]) -> str:
 def _open(args: argparse.Namespace, settings: dict) -> str:
     _check_name(args.name)
     title = ' '.join(_given(args.title, '--title').split())
+    if not all(map(_text, args.folder)):
+        raise PanelError('--folder may not be blank')
+    if args.source is not None:
+        _input(args.source)
     folders = [_main_checkout(os.path.abspath(folder)) for folder in args.folder]
     root = _root(settings)
     try:
@@ -907,6 +940,8 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
             if os.path.lexists(target / 'panel.md') and not os.path.lexists(target / 'panel.json'):
                 _find(settings, args.name)  # names the loss
             raise RefusedError(f'the name {args.name} is in use: {target}')
+        for path in _scan(settings)[1]:
+            print(f'panel.py: {path} cannot be read; it may cover this folder', file=sys.stderr)
         for folder in [] if args.also else folders:
             for other in covering(folder, settings):
                 raise RefusedError(
@@ -918,8 +953,8 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
         try:
             (temp / 'reports').mkdir(parents=True)
             sections = '\n'.join(f'## {heading}\n' for heading in words['sections'])
-            (temp / 'panel.md').write_text(sections, encoding='utf-8', newline='\n')
-            (temp / 'panel.json').write_text(_dump(panel), encoding='utf-8', newline='\n')
+            _save(temp / 'panel.md', sections)
+            _save(temp / 'panel.json', _dump(panel))
             (temp / 'panel.lock').touch()
             _replace(temp, target, deadline)
         except (OSError, ValueError) as error:
@@ -950,7 +985,7 @@ def _close_question(args: argparse.Namespace, settings: dict, state: str, **clos
         _keeps_questions(panel)
         entry = _entry(panel, args.number, is_open=True)
         entry.update(closing, state=state, closed_by=by, closed_at=_now())
-    return f'{args.command} {args.name}: question {args.number} is {state}'
+    return f'{args.command} {args.name}: question {args.number} is {state}: {_name_of(entry)}'
 
 
 def _answer(args: argparse.Namespace, settings: dict) -> str:
@@ -977,7 +1012,7 @@ def _reopen(args: argparse.Namespace, settings: dict) -> str:
             {**undone, 'reopened_by': by, 'reopened_at': _now(), 'reopen_reason': reason}
         )
         entry.update(dict.fromkeys(_CLOSING), state='open')
-    return f'reopen {args.name}: question {args.number} is open'
+    return f'reopen {args.name}: question {args.number} is open: {_name_of(entry)}'
 
 
 def _show(args: argparse.Namespace, settings: dict) -> str:
@@ -1122,7 +1157,9 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     args = _parser().parse_args(argv)
-    settings, _ = report_form.load_settings()
+    settings, problems = report_form.load_settings()
+    for problem in problems:
+        print(f'panel.py: {problem}', file=sys.stderr)
     try:
         print(args.run(args, settings))
     except PanelError as error:
