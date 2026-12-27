@@ -440,6 +440,8 @@ _PAGE_TEXT = {
             'Reports and documents',
             'Glossary',
         ),
+        'day': '%Y-%m-%d',
+        'moment': '%Y-%m-%d %H:%M',
         'rendered': 'Rendered',
         'hours': '{n} hours old, it may be behind',
         'days': '{n} days old, it may be behind',
@@ -448,7 +450,7 @@ _PAGE_TEXT = {
         'decided': 'What you already decided',
         'withdrawn': 'Withdrawn, no need of you',
         'empty': 'Nothing is written yet.',
-        'missing': 'Neither the source nor panel.md shows',
+        'missing': 'Missing from this page: {}. Neither the register nor the panel has them.',
         'since': 'Open since',
         'options': 'Options',
         'recommendation': 'Recommendation',
@@ -468,6 +470,8 @@ _PAGE_TEXT = {
             'Relat\u00f3rios e documentos',  # ascii-ok
             'Gloss\u00e1rio',  # ascii-ok
         ),
+        'day': '%d/%m/%Y',
+        'moment': '%d/%m/%Y, %H:%M',
         'rendered': 'Gerada em',
         'hours': 'feita h\u00e1 {n} horas, pode estar atrasada',  # ascii-ok
         'days': 'feita h\u00e1 {n} dias, pode estar atrasada',  # ascii-ok
@@ -476,7 +480,10 @@ _PAGE_TEXT = {
         'decided': 'O que voc\u00ea j\u00e1 decidiu',  # ascii-ok
         'withdrawn': 'Retiradas, sem precisar de voc\u00ea',  # ascii-ok
         'empty': 'Nada escrito ainda.',
-        'missing': 'Nem a fonte nem o panel.md mostram',
+        'missing': (
+            'Faltam nesta p\u00e1gina: {}. '  # ascii-ok
+            'Nem o registro nem o painel t\u00eam essas partes.'  # ascii-ok
+        ),
         'since': 'Aberta em',
         'options': 'Op\u00e7\u00f5es',  # ascii-ok
         'recommendation': 'Recomenda\u00e7\u00e3o',  # ascii-ok
@@ -499,7 +506,7 @@ overflow-x:clip;overflow-wrap:anywhere}
 main{max-width:980px;margin:auto;padding:24px 16px 64px}h1{font-size:30px;line-height:1.1;margin:0 0 4px}
 .when,.mute{color:var(--mute)}.when{margin:0 0 16px}
 nav{display:flex;flex-wrap:wrap;gap:4px 16px;border-block:1px solid var(--line);padding:8px 0}
-nav a{padding:6px 0}h2{font-size:22px;margin:36px 0 10px}h3{font-size:17px;margin:0 0 6px}
+nav{margin-bottom:16px}nav a{padding:6px 0}ul+h3{margin-top:20px}h2{font-size:22px;margin:36px 0 10px}h3{font-size:17px;margin:0 0 6px}
 a{color:inherit;text-underline-offset:3px}
 section.ask{background:var(--card);border-radius:8px;padding:14px 16px;margin:12px 0}
 section.ask p{margin:0 0 8px}ul{margin:0;padding-left:20px}.text{white-space:pre-wrap}
@@ -775,6 +782,14 @@ def _item(label: str, value: str) -> str:
     return f'<li><strong>{label}:</strong> {value}</li>'
 
 
+def _local(stamp: str, form: str) -> str:
+    """A UTC stamp of panel.json in the machine's own time zone, which is the reader's."""
+    try:
+        return datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone().strftime(form)
+    except (ValueError, OverflowError, OSError):
+        return stamp[:10]
+
+
 def _card(entry: dict, words: dict) -> str:
     question = entry['question']
     parts = []
@@ -796,7 +811,7 @@ def _card(entry: dict, words: dict) -> str:
             parts.append(_item(words[key], value))
     return (
         f'<section class="ask"><h3>{entry["n"]}. {_esc(question["name"])}</h3>\n'
-        f'<p><span class="mute">{words["since"]} {_esc(entry["at"][:10])}.</span> '
+        f'<p><span class="mute">{words["since"]} {_esc(_local(entry["at"], words["day"]))}.</span> '
         f'{_esc(question["context"])}</p>\n<ul>{"".join(parts)}</ul></section>'
     )
 
@@ -813,7 +828,7 @@ def _closed_list(entries: list[dict], state: str, words: dict) -> str:
         said = entry['answer'] if state == 'answered' else f'{words["reason"]}: {entry["reason"]}'
         items.append(
             f'<li><strong>{entry["n"]}. {_esc(entry["question"]["name"])}</strong> '
-            f'({_esc(entry["closed_at"][:10])})<div class="text">{_esc(said)}</div></li>'
+            f'({_esc(_local(entry["closed_at"], words["day"]))})<div class="text">{_esc(said)}</div></li>'
         )
     return f'<ul>{"".join(items)}</ul>' if items else ''
 
@@ -837,13 +852,18 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
     words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
     text, source = content
     before, sections = _split_sections(text.splitlines())
-    before = [line for line in before if not line.startswith('# ')]
+    before = [
+        line
+        for line, fenced in zip(before, _fenced(before), strict=True)
+        if fenced or not line.startswith('# ')
+    ]
     menu: list[str] = []
     body: list[str] = []
 
     def add(heading: str, content: str) -> None:
         anchor = f's{len(menu) + 1}'
-        menu.append(f'<a href="#{anchor}">{_inline(heading)}</a>')
+        label = re.sub(r'</?a\b[^>]*>', '', _inline(heading))  # no link inside a link
+        menu.append(f'<a href="#{anchor}">{label}</a>')
         body.append(f'<h2 id="{anchor}">{_inline(heading)}</h2>\n{content}')
 
     empty = f'<p class="mute">{words["empty"]}</p>'
@@ -881,12 +901,12 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
     written(sections[2:])
     missing = _missing(panel, content)
     if missing:
-        body.append(f'<p class="mute">{words["missing"]}: {_esc(", ".join(missing))}.</p>')
+        body.append(f'<p class="mute">{words["missing"].format(_esc("; ".join(missing)))}</p>')
     title = _esc(panel['title'])
     when = (
         f'<p class="when">{words["rendered"]} <time id="rendered" datetime="{rendered}" '
         f'data-hours="{words["hours"]}" data-days="{words["days"]}">'
-        f'{rendered[:16].replace("T", " ")} UTC</time></p>'
+        f'{_local(rendered, words["moment"]) if rendered else ""}</time></p>'
     )
     return '\n'.join(
         [
@@ -1037,6 +1057,7 @@ def _show(args: argparse.Namespace, settings: dict) -> str:
     lines = [str(folder / 'panel.md'), panel['link'] or 'no link']
     if panel['closed']:
         lines.append('closed')
+    lines += [f'covers {each}' for each in panel['folders']]
     if panel['source']:
         lines.append(panel['source'])
         lines += _not_shown(panel, _content(folder, panel))

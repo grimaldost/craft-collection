@@ -26,20 +26,18 @@ and refuses.
 uv run --no-project -- python "${CLAUDE_PLUGIN_ROOT}/skills/reader-reports/scripts/panel.py" <command>
 ```
 
-| Command | Use |
-|---|---|
-| `open NAME --title T --folder DIR ... [--lang en\|pt]` | create; `--also` beside a panel that covers the folder |
-| `ask NAME --from FILE --by WHO` | record a question; prints its number |
-| `answer NAME N --from FILE --by WHO` | close it with the reader's words, in FILE as said |
-| `withdraw NAME N --reason R --by WHO` | close one no longer asked |
-| `reopen NAME N --reason R --by WHO` | undo a wrong closing |
-| `show [NAME]` | open panels, or one and whether its sent page is behind |
-| `page NAME` | render; prints path and identifier |
-| `sent NAME IDENTIFIER LINK` | record which page was sent, and where |
-| `source NAME FILE\|none` | show a register's page, or stop; no question may be open |
-| `close NAME` | end it, once no question is open |
+```text
+open NAME --title T --folder DIR ... [--lang en|pt] [--source FILE] [--also]
+ask NAME --from FILE --by WHO
+answer NAME N --from FILE --by WHO
+withdraw|reopen NAME N --reason R --by WHO
+show [NAME]    page NAME    close NAME
+sent NAME IDENTIFIER LINK    source NAME FILE|none
+```
 
-Exit 1 means the state refuses; 2 means a bad call or a file that cannot be used.
+`--help` says what each does. WHO is a name the reader would know the session by. FILE for
+`answer` holds the reader's words as said; `show NAME` gives the numbers N. Close the panel
+when the program ends. Exit 1: the state refuses; 2: a bad call or an unusable file.
 
 A question file is JSON, written for a reader who may not remember the work. Also optional:
 `deadline`, `risk`, `blocks` (what waits for it), `where` (where to answer). An act only the
@@ -59,16 +57,19 @@ reader can do may leave out `options`, with `"option": "none"`.
 ## How it changes
 
 In the same turn as the fact: a question by its command, a section by an edit of `panel.md`
-(What it is; Under way; What changed; Reports and documents; Glossary, in that order). Then,
-if anything changed, run `page` once at the end of the turn. The session that coordinates the
-program keeps the sections; when none does, the session that works.
+(What it is; Under way; What changed; Reports and documents; Glossary, in that order). It
+holds paragraphs, lists with one inner level, tables, and links only to `https:` or to files
+under the panel's `reports/`. Then, if anything changed, run `page` once at the end of the
+turn. The session that coordinates the program keeps the sections; when none does, the one
+that works.
 
 ## Who sends it
 
 The session that changed it. When `panel.link` is true (off by default) and the harness has a
 tool that sends a page to a private link, one only the reader's account opens, send
-`index.html` to the same link as before and run `sent`. Otherwise end the message with the
-panel's path.
+`index.html` to the same link as before and run `sent`. A page sent alone cannot open
+`reports/`, so a report there needs its own link. Without such a tool or setting, end the
+message with the panel's path.
 
 ## What stays elsewhere
 

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -343,7 +344,8 @@ def test_show_lists_the_open_panels_and_one_of_them():
         assert lines == ['pilot: The pilot (1 open)', 'next: The pilot (0 open)'], lines
         lines = ok('show', 'pilot').splitlines()
         assert str(h.root / 'pilot/panel.md') in lines[0]
-        assert lines[1:] == ['no link', '1. Should the old index go?', 'never sent'], lines
+        covers = f'covers {h.project}'
+        assert lines[1:] == ['no link', covers, '1. Should the old index go?', 'never sent'], lines
         refused(2, 'show', 'nothing')
 
 
@@ -631,7 +633,7 @@ def test_the_page_shows_its_parts_in_order():
             time.sleep(0.02)
         ok('withdraw', 'pilot', 6, '--reason', 'NO-LONGER', '--by', 'x')
         page, _ = rendered(h)
-        day = h.panel()['questions'][4]['closed_at'][:10]
+        day = local(h.panel()['questions'][4]['closed_at'], '%Y-%m-%d')
         assert f'LAST-ANSWERED?</strong> ({day})' in page
         assert_in_order(
             page,
@@ -777,7 +779,7 @@ def test_a_source_takes_the_place_of_the_questions():
             assert str(source) in refused(2, *args), args
         sections(h, 'WHAT-IT-IS', 'UNDER-WAY', '', '', 'GLOSSARY')
         assert str(source) in ok('show') and 'open)' not in ok('show')
-        assert ok('show', 'pilot').splitlines()[2:] == [
+        assert ok('show', 'pilot').splitlines()[3:] == [
             str(source),
             'not shown: What you already decided, What changed, Reports and documents',
             'never sent',
@@ -906,7 +908,11 @@ def test_a_part_neither_the_source_nor_panel_md_has_is_named():
         assert not_shown(h, 'page', 'pilot') == missing
         assert not_shown(h, 'show', 'pilot') == missing
         last = written(h).split('<script>')[0].rstrip().splitlines()[-2]
-        assert missing in last and 'panel.md' in last, last
+        assert last == (
+            '<p class="mute">Faltam nesta p\u00e1gina: O que voc\u00ea j\u00e1 decidiu; '
+            'Relat\u00f3rios e documentos; Gloss\u00e1rio. '
+            'Nem o registro nem o painel t\u00eam essas partes.</p>'
+        ), last
 
 
 def test_the_names_of_either_language_count_and_only_whole_words():
@@ -923,7 +929,7 @@ def test_the_names_of_either_language_count_and_only_whole_words():
         write(source, source.read_text(encoding='utf-8') + '## What you already decided\n')
         assert not_shown(h, 'page', 'pilot') == ''
         assert not_shown(h, 'show', 'pilot') == ''
-        assert 'Neither the source' not in written(h)
+        assert 'Missing from this page' not in written(h)
 
 
 def marked(word: str, heading: str, tool: str = 'keel', gap: str = '') -> str:
@@ -1302,6 +1308,51 @@ def test_a_fence_opens_and_closes_as_in_the_reading_of_a_message():
         page, _ = rendered(h)
         assert_in_order(page, '>Waiting</h2>', '>Now</h2>', '>Glossary</h2>')
         assert '>inside</h2>' not in page and '## inside' in page
+
+
+# ---------------------------------------------------------------- the reader's clock and words
+
+
+def local(stamp: str, form: str) -> str:
+    return datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone().strftime(form)
+
+
+def test_the_page_shows_dates_and_times_in_the_zone_of_the_machine():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        for name in ('pilot', 'piloto'):
+            h.ask(name)
+            h.ask(name)
+            data = h.panel(name)
+            late = '2026-12-28T01:30:00.000Z'
+            data['questions'][0]['at'] = late
+            data['questions'][1].update(state='answered', answer='yes', closed_at=late)
+            write(h.root / name / 'panel.json', json.dumps(data))
+        for name, day, moment in (
+            ('pilot', '%Y-%m-%d', '%Y-%m-%d %H:%M'),
+            ('piloto', '%d/%m/%Y', '%d/%m/%Y, %H:%M'),
+        ):
+            page, _ = rendered(h, name)
+            date = local(late, day)
+            assert f' {date}.</span>' in page and f'({date})' in page, (name, date)
+            stamp, shown = page.split('datetime="', 1)[1].split('</time>', 1)[0].split('"', 1)
+            assert stamp.endswith('Z') and shown.endswith(f'>{local(stamp, moment)}'), shown
+
+
+def test_headings_have_room_and_the_menu_holds_no_link_of_a_heading():
+    with home() as h:
+        h.open()
+        write(
+            h.root / 'pilot/panel.md',
+            'intro\n```\n# keep me\n```\n\n## [Under](https://example.com/) way\n\nz\n',
+        )
+        page, _ = rendered(h)
+        menu = page.split('<nav>', 1)[1].split('</nav>', 1)[0]
+        assert '>Under way</a>' in menu and menu.count('<a ') == menu.count('href="#'), menu
+        assert '<a href="https://example.com/">Under</a> way</h2>' in page
+        assert '# keep me' in page
+        assert 'ul+h3{margin-top:' in page and 'nav{margin-bottom:' in page
 
 
 # ---------------------------------------------------------------- the settings page
