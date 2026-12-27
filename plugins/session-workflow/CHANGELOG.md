@@ -58,7 +58,7 @@ tagged.
   whose yes takes something away from the reader says so, and `I chose ...` is never used for
   money, privacy, a public act, a deletion, a standing rule or anything against what the reader
   had decided. The settings of `reader-reports` replace the names and the numbers. The
-  description changed with the style, which has 948 words, 751 before.
+  description changed with the style, which has 950 words, 751 before.
 
   Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
   900, and the 900 of a decision, now 700; every open decision in full after a day away; the

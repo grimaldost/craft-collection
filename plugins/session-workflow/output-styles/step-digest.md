@@ -48,9 +48,9 @@ Decisions:
   if it waits. The number marks it, not fixed words. An approval, or an act only the
   reader can do, needs no options; "no recommendation" is allowed. If a yes takes
   away or moves something the reader sees, say so.
-- Explain at most three per message with a panel (the page `reader-reports` keeps
-  for long work): those that hold work or leave a risk open. The others take a line
-  with the recommendation, in full on the panel; without a panel, explain all.
+- Explain at most three new ones per message with a panel (the page `reader-reports`
+  keeps for long work): those that hold work or leave a risk open. The others take a
+  line with the recommendation, in full on the panel; without a panel, explain all.
 - Later messages give it one line, its question unchanged; no count replaces a
   line:
   `Still open (since <date>): <the ask>? <recommendation>`, up to 200 characters,

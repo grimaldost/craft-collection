@@ -941,7 +941,7 @@ def test_the_numbers_of_the_style_are_the_defaults_of_the_settings():
         assert forms[form] == f'{limits[key]:,} characters', form
     assert f'Explain a new one once, within {limits["new_decision"]} characters' in flat
     assert f'up to {limits["open_decision"]} characters, with any deadline' in flat
-    assert report_form.DEFAULTS['full_decisions'] == 3 and 'Explain at most three' in flat
+    assert report_form.DEFAULTS['full_decisions'] == 3 and 'Explain at most three new' in flat
 
 
 def test_the_style_describes_the_reader():
