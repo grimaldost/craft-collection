@@ -1,0 +1,476 @@
+"""Tests of the settings of the reader reports and of the fields of a message.
+
+Every case that loads settings does it in a temporary home, with each variable the loader
+reads taken out of the environment first, so no file of the machine is read.
+
+Stdlib-runnable:
+`python plugins/session-workflow/skills/reader-reports/scripts/test_report_form.py` prints `ok:`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_form as rf
+
+VARIABLES = (
+    'READER_REPORTS_FILE',
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_PROJECT_DIR',
+    'XDG_DATA_HOME',
+    'SESSION_WORKFLOW_REPORT_FORM',
+)
+
+OUTCOME = '**Outcome:** The fix is in and tested.'
+DECISIONS = '**Decisions:** None'
+NEXT = '**Next:** The docs.'
+ASK = '**Ask:** Decision 1: merge it?'
+NEW = '**Decisions**\n\n1. **Should the old index go?** Nothing reads it.'
+OLD = '**Decisions**\n\n1. Still open (since 23 December): delete the old index? I recommend it.'
+
+
+@contextlib.contextmanager
+def home(**variables: str):
+    """A temporary home, with `project` in it for the session's folder."""
+    saved = dict(os.environ)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in VARIABLES:
+            os.environ.pop(name, None)
+        os.environ.update(HOME=tmp, USERPROFILE=tmp, **variables)
+        (Path(tmp) / 'project').mkdir()
+        try:
+            yield Path(tmp)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+
+def write(path: Path, content: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content if isinstance(content, str) else json.dumps(content), encoding='utf-8')
+    return path
+
+
+def load(root: Path) -> tuple[dict, list[str]]:
+    return rf.load_settings(root / 'project')
+
+
+def settings(style: bool = False, **over: object) -> dict:
+    return {**copy.deepcopy(rf.DEFAULTS), 'style_selected': style, **over}
+
+
+def message(*blocks: str) -> str:
+    return '\n\n'.join(blocks)
+
+
+def faults(text: str, style: bool = False) -> list[tuple[str, str]]:
+    return rf.faults(text, settings(style))
+
+
+def titles(text: str) -> list[str]:
+    return rf.numbered_decisions(text, settings())
+
+
+# ---------------------------------------------------------------- settings
+
+
+def test_the_defaults_hold_without_a_settings_file():
+    with home() as root:
+        found, problems = load(root)
+        assert problems == []
+        assert found['fields'] == ['Outcome', 'Decisions', 'Next', 'Ask']
+        assert found['limits'] == {
+            'turn': 900,
+            'notice': 400,
+            'explanation': 2000,
+            'program_state': 1200,
+            'new_decision': 700,
+            'open_decision': 200,
+        }
+        assert (found['full_decisions'], found['away_hours']) == (3, 24)
+        assert (found['closing_report'], found['check']) == ('series', 'on')
+        assert found['panel']['link'] is False
+        assert Path(found['panel']['root']) == root / '.local/share/session-workflow/panels'
+        assert found['style_selected'] is False
+        assert set(found) == set(rf.DEFAULTS) | {'style_selected'}
+
+
+def test_xdg_data_home_moves_the_default_panel_root():
+    with home() as root:
+        os.environ['XDG_DATA_HOME'] = str(root / 'data')
+        assert Path(load(root)[0]['panel']['root']) == root / 'data/session-workflow/panels'
+
+
+def test_a_settings_file_overrides_key_by_key():
+    with home() as root:
+        write(
+            root / '.claude/reader-reports.json',
+            {
+                'fields': ['Result', 'Choices', 'Then', 'Question'],
+                'limits': {'turn': 500},
+                'full_decisions': 0,
+                'away_hours': 1.5,
+                'closing_report': 'asked',
+                'check': 'off',
+                'panel': {'root': '~/boards', 'link': True},
+            },
+        )
+        found, problems = load(root)
+        assert problems == []
+        assert found['fields'] == ['Result', 'Choices', 'Then', 'Question']
+        assert found['limits'] == {**rf.DEFAULTS['limits'], 'turn': 500}
+        assert (found['full_decisions'], found['away_hours']) == (0, 1.5)
+        assert (found['closing_report'], found['check']) == ('asked', 'off')
+        assert Path(found['panel']['root']) == root / 'boards'
+        assert found['panel']['link'] is True
+        assert rf.DEFAULTS['limits']['turn'] == 900
+
+
+def test_the_file_is_looked_for_in_the_variable_then_the_config_folder():
+    with home() as root:
+        write(root / '.claude/reader-reports.json', {'full_decisions': 1})
+        write(root / 'config/reader-reports.json', {'full_decisions': 2})
+        write(root / 'own.json', {'full_decisions': 4})
+        assert load(root)[0]['full_decisions'] == 1
+        os.environ['CLAUDE_CONFIG_DIR'] = str(root / 'config')
+        assert load(root)[0]['full_decisions'] == 2
+        os.environ['READER_REPORTS_FILE'] = str(root / 'own.json')
+        assert load(root)[0]['full_decisions'] == 4
+
+
+def test_a_file_the_variable_names_and_that_is_absent_is_a_problem():
+    with home() as root:
+        assert load(root)[1] == []
+        path = root / 'gone.json'
+        os.environ['READER_REPORTS_FILE'] = str(path)
+        found, problems = load(root)
+        assert found['fields'] == rf.DEFAULTS['fields']
+        assert len(problems) == 1 and str(path) in problems[0], problems
+
+
+def test_a_file_with_a_byte_order_mark_is_read():
+    with home() as root:
+        path = write(root / '.claude/reader-reports.json', '')
+        path.write_bytes(b'\xef\xbb\xbf{"full_decisions": 1}')
+        found, problems = load(root)
+        assert (found['full_decisions'], problems) == (1, [])
+
+
+def test_a_broken_file_gives_the_defaults_and_a_problem_that_names_it():
+    with home() as root:
+        path = root / '.claude/reader-reports.json'
+        defaults = load(root)[0]
+        for content in ('{"fields": [', '[1, 2]', '[' * 100_000):
+            write(path, content)
+            found, problems = load(root)
+            assert found == defaults, content[:20]
+            assert len(problems) == 1 and str(path) in problems[0], problems
+        path.write_bytes(b'\xff\xfe\x00')
+        assert len(load(root)[1]) == 1
+        path.unlink()
+        path.mkdir()
+        found, problems = load(root)
+        assert found == defaults
+        assert len(problems) == 1 and str(path) in problems[0], problems
+
+
+def test_a_half_wrong_file_keeps_the_keys_that_are_right():
+    with home() as root:
+        path = write(
+            root / '.claude/reader-reports.json',
+            {
+                'fields': ['Result', 'Choices', 'Then'],
+                'limits': {'turn': '900', 'notice': 300, 'colour': 1},
+                'full_decisions': True,
+                'away_hours': 12,
+                'closing_report': 'never',
+                'check': 'observe',
+                'panel': {'root': 5, 'link': True},
+                'speed': 1,
+            },
+        )
+        found, problems = load(root)
+        assert found['limits'] == {**rf.DEFAULTS['limits'], 'notice': 300}
+        assert found['fields'] == rf.DEFAULTS['fields']
+        assert (found['full_decisions'], found['away_hours']) == (3, 12)
+        assert (found['closing_report'], found['check']) == ('series', 'observe')
+        assert found['panel']['link'] is True
+        assert found['panel']['root'] == rf.load_settings(root / 'none')[0]['panel']['root']
+        keys = ('fields', 'limits.turn', 'limits.colour', 'full_decisions')
+        keys += ('closing_report', 'panel.root', 'speed')
+        assert len(problems) == len(keys), problems
+        for key in keys:
+            assert any(f' {key} ' in problem and str(path) in problem for problem in problems), key
+        write(path, {'limits': 3, 'check': 'off'})
+        found, problems = load(root)
+        assert found['check'] == 'off' and found['limits'] == rf.DEFAULTS['limits']
+        assert len(problems) == 1 and ' limits ' in problems[0], problems
+
+
+def test_the_environment_wins_over_the_check_of_the_file():
+    with home() as root:
+        write(root / '.claude/reader-reports.json', {'check': 'off'})
+        for value, expected in (('on', 'on'), ('observe', 'observe'), ('0', 'off'), ('', 'off')):
+            os.environ['SESSION_WORKFLOW_REPORT_FORM'] = value
+            found, problems = load(root)
+            assert (found['check'], problems) == (expected, []), value
+        os.environ['SESSION_WORKFLOW_REPORT_FORM'] = 'loud'
+        found, problems = load(root)
+        assert (found['check'], problems) == ('off', [])
+
+
+def test_the_style_is_read_from_the_first_harness_file_with_the_key():
+    with home() as root:
+        claude = root / 'project/.claude'
+        user = write(root / '.claude/settings.json', {'outputStyle': 'step-digest'})
+        assert load(root)[0]['style_selected'] is True
+        write(claude / 'settings.json', {'model': 'x'})
+        assert load(root)[0]['style_selected'] is True
+        write(claude / 'settings.json', {'outputStyle': 'Explanatory'})
+        assert load(root)[0]['style_selected'] is False
+        write(claude / 'settings.local.json', {'outputStyle': 'session-workflow:step-digest'})
+        assert load(root)[0]['style_selected'] is True
+        write(claude / 'settings.local.json', '{"outputStyle": ')
+        assert load(root)[0]['style_selected'] is False
+        (claude / 'settings.json').unlink()
+        write(user, {'outputStyle': 'default'})
+        assert load(root)[0]['style_selected'] is False
+
+
+def test_the_project_and_config_variables_move_the_harness_files():
+    with home() as root:
+        write(root / 'repo/.claude/settings.json', {'outputStyle': 'step-digest'})
+        assert load(root)[0]['style_selected'] is False
+        os.environ['CLAUDE_PROJECT_DIR'] = str(root / 'repo')
+        assert load(root)[0]['style_selected'] is True
+        os.environ['CLAUDE_PROJECT_DIR'] = str(root / 'project')
+        write(root / 'config/settings.json', {'outputStyle': 'step-digest'})
+        os.environ['CLAUDE_CONFIG_DIR'] = str(root / 'config')
+        assert load(root)[0]['style_selected'] is True
+
+
+# ---------------------------------------------------------------- fields
+
+
+def test_each_way_of_writing_a_label_opens_a_field():
+    dash = '\u2014'
+    for line in (
+        '**Next** run it',
+        '**Next:** run it',
+        '**Next**: run it',
+        f'**Next {dash}** run it',
+        f'**Next** {dash} run it',
+        '**Next** - run it',
+        '__Next__ run it',
+        'Next: run it',
+        'Next - run it',
+        f'Next {dash} run it',
+        '**Next: run it**',
+        '## Next: run it',
+        '## **Next:** run it',
+    ):
+        assert rf.read_fields(line, settings()) == [('Next', 'run it')], line
+    for line in ('## Next', '### Next:', f'# Next {dash}', '## **Next**', '**Next**', 'Next:'):
+        assert rf.read_fields(line, settings()) == [('Next', '')], line
+
+
+def test_a_body_runs_to_the_next_field_and_is_stripped():
+    text = 'Intro.\n\n## Outcome\n\nDone.\nTested.\n\n## Next\r\n- run it\r\n'
+    assert rf.read_fields(text, settings()) == [('Outcome', 'Done.\nTested.'), ('Next', '- run it')]
+    text = 'Next: a\n\n```\nOutcome: code\n```\n> Ask: quoted'
+    assert rf.read_fields(text, settings()) == [
+        ('Next', 'a\n\n```\nOutcome: code\n```\n> Ask: quoted')
+    ]
+
+
+def test_a_label_in_a_quotation_opens_no_field():
+    for text in ('> **Outcome:** old', '  > Next: old', '>## Decisions', '"Next: run it"'):
+        assert rf.read_fields(text, settings()) == [], text
+
+
+def test_a_label_in_code_opens_no_field():
+    for text in (
+        '```\nOutcome: x\n```',
+        '~~~text\n## Next\n~~~',
+        '````\n```\nNext: x\n```\n````',
+        '  ```\n  Next: x\n  ```',
+        '```\nNext: never closed',
+        '    Next: indented code',
+    ):
+        assert rf.read_fields(text, settings()) == [], text
+    text = '```uv run``` passed.\nNext: the docs'
+    assert rf.read_fields(text, settings()) == [('Next', 'the docs')]
+
+
+def test_a_longer_heading_or_other_prose_opens_no_field():
+    for text in (
+        '## Next steps',
+        '**Decisions made**',
+        '**Decisions made:** two',
+        'Next-step box',
+        'Next steps: run it',
+        'next: lower case',
+        'OUTCOME: capitals',
+        'Outcome is good.',
+        'Next',
+        '- Next: a list item',
+        '1. Ask: a numbered item',
+        'The Next: in the middle',
+    ):
+        assert rf.read_fields(text, settings()) == [], text
+
+
+# ---------------------------------------------------------------- the form and its faults
+
+
+def test_a_full_message_has_the_form_and_no_fault():
+    text = message(OUTCOME, DECISIONS, NEXT)
+    assert rf.has_form(text, settings())
+    assert faults(text) == []
+    assert faults(message(OUTCOME, NEW, NEXT, ASK)) == []
+
+
+def test_a_message_without_fields_has_no_form_and_no_fault():
+    for text in ('', 'The fix is in. Next we test it.', message(NEXT)):
+        assert not rf.has_form(text, settings(True)), text
+        assert faults(text, True) == [], text
+
+
+def test_two_labels_are_the_form_only_with_the_style_selected():
+    notes = '## Decisions\n- ship on Friday\n\n## Next\n- write the notes'
+    assert not rf.has_form(notes, settings(False))
+    assert faults(notes, False) == []
+    assert rf.has_form(notes, settings(True))
+    assert faults(notes, True) == [('missing', 'Outcome')]
+    twice = message(NEXT, NEXT, DECISIONS)
+    assert not rf.has_form(twice, settings(False))
+
+
+def test_each_of_the_first_three_labels_is_a_fault_when_missing():
+    full = [OUTCOME, DECISIONS, NEXT, ASK]
+    for number, label in enumerate(('Outcome', 'Decisions', 'Next')):
+        rest = full[:number] + full[number + 1 :]
+        assert faults(message(*rest)) == [('missing', label)], label
+    assert faults(message(OUTCOME, ASK), True) == [('missing', 'Decisions'), ('missing', 'Next')]
+
+
+def test_the_last_label_is_missing_only_while_a_new_decision_is_open():
+    assert faults(message(OUTCOME, NEW, NEXT)) == [('missing', 'Ask')]
+    assert faults(message(OUTCOME, OLD, NEXT)) == []
+
+
+def test_a_repeated_label_is_one_fault():
+    assert faults(message(OUTCOME, DECISIONS, NEXT, NEXT, NEXT)) == [('repeated', 'Next')]
+    assert faults(message(OUTCOME, DECISIONS, NEXT, DECISIONS)) == [('repeated', 'Decisions')]
+    assert faults(message(DECISIONS, OUTCOME, DECISIONS, NEXT)) == [('repeated', 'Decisions')]
+
+
+def test_labels_out_of_order_are_one_fault_at_the_first_out_of_place():
+    assert faults(message(DECISIONS, OUTCOME, NEXT)) == [('order', 'Decisions')]
+    assert faults(message(OUTCOME, NEXT, DECISIONS)) == [('order', 'Next')]
+    assert faults(message(ASK, NEXT, DECISIONS, OUTCOME)) == [('order', 'Ask')]
+    assert faults(message(NEXT, OUTCOME)) == []
+    assert faults(message(NEXT, OUTCOME), True) == [('missing', 'Decisions'), ('order', 'Next')]
+
+
+def test_renamed_fields_are_read_and_the_old_names_are_not():
+    named = settings(fields=['Resultado', 'Escolhas (suas)', 'Depois', 'Pergunta'])
+    text = message('**Resultado:** pronto', '## Escolhas (suas)\n1. Apago?', 'Next: old name')
+    assert [label for label, _ in rf.read_fields(text, named)] == ['Resultado', 'Escolhas (suas)']
+    assert rf.numbered_decisions(text, named) == ['Apago?']
+    full = message('Resultado: a', 'Escolhas (suas): None', 'Depois: b')
+    assert rf.has_form(full, named) and rf.faults(full, named) == []
+    assert rf.faults(message('Resultado: a', 'Depois: b', 'Pergunta: c?'), named) == [
+        ('missing', 'Escolhas (suas)')
+    ]
+    assert not rf.has_form(message(OUTCOME, DECISIONS, NEXT), named)
+
+
+# ---------------------------------------------------------------- numbered decisions
+
+
+def test_a_title_has_no_item_number_and_no_bold():
+    text = '**Decisions**\n\n1. **Delete the old index?** It is unused.\n2) Rename **it** now? Yes.'
+    assert titles(text) == ['Delete the old index?', 'Rename it now?']
+    assert titles('## Decisions\n\n**1. Merge it today?**\n\n**2.** Tag it?') == [
+        'Merge it today?',
+        'Tag it?',
+    ]
+    assert titles('**Decisions:** 1. Merge it today? I recommend yes.') == ['Merge it today?']
+    assert titles('## Decisions\n### 1. Merge it today?') == ['Merge it today?']
+    assert titles('Decisions:\n  1. First?\n  2. Second?') == ['First?', 'Second?']
+
+
+def test_a_title_runs_to_the_first_question_mark_of_the_item():
+    text = (
+        '**Decisions**\n1. **The index is stale**\n   Nothing reads `?page=` in it. Delete\n'
+        '   it? I recommend yes.\n\n   Is that clear?\n2. Tag it?'
+    )
+    assert titles(text) == [
+        'The index is stale Nothing reads `?page=` in it. Delete it?',
+        'Tag it?',
+    ]
+
+
+def test_an_item_without_a_question_mark_is_named_by_its_first_sentence():
+    text = (
+        '**Decisions**\n1. **Approve release 0.35.0.** It publishes a tag.\n'
+        '2. Run the installer on your machine\n   It needs your password.'
+    )
+    assert titles(text) == ['Approve release 0.35.0.', 'Run the installer on your machine']
+
+
+def test_an_item_that_is_one_of_the_exact_lines_is_not_a_new_decision():
+    for line in (
+        'Still open (since 23 December): delete it? Yes.',
+        'Em aberto (desde 23/12): apagar? Sim.',
+        'Answered (delete the (old) index): "yes"',
+        'Respondida (apagar): "sim"',
+        'Withdrawn (delete it): it is gone',
+        'Retirada (apagar): já foi',
+        '**Still open** (since Monday): delete it?',
+    ):
+        assert titles(f'**Decisions**\n1. {line}') == [], line
+        assert titles(f'**Decisions**\n1. {line}\n2. Tag it?') == ['Tag it?'], line
+    assert titles('**Decisions**\n1. Answered questions: archive them?') == [
+        'Answered questions: archive them?'
+    ]
+
+
+def test_numbers_under_an_item_are_its_options():
+    text = '**Decisions**\n1. Which store?\n   1. sqlite\n   2. a file\n2. Which name?\n   1. a'
+    assert titles(text) == ['Which store?', 'Which name?']
+
+
+def test_what_follows_the_list_is_no_part_of_its_last_item():
+    for after in (
+        '\n\nWhat do you think?',
+        '\nStill open (since Monday): delete it?',
+        '\n- And the docs?',
+        '\n```\n1. code?\n```\n\nIs it?',
+        '\n> 2. quoted?',
+    ):
+        assert titles('**Decisions**\n1. Approve the release' + after) == ['Approve the release'], (
+            after
+        )
+
+
+def test_only_the_second_field_holds_decisions():
+    text = message('**Outcome**\n1. Fixed?', '**Decisions:** None', '**Next**\n1. Test?')
+    assert titles(text) == []
+    assert titles('1. Delete it?') == []
+    assert titles('**Decisions**\n1. A?\n\nNext: b\n\n**Decisions**\n1. C?') == ['A?', 'C?']
+
+
+if __name__ == '__main__':
+    for _name, _fn in list(globals().items()):
+        if _name.startswith('test_') and callable(_fn):
+            _fn()
+    print('ok: report form')

@@ -6,6 +6,20 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [Unreleased]
+
+### Added
+
+- **The settings of the reader reports, and a reading of the four fields.** This is a
+  library, `skills/reader-reports/scripts/report_form.py`, that no hook or command calls
+  yet. It reads `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
+  configuration folder: a JSON file, where every key has a default and a wrong one is
+  named and keeps it. `SESSION_WORKFLOW_REPORT_FORM` (`on`, `observe` or `0`) wins over
+  the file's `check`, which is `on` when neither says otherwise. In a message it finds the
+  Outcome, Decisions, Next and Ask fields, the ones missing, repeated or out of order, and
+  the numbered decisions. The check of the fields was run over 4533 closing messages of
+  sessions that had not selected the style and named none. Nothing was taken out.
+
 ## [0.34.0] - 2026-12-26
 
 ### Added

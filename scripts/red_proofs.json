@@ -85,6 +85,9 @@
     "plugins/session-workflow/skills/llm-signature/scripts/render_signature.py": [
       "plugins/session-workflow/skills/llm-signature/scripts/test_render_signature.py::test_cli_unresolvable_model_fails_loud"
     ],
+    "plugins/session-workflow/skills/reader-reports/scripts/report_form.py": [
+      "plugins/session-workflow/skills/reader-reports/scripts/test_report_form.py::test_each_of_the_first_three_labels_is_a_fault_when_missing"
+    ],
     "plugins/session-workflow/skills/tool-feedback/scripts/plugin_version.py": [
       "plugins/session-workflow/skills/tool-feedback/scripts/test_plugin_version.py::test_cli_refuses_an_unresolvable_plugin_and_names_nothing_plausible"
     ],
