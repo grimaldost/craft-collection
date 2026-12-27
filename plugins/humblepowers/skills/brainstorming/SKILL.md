@@ -6,18 +6,19 @@ description: "Turn an idea into an agreed design before implementation — explo
 # Brainstorming
 
 Turn an idea into a design the user has agreed to, through dialogue — then
-hand it to planning. This is a **flexible** skill with one firm gate, stated
-once: implementation starts after the user approves a design. Small work gets
-a proportionally small design — a few sentences can be enough — rather than
-an exemption, because simple-looking projects are where unexamined
-assumptions cost the most rework.
+hand it to planning. This is a **flexible** skill with one firm gate:
+implementation starts after the user approves a design. Small work gets a
+proportionally small design — a few sentences can be enough — rather than an
+exemption, because simple-looking projects are where unexamined assumptions
+cost the most rework.
 
 ## The flow
 
 1. **Explore project context first.** Files, docs, recent commits — before
-   asking the user anything they shouldn't have to repeat. Read the area's
-   ADRs and invariants; a conflict with an Accepted invariant is
-   raised, never softened.
+   asking the user anything they shouldn't have to repeat. Read the source of
+   everything the design asserts or asks about: ADRs and invariants, the code of
+   each repository it will change, the current text of any rule it says exists;
+   a conflict with an Accepted invariant is raised, never softened.
 2. **Check scope before refining.** A request that bundles several
    independent subsystems (chat, billing, storage, analytics) gets decomposed
    first: what are the pieces, how do they relate, what order. Then design
@@ -25,11 +26,10 @@ assumptions cost the most rework.
    details of something that needs splitting.
 3. **Ask focused questions, one decision at a time.** One question per turn by
    default; for an expert user facing orthogonal decisions, batch a few into one
-   turn via the host's question UI rather than forcing strict serialization.
-   Multiple choice when it fits, open-ended when it doesn't. Aim at purpose,
-   constraints, and success criteria. With no user mid-task, fold questions
-   and section confirmations into the proposal awaiting approval: options,
-   recommendation, open questions.
+   turn via the host's question UI. Multiple choice when it fits, open-ended
+   when it doesn't. Aim at purpose, constraints, and success criteria. With no
+   user mid-task, fold questions and section confirmations into the proposal
+   awaiting approval: options, recommendation, open questions.
 4. **Propose two or three approaches** with trade-offs. Lead with the
    recommendation and the reasoning, not a neutral menu.
 5. **Present the design in sections,** each scaled to its complexity — a few
@@ -53,16 +53,14 @@ Break the system into units that each have one clear purpose, communicate
 through defined interfaces, and can be understood and tested independently.
 Two checks: can someone tell what a unit does without reading its internals,
 and can the internals change without breaking consumers? Well-bounded units
-are also easier to hold in context — reasoning and edits are more reliable
-when files are focused, and a file that has grown large is usually doing too
-much.
+are also easier to hold in context, and a file that has grown large is usually
+doing too much.
 
 ## In existing codebases
 
-Explore the current structure before proposing changes, and follow its
-patterns. Where existing code has problems that genuinely affect the work —
-a tangled module the feature must touch — targeted improvement belongs in the
-design. Unrelated refactoring doesn't.
+Follow the existing patterns. Where existing code has problems that genuinely
+affect the work — a tangled module the feature must touch — targeted
+improvement belongs in the design. Unrelated refactoring doesn't.
 
 ## Boundaries
 

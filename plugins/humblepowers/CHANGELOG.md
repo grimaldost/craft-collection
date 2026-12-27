@@ -8,6 +8,76 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.20.0] - 2026-12-25
+
+### Changed
+
+- **brainstorming:** step 1 now reads the source of everything the design asserts or
+  asks about: ADRs and invariants, the code of each repository it will change, and the
+  current text of any rule it says exists (T296a). Taken out to pay for it, the body
+  being at its 560-word baseline: "Explore the current structure before proposing
+  changes" at the start of "In existing codebases", which step 1 now covers (following
+  the existing patterns stays), and the asides "stated once", "rather than forcing
+  strict serialization" and "reasoning and edits are more reliable when files are
+  focused". No step or gate is removed.
+- **verification-before-completion:** the "Delegated work done" row and section now
+  cover another actor's report by any channel (a subagent, a peer session, a
+  workflow's summary), and a new row covers a claim handed on or recorded, a
+  recommendation about existing work included (T395a). A new row covers an operation
+  applied, read back on each target the request named, and "Requirements met" is
+  checked against the request in the user's words and the plan (T331a). "Artifact
+  ships right" covers generated output (SQL, a script, a query or infrastructure plan)
+  that is new or changed in behavior, so an edited comment asks for no run: it is run
+  once, on its real target only if it is read-only or the user asked for that run,
+  else on a throwaway copy or as a dry run, and the claim says which (T109a). Because
+  the request decides, a run the user asked for may go straight to the real target:
+  the row does not ask for a copy or a dry run first, even when the run cannot be
+  undone. Nothing in the whole skill authorizes an operation: unless the user asked
+  for that run, it stays a proposal, and asking for a script is not asking to run it.
+  A production backfill nobody asked for is proposed even when a snapshot could undo
+  it, as in "Irreversible operations" of `data-engineering-discipline`, and a release
+  the user asked for is not sent back as a proposal. Step 4 of the gate has a third
+  outcome beside confirmed and refuted, for every row: a check that was not run is
+  stated as not run, with the reason, which is neither "done" nor leave to skip a
+  check that could run. A report with no diff is checked at its artifact, its raw
+  output or the source it cites, not at the report itself.
+- **Not measured:** no row this release adds or widens has a false-positive reading:
+  neither the two new ones ("Claim handed on or recorded", "Operation applied") nor
+  the three widened ones ("Delegated work done", "Requirements met", "Artifact ships
+  right"). "Artifact ships right" weighs most, because it gained an obligation to run
+  something. They rest on field reports. The experimental arm,
+  `evals/arms/verification-vnext/`, asks for that reading of its own rows, because
+  "requires" rows on a rigid skill over-triggered once before; the same reason applies
+  to these five. The arm's README names them, and now marks the arm stale: it was
+  built from an earlier body and has to be rebuilt from this one before it is run.
+- **Left out of T395a:** the row also asks for a wider description. The description
+  does not change here, because a trigger change needs a trigger measurement and none
+  was run; until then the skill may not load where someone only records a figure or
+  hands on a command.
+- **verification-before-completion, `references/evidence-fabrication.md`:** a
+  delegation that expects a proof asks for the exact command that produced it (T95a),
+  and a pipe into `tail`, which hides the command's exit code unless `pipefail` is
+  set, is replaced by the whole output saved to a file (T71b).
+- Taken out of the `verification-before-completion` body to pay for the rows, the body
+  staying within its 800-word baseline: the section "Wording that signals an
+  unverified claim" moved to the evidence reference, which the body names for it; the
+  end of "Boundaries" that repeated the bug-fix rule; the three examples of a check
+  that tests nothing, now in the reference beside the detection signals for a
+  fail-open gate; stated reasons and restatements ("mechanism outlasts intention",
+  "is how a fixed bug comes back later", "however 'obvious' the fix", beside "even a
+  one-line fix", which stays, "Evidence before claims", "not a remembered result or
+  partial check", which the table's rows say, a true "still failing" against a false
+  "done", "it may never build it", a regression test never seen failing, which the
+  next section says of any verifier, "A check seen only green is indistinguishable
+  from testing nothing", the reason behind the heading of that section, the list of
+  channels in "Delegated work", which its row keeps, "not absolute zero" beside "zero
+  net regression", that the requirements are re-read, which their row says as a
+  line-by-line check, and, in "Boundaries", what the description
+  already says: that designing what to verify is test-strategy work and that this
+  skill governs the moment of claiming); and tighter wording of rules that stay, the
+  bug-fix paragraph included. The three procedures that
+  `evals/arms/verification-vnext/` displaces stay in the body.
+
 ## [0.19.0] - 2026-12-23
 
 The dispatch hook reads the prompt-origin marker of a harness bridge. Minor bump: a payload

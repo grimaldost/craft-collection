@@ -13,6 +13,9 @@ diagnosed a defect in an *eval harness*, and the mode numbers are kept so the
 older citations still resolve. Reachable now by anyone about to claim work
 done, not only by someone doing data work.
 
+Three shorter notes on claiming follow the modes: wording, a delegated proof,
+and a pipe into `tail`.
+
 Each mode has four parts: the pattern, detection signals, the mechanical
 defense, and a concrete example.
 
@@ -215,6 +218,8 @@ a fence built on it silently flips from enforcing to vacuous.
   caller proceed.
 - A gate that has never been observed to fail - neither on a planted bad
   input nor when its own tool was removed.
+- The neighbouring case, a check that runs but tests nothing: a typo'd join
+  key, a tolerance nothing trips, a fixture that hits a fallback.
 
 **Defense - distinguish did-not-run from found-nothing.**
 
@@ -253,3 +258,27 @@ state, logs, the process table, the materialized artifact, the file at the
 cited line. And an absence is a prompt to probe, never a verdict: confirm the
 process is dead rather than quiet, and that the tool ran rather than stayed
 silent, before acting on "nothing happened".
+
+---
+
+## Wording that signals an unverified claim
+
+"Should work", "probably passes", "seems fixed", and satisfaction expressed
+before the verification ran - each marks a claim outrunning its evidence: run
+the proving command or say plainly that verification hasn't happened.
+
+---
+
+## A delegated proof
+
+A delegation that expects a proof asks for the exact command that produced it,
+with its flags and working directory, so checking it again is running it again.
+
+---
+
+## A pipe into `tail`
+
+Without `pipefail`, a pipe into `tail` returns `tail`'s exit code, not the
+command's; with or without it, the pipe can drop the part that names the
+failure. Save the whole output to a file and search it, and for a count run the
+counting form (for instance `grep -c`).
