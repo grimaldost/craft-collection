@@ -511,6 +511,14 @@ that finding and no other.
   design had already told the maintainer are named in §5
 - **Failure modes considered & folded in:** FM-1 to FM-16 (round 1), FM-17 to FM-28 (round 2)
 
+### Series review
+
+- **Series reviewer:** pre-mortem-review@0.28.0, two subagents that wrote neither the spec nor the series, one for each round
+- **Series verdict:** CONDITIONAL-CERTIFY
+- **Operator:** the build session of this series, which applied the three conditions before the tasks they concern started
+- **Series artifact:** `docs/specs/2026-12-27-reader-reports.series-premortem-r2.md`; the first round is saved beside it
+- **Base gate run:** docs/specs/2026-12-27-reader-reports.base-gate.md
+
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
