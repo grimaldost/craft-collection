@@ -35,6 +35,15 @@ tagged.
   `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
   choices behind the panel. The new `reader-reports` skill says when a panel is due, who
   changes it and who sends it; its trigger dataset ships unmeasured. Nothing was taken out.
+- **The closing report has a template: `reader-reports`, `references/closing-report.md`.** It is
+  due when a series ends, a study is delivered or it is asked for, and only when asked for with
+  `closing_report` set to `"asked"`. It opens with the four fields, then says what was promised,
+  what went wrong, how it was checked, what was left out, what was chosen without the reader and
+  what each name means. It is a private document when the harness can make one and `panel.link`
+  is true, and a Markdown file in a `reports/` folder otherwise. In `context-handoff`, the phase
+  briefs now ask a design that takes away or moves something its reader sees to list it apart
+  before approval, and the closing block's artifacts name the report and the panel. Nothing was
+  taken out; two sentences of the `reader-reports` skill were shortened without losing a rule.
 
 ## [0.34.0] - 2026-12-26
 

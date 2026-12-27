@@ -86,3 +86,4 @@ moves it. Go on without a panel and say so. A `panel.md` with no `panel.json` is
 tell the reader about, not a panel to create again.
 
 Settings and their defaults: [`references/settings.md`](references/settings.md).
+Closing report: [`references/closing-report.md`](references/closing-report.md).

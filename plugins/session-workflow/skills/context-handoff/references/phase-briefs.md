@@ -48,6 +48,10 @@ How a brief uses a phase:
 The brief also states the decision the design serves, the constraints already
 fixed (as "How a brief uses a phase" says), and who approves the design.
 
+A design that takes away or moves something its reader sees lists it apart, in
+plain words, before it asks for approval, and someone who did not write the
+design compares before with after. The brief says so.
+
 ## Specification
 
 1. `keel:apply-method`: the spec follows the project's bound format, passes the
@@ -144,7 +148,7 @@ Every brief ends with this block, filled in for its phase:
 Write the hand-back file at <absolute path>, and return the same content:
 
 - done: what was finished, with its identifiers (PR URL, head commit, file paths)
-- artifacts: every file or object produced, by absolute path or URL
+- artifacts: every file or object produced, by absolute path or URL; the closing report and the panel when the work has them
 - leaves: what is left, and why
 - blocked on: what stops the next step, or "nothing"
 
