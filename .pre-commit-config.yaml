@@ -125,7 +125,10 @@ repos:
         # --with pyyaml: the experiment-rigor record-parsing suites (validate, render,
         # from_fathom, schema) hard-fail without PyYAML rather than skip, so the runner
         # must provide it or the pre-push gate goes red (FM-2 wave change).
-        entry: uv run --no-project --with pyyaml -- python scripts/run_tests.py
+        # --python names an exact version: without one, uv on Windows starts the suite through
+        # the minor-version link under AppData, and each process that opens the link from a
+        # desktop-app session leaves kernel memory behind until a restart.
+        entry: uv run --no-project --python 3.14.3 --with pyyaml -- python scripts/run_tests.py
         language: system
         pass_filenames: false
         always_run: true
