@@ -1,8 +1,9 @@
 # Measurement-tier skeleton. Adds a frozen pre-registration (analysis_plan with a
 # structured decision_rule); the skeleton carries no `results` block, so a freeze made
 # from it holds no result-shaped value. Passes `validate.py --schema-only`. Under full
-# validate.py it WARNs on ER-XCHECK (source: hand at measurement) and, until you freeze the plan and set plan_frozen_at.commit to a real
-# SHA, flags ER-ANCHOR / ER-PREREG -- fill those in before you rely on the full gate.
+# validate.py it WARNs on ER-XCHECK (source: hand at measurement) and, until you freeze
+# the plan and set plan_frozen_at.commit to a real SHA, flags ER-ANCHOR / ER-PREREG --
+# fill those in before you rely on the full gate.
 #
 # Activation line -- the work product this record backs opens with it, generated from
 # the record rather than typed so the claim cannot drift from the artifact:
@@ -14,9 +15,21 @@
 # a hand-written annotation only, never generated.
 #
 # This skeleton models the shared-task case at its WEAKEST: `shared_tasks: true` with
-# only per-arm Wilson intervals. Those price independent trials on a design whose unit
-# is the prompt, so they are DESCRIPTIVE -- an upper bound on precision -- and the
-# headline belongs on the clustered scale. Once results exist, add a `results` block
+# only per-arm Wilson intervals planned (`analysis_plan.ci_method`). Those intervals price
+# independent trials on a design whose unit is the prompt, so they will be DESCRIPTIVE --
+# an upper bound on precision -- and the headline belongs on the clustered scale. So,
+# before you freeze the plan, write into it the pooled contrast you will report, with its
+# statistics named, as references/small-n-stats.md ("The paired scale") asks. Put this
+# block under the `analysis_plan` below, beside the keys it has:
+#
+#   primary_contrast:
+#     name: with_gate_minus_without_gate
+#     outcome: footprint
+#     estimator: paired_difference
+#     interval: paired_t
+#     sign_test: exact, zero deltas dropped
+#
+# What waits for the results is the numbers. Once results exist, add a `results` block
 # (its shape is in templates/SCHEMA.md) and put the two blocks below under
 # `results.footprint`, with your own counts (a record using them should also say
 # `schema_version: 1.1`, though the gates key off the blocks, not the declaration: a

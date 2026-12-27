@@ -142,6 +142,83 @@ def test_the_measurement_skeleton_carries_no_result():
     assert 'results' not in skeleton, 'templates/measurement.yaml still ships a results block'
 
 
+def _measurement_skeleton_lines() -> list[str]:
+    return (TEMPLATES / 'measurement.yaml').read_text(encoding='utf-8').splitlines()
+
+
+def test_the_measurement_skeleton_calls_its_per_arm_intervals_planned():
+    # T556a. The skeleton carries no `results` block, so it holds no interval: the per-arm
+    # ones are planned, in analysis_plan.ci_method. The warning about what they price stays.
+    lines = _measurement_skeleton_lines()
+    opening = '# This skeleton models the shared-task case'
+    start = next(i for i, line in enumerate(lines) if line.startswith(opening))
+    paragraph = ' '.join(line.removeprefix('# ') for line in lines[start : lines.index('#', start)])
+    assert 'per-arm Wilson intervals planned (`analysis_plan.ci_method`)' in paragraph, paragraph
+    for warning in (
+        'independent trials on a design whose unit is the prompt',
+        'will be DESCRIPTIVE',
+        'an upper bound on precision',
+        'and the headline belongs on the clustered scale',
+    ):
+        assert warning in paragraph, warning
+
+
+def _commented_example(key: str) -> list[str]:
+    """The example in the skeleton's header that holds `<key>:`, uncommented, indent kept."""
+    lines = _measurement_skeleton_lines()
+    at = next(i for i, line in enumerate(lines) if line.removeprefix('#').strip().startswith(key))
+    start = max(i for i in range(at) if lines[i] == '#') + 1
+    return [line.removeprefix('# ') for line in lines[start : lines.index('#', at)]]
+
+
+def _commented_yaml(key: str) -> dict:
+    return yaml.safe_load('\n'.join(_commented_example(key)))
+
+
+def test_the_measurement_skeleton_plans_its_contrast_before_the_freeze():
+    # small-n-stats.md: both statistics are named up front, not after seeing the deltas. A
+    # plan frozen with the Wilson method alone would not hold the contrast to be reported.
+    lines = _measurement_skeleton_lines()
+    text = ' '.join(line.removeprefix('#').strip() for line in lines)
+    asked = text.find('before you freeze the plan, write into it the pooled contrast')
+    after = text.find('What waits for the results is the numbers')
+    assert 0 <= asked < after, (asked, after)
+
+    skeleton = yaml.safe_load('\n'.join(lines))
+    planned = _commented_yaml('primary_contrast:')['primary_contrast']
+    (reported,) = _commented_yaml('clusters:')['contrasts']
+    assert planned['outcome'] in [outcome['name'] for outcome in skeleton['outcomes']]
+    assert planned['name'] == reported['name']
+    assert planned['estimator'] == reported['estimator']
+    assert planned['interval'] == reported['interval']['method']
+    assert 'sign_test' in reported
+    assert 'zero deltas dropped' in planned['sign_test']  # the tie rule is fixed up front too
+
+
+def test_the_contrast_example_goes_into_the_plan_without_losing_a_key():
+    # Followed to the letter: uncommented, under the `analysis_plan` the skeleton has. An
+    # example that repeats that parent key replaces the plan, or is replaced by it, silently.
+    lines = _measurement_skeleton_lines()
+    text = ' '.join(line.removeprefix('#').strip() for line in lines)
+    assert 'under the `analysis_plan` below' in text
+    before = yaml.safe_load('\n'.join(lines))
+    example = _commented_example('primary_contrast:')
+    at = lines.index('analysis_plan:') + 1
+    after = yaml.safe_load('\n'.join([*lines[:at], *example, *lines[at:]]))
+    contrast = yaml.safe_load('\n'.join(example))['primary_contrast']
+    plan = {**before['analysis_plan'], 'primary_contrast': contrast}
+    assert after == {**before, 'analysis_plan': plan}
+
+
+def test_the_measurement_skeleton_comment_lines_stay_within_100_characters():
+    too_long = {
+        number: len(line)
+        for number, line in enumerate(_measurement_skeleton_lines(), 1)
+        if line.lstrip().startswith('#') and len(line) > 100
+    }
+    assert too_long == {}, f'comment lines over 100 characters (line: length): {too_long}'
+
+
 def test_the_schema_declares_the_result_entry_shape_er_stats_enforces():
     # T261a. check_stats requires `paired` on a between-arm comparison and `clustered_se`
     # or `unclustered_reason` when it is unpaired on a shared-task design; the canonical
