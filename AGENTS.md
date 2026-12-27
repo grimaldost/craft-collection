@@ -79,4 +79,4 @@ Capture session knowledge into structured entries and consolidate them into dura
 - **anchor** — Snapshot the run's control anchor to disk now — a one-off backstop before a manual /compact, with or without the compaction-survival protocol armed (`plugins/session-workflow/commands/anchor.md`)
 
 ### Output styles
-- **step-digest** — Lean narration while working, then a closing message; a new decision in full once, an old one in one line (`plugins/session-workflow/output-styles/step-digest.md`)
+- **step-digest** — Lean narration while working, then a closing message in four fields; a new decision explained once, an open one in one line (`plugins/session-workflow/output-styles/step-digest.md`)
