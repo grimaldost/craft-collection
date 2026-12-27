@@ -70,8 +70,8 @@ travelling `record.yaml` / `report.md` pair.
 
 **session-workflow** — skills `journaling-sessions`, `consolidate-knowledge`,
 `context-handoff`, `review-panel`, `evaluate-skill`, `toolkit-awareness`,
-`llm-signature`, `tool-feedback`, `feedback-triage`, and `compaction-survival`;
-the `/anchor` command; a live `scan_toolkit.py` inventory; the headless
+`llm-signature`, `tool-feedback`, `feedback-triage`, `compaction-survival`, and
+`reader-reports`; the `/anchor` command; a live `scan_toolkit.py` inventory; the headless
 skill-eval engine in `scripts/`; a selectable `step-digest` output style; and
 twelve hook entry points (see the Hooks table and the plugin README): control-anchor
 re-injection, a stale skill-body check, an anchor-size warning that also records

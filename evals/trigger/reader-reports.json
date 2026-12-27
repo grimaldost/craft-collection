@@ -1,0 +1,19 @@
+[
+  { "query": "Open a panel for the billing migration so I can see what's waiting on me.", "should_trigger": true, "note": "explicit canonical request" },
+  { "query": "This is going to be five pull requests across two repos. Plan the series and set things up so I can follow it.", "should_trigger": true, "note": "a series is planned; never says panel" },
+  { "query": "A second session is starting on the ingestion rewrite today. Where do the open decisions live so both of us write to the same place?", "should_trigger": true, "note": "a second session joins one program" },
+  { "query": "What is waiting for me on this project?", "should_trigger": true, "note": "reader asks for the open questions of a program" },
+  { "query": "Add the question about dropping the legacy column to the panel, with your recommendation.", "should_trigger": true, "note": "record a question" },
+  { "query": "About that index question on the board: yes, delete it. Record that.", "should_trigger": true, "note": "close a question with the reader's words" },
+  { "query": "I've lost track of this whole effort. Give me one page with what it is, what is running, the decisions I owe and what the terms mean.", "should_trigger": true, "note": "implicit: the panel's four parts" },
+  { "query": "Update the project's status page and send me the new link.", "should_trigger": true, "note": "change the sections, render and send" },
+
+  { "query": "Keep your working state somewhere so a compaction doesn't lose it.", "should_trigger": false, "note": "near-miss: compaction-survival, a session's own state" },
+  { "query": "Write a self-contained brief so a fresh session can continue the migration.", "should_trigger": false, "note": "near-miss: context-handoff" },
+  { "query": "Journal what we decided today so it isn't lost.", "should_trigger": false, "note": "near-miss: journaling-sessions" },
+  { "query": "Build me a Grafana dashboard panel for request latency.", "should_trigger": false, "note": "'panel' in an unrelated sense" },
+  { "query": "Should I use a queue or a cron job here?", "should_trigger": false, "note": "a question to answer, not to record" },
+  { "query": "Convene a panel of fresh reviewers to poke holes in this design.", "should_trigger": false, "note": "near-miss: review-panel" },
+  { "query": "Fix the failing date test in the parser.", "should_trigger": false, "note": "a single small task, no panel due" },
+  { "query": "What tools and hooks do I have installed?", "should_trigger": false, "note": "near-miss: toolkit-awareness" }
+]

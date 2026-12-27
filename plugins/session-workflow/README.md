@@ -8,6 +8,13 @@ tool-dogfooding feedback loop (capture + triage).
 
 ## Skills
 
+- **reader-reports** — a panel per program (a long piece of work, in one repository or
+  several): one page with its open questions, what is under way, documents and a glossary,
+  rendered by `scripts/panel.py` from `panel.json` and `panel.md`. A question closes only with
+  the reader's words or a reason, and nothing is sent anywhere unless `panel.link` is on. Due
+  when a series is planned or a second session joins the program, for a reader who chose the
+  `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your user or project
+  settings), or when asked for. Settings in `references/settings.md`.
 - **journaling-sessions** — capture a work or reference-reading session into
   structured, separable, retrieval-ready entries for a long-term memory store.
   Runs an automatic internal multi-pass (capture → coverage self-check → fill

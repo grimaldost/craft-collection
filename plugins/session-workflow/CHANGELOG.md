@@ -28,7 +28,8 @@ tagged.
   register opens the panel with `--source`, which then keeps none of its own. Nothing is sent
   anywhere: `panel.link` is off by default, and a session sends the page with its own tool.
   `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
-  choices behind the panel. Nothing was taken out.
+  choices behind the panel. The new `reader-reports` skill says when a panel is due, who
+  changes it and who sends it; its trigger dataset ships unmeasured. Nothing was taken out.
 
 ## [0.34.0] - 2026-12-26
 
