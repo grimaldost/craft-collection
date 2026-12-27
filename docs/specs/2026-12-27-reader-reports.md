@@ -20,9 +20,10 @@ is closed only by an answer or a reason.
 
 Three measurements on the maintainer's sessions, 2026-12-20 to 2026-12-27, stand behind it:
 
-- Of 1,738 closing messages with at least one of the four labels, 1,593 hold Outcome, Decisions and Next,
-  each once and in order. The check of §1 names 143 of the other 145. They were read by shape: 71 notices
-  without Outcome, 72 with the second label twice. Each breaks the form.
+- Of 1,721 closing messages with at least one of the four labels, the module of §1 names 143 for a label
+  missing or repeated. They were read by shape: 71 notices without Outcome, 72 with the second label twice.
+  Each breaks the form. It names 278 more for a new decision without Ask, which the old block left to the
+  next-step box of the host.
 - 546 closing messages without any field are longer than 400 characters. Some are direct answers and some
   are reports that lost their form, and no exact rule tells them apart.
 - Writing the first panel by hand took 14,288 characters.
@@ -523,31 +524,31 @@ that finding and no other.
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:226` | yes |
-| FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:161` | yes |
-| FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:157` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:297` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:285` | yes |
-| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:182` | yes |
-| FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:113` | yes |
-| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:194` | yes |
-| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:236` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:462` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
-| FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:24` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:280` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:298` | yes |
-| FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:155` | yes |
-| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:174` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:398` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:266` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:319` | yes |
-| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:203` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
-| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:209` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:480` | yes |
+| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:227` | yes |
+| FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:162` | yes |
+| FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:386` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:298` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:286` | yes |
+| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:183` | yes |
+| FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
+| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
+| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:237` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:463` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:331` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:302` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:492` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:310` | yes |
+| FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:281` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:302` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:299` | yes |
+| FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:156` | yes |
+| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:175` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:399` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:267` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:320` | yes |
+| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:204` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
+| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:210` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:481` | yes |
