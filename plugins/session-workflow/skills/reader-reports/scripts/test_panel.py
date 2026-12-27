@@ -126,14 +126,15 @@ def refused(code: int, *args: object) -> str:
 # ---------------------------------------------------------------- open
 
 
-def test_open_makes_the_folder_with_four_empty_sections():
+def test_open_makes_the_folder_with_five_empty_sections():
     with home() as h:
         out = ok('open', 'pilot', '--title', 'The pilot', '--folder', h.project)
         folder = h.root / 'pilot'
         assert str(folder) in out and len(out.splitlines()) == 1, out
         assert (folder / 'reports').is_dir()
         assert (folder / 'panel.md').read_text(encoding='utf-8') == (
-            '## What it is\n\n## Under way\n\n## Documents and reports\n\n## Glossary\n'
+            '## What it is\n\n## Under way\n\n## What changed\n\n'
+            '## Reports and documents\n\n## Glossary\n'
         )
         assert h.panel() == {
             'version': 1,
@@ -152,7 +153,10 @@ def test_a_panel_in_portuguese_has_portuguese_sections():
     with home() as h:
         h.open('piloto', '--lang', 'pt')
         text = (h.root / 'piloto/panel.md').read_text(encoding='utf-8')
-        assert text.startswith('## O que \u00e9\n\n## Em andamento\n'), text
+        assert text == (
+            '## O que \u00e9\n\n## Em andamento\n\n## O que mudou\n\n'
+            '## Relat\u00f3rios e documentos\n\n## Gloss\u00e1rio\n'
+        ), text
 
 
 def test_a_name_that_is_not_one_is_refused():
@@ -591,14 +595,18 @@ def rendered(h: Home, name: str = 'pilot') -> tuple[str, str]:
     """The page and its identifier."""
     out = ok('page', name)
     path = h.root / name / 'index.html'
-    assert str(path) in out and len(out.splitlines()) == 1, out
+    first, *rest = out.splitlines()
+    assert str(path) in first and len(rest) <= 1, out
+    assert all(line.startswith('not shown: ') for line in rest), out
     identifier = out.split(' id ', 1)[1].split()[0]
     assert len(identifier) == 12 and int(identifier, 16) >= 0, out
     return path.read_text(encoding='utf-8'), identifier
 
 
 def sections(h: Home, *bodies: str) -> None:
-    heads = ('What it is', 'Under way', 'Documents and reports', 'Glossary')
+    """panel.md with these bodies, in order; the sections that get none stay empty."""
+    heads = ('What it is', 'Under way', 'What changed', 'Reports and documents', 'Glossary')
+    bodies = (*bodies, '', '', '', '', '')[:5]
     text = ''.join(f'## {head}\n\n{body}\n\n' for head, body in zip(heads, bodies, strict=True))
     write(h.root / 'pilot/panel.md', text)
 
@@ -611,7 +619,7 @@ def assert_in_order(page: str, *parts: str) -> None:
 def test_the_page_shows_its_parts_in_order():
     with home() as h:
         h.open()
-        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', 'DOCUMENTS', 'GLOSSARY')
+        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', 'CHANGED', 'DOCUMENTS', 'GLOSSARY')
         h.ask(name='OLDEST?')
         h.ask(name='RISKY?', risk='data')
         h.ask(name='BLOCKING?', blocks='the move')
@@ -634,12 +642,15 @@ def test_the_page_shows_its_parts_in_order():
             'RISKY?',
             'OLDEST?',
             'UNDER-WAY',
+            '>What you already decided</h2>',
             'LAST-ANSWERED?',
             'WORDS-TWO',
             'FIRST-ANSWERED?',
             'WORDS-ONE',
+            '<h3>Withdrawn, no need of you</h3>',
             'DROPPED?',
             'NO-LONGER',
+            'CHANGED',
             'DOCUMENTS',
             'GLOSSARY',
         )
@@ -707,6 +718,9 @@ def test_the_markdown_the_page_reads_and_what_it_shows_as_text():
                 '- [site](https://example.com/a?b=1&c=2)',
                 '- [report](reports/one.md)',
                 '  continued here',
+                '- item one',
+                '  - inner a',
+                '  - inner b',
                 '',
                 '| Front | State |',
                 '|---|---|',
@@ -725,7 +739,7 @@ def test_the_markdown_the_page_reads_and_what_it_shows_as_text():
                 '```',
             ]
         )
-        sections(h, body, 'UNDER-WAY', '', '')
+        sections(h, body, 'UNDER-WAY')
         page, _ = rendered(h)
         for shown in (
             '<a href="https://example.com/a_(b)">wiki</a> then',
@@ -733,6 +747,7 @@ def test_the_markdown_the_page_reads_and_what_it_shows_as_text():
             '<h3>A part</h3>',
             '<li><a href="https://example.com/a?b=1&amp;c=2">site</a></li>',
             '<li><a href="reports/one.md">report</a> continued here</li>',
+            '<li>item one<ul><li>inner a</li><li>inner b</li></ul></li></ul>',
             '<th>Front</th><th>State</th>',
             '<td data-l="Front">a | b</td><td data-l="State"><strong>done</strong></td>',
             '1. numbered\n2. items\n&gt; quoted',
@@ -760,13 +775,18 @@ def test_a_source_takes_the_place_of_the_questions():
             ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
         ):
             assert str(source) in refused(2, *args), args
-        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', '', 'GLOSSARY')
+        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', '', '', 'GLOSSARY')
         assert str(source) in ok('show') and 'open)' not in ok('show')
-        assert ok('show', 'pilot').splitlines()[2] == str(source)
+        assert ok('show', 'pilot').splitlines()[2:] == [
+            str(source),
+            'not shown: What you already decided, What changed, Reports and documents',
+            'never sent',
+        ]
         page, _ = rendered(h)
         assert_in_order(
             page, 'WHAT-IT-IS', '>Open</h2>', 'SOURCE-ITEM', '<h3>Sub</h3>', 'UNDER-WAY'
         )
+        assert '>What changed</h2>' not in page and '>Open</a>' in page
         assert 'The register' not in page and 'Waiting for you' not in page
         source.unlink()
         assert str(source) in refused(2, 'page', 'pilot')
@@ -783,6 +803,206 @@ def test_a_source_without_a_level_two_heading_and_with_markup_is_copied():
         page, _ = rendered(h)
         assert 'Nothing is &lt;b&gt;open&lt;/b&gt;.' in page and '#### Deep' in page
         assert '<b>' not in page and 'Register</' not in page
+
+
+def test_without_a_source_an_empty_section_says_that_nothing_is_written_yet():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        page, _ = rendered(h)
+        assert_in_order(
+            page,
+            '>What it is</h2>',
+            '>Waiting for you</h2>',
+            '>Under way</h2>',
+            '>What you already decided</h2>',
+            '>What changed</h2>',
+            '>Reports and documents</h2>',
+            '>Glossary</h2>',
+        )
+        assert page.count('<p class="mute">Nothing is written yet.</p>') == 6
+        portuguese, _ = rendered(h, 'piloto')
+        assert_in_order(
+            portuguese,
+            '>O que \u00e9</h2>',
+            '>Esperam por voc\u00ea</h2>',
+            '>Em andamento</h2>',
+            '>O que voc\u00ea j\u00e1 decidiu</h2>',
+            '>O que mudou</h2>',
+            '>Relat\u00f3rios e documentos</h2>',
+            '>Gloss\u00e1rio</h2>',
+        )
+        assert 'Nada escrito ainda.' in portuguese
+
+
+# ---------------------------------------------------------------- registers
+
+REGISTER = """# Registro de decis\u00f5es
+
+## Esperam por voc\u00ea (2)
+
+- **Q7** Trocar o formato do arquivo?
+  - Op\u00e7\u00f5es: trocar ou manter.
+  - Recomendo: manter,
+    porque dois leitores dependem dele.
+
+  - Se esperar: nada muda.
+- **Q8** Apagar a fila antiga?
+    - Recomendo: apagar.
+      - um terceiro n\u00edvel
+
+## Agora
+
+- a carga roda \u00e0 noite
+"""
+
+
+def test_items_inside_an_item_are_a_list_inside_a_list():
+    with home() as h:
+        source = write(h.project / 'register.md', REGISTER)
+        h.open('pilot', '--lang', 'pt', '--source', str(source))
+        page, _ = rendered(h)
+        assert (
+            '<ul><li><strong>Q7</strong> Trocar o formato do arquivo?<ul>'
+            '<li>Op\u00e7\u00f5es: trocar ou manter.</li>'
+            '<li>Recomendo: manter, porque dois leitores dependem dele.</li>'
+            '<li>Se esperar: nada muda.</li></ul></li>'
+            '<li><strong>Q8</strong> Apagar a fila antiga?<ul>'
+            '<li>Recomendo: apagar.</li></ul></li></ul>'
+        ) in page, page[page.find('Q7') - 100 :][:900]
+        assert '<p class="text">      - um terceiro n\u00edvel</p>' in page
+        assert_in_order(
+            page,
+            '<nav>',
+            '">Esperam por voc\u00ea (2)</a>',
+            '">Agora</a>',
+            '</nav>',
+            '>Esperam por voc\u00ea (2)</h2>',
+            '>Agora</h2>',
+        )
+
+
+def not_shown(h: Home, *command: str) -> str:
+    lines = [line for line in ok(*command).splitlines() if line.startswith('not shown: ')]
+    assert len(lines) <= 1, lines
+    return lines[0].removeprefix('not shown: ') if lines else ''
+
+
+def written(h: Home, name: str = 'pilot') -> str:
+    return (h.root / name / 'index.html').read_text(encoding='utf-8')
+
+
+def test_a_part_neither_the_source_nor_panel_md_has_is_named():
+    with home() as h:
+        source = write(
+            h.project / 'register.md', '## AGORA, na fila\n\n## O que mudou desde 2026-12-21\n'
+        )
+        h.open('pilot', '--lang', 'pt', '--source', str(source))
+        write(
+            h.root / 'pilot/panel.md',
+            '## O que \u00e9\n\nA carga.\n\n## Gloss\u00e1rio\n\n',
+        )
+        missing = 'O que voc\u00ea j\u00e1 decidiu, Relat\u00f3rios e documentos, Gloss\u00e1rio'
+        assert not_shown(h, 'page', 'pilot') == missing
+        assert not_shown(h, 'show', 'pilot') == missing
+        last = written(h).split('<script>')[0].rstrip().splitlines()[-2]
+        assert missing in last and 'panel.md' in last, last
+
+
+def test_the_names_of_either_language_count_and_only_whole_words():
+    with home() as h:
+        heads = ('what it is (short)', 'Nowadays', 'O que voc\u00ea j\u00e1 decidiu', 'Glossaries')
+        source = write(h.project / 'r.md', ''.join(f'## {head}\n' for head in heads))
+        h.open('pilot', '--source', str(source))
+        missing = 'Under way, What changed, Reports and documents, Glossary'
+        assert not_shown(h, 'page', 'pilot') == missing
+        heads = ('Now', 'Changes', 'O que mudou', 'Reports and documents', 'Glossary')
+        write(source, ''.join(f'## {head}\n' for head in heads))
+        sections(h, 'about')
+        assert not_shown(h, 'page', 'pilot') == 'What you already decided'
+        write(source, source.read_text(encoding='utf-8') + '## What you already decided\n')
+        assert not_shown(h, 'page', 'pilot') == ''
+        assert not_shown(h, 'show', 'pilot') == ''
+        assert 'Neither the source' not in written(h)
+
+
+def marked(word: str, heading: str, tool: str = 'keel', gap: str = '') -> str:
+    return f'<!-- {tool}:section {word} -->\n{gap}## {heading}\n\ntexte\n\n'
+
+
+def test_marks_say_which_part_a_heading_opens_whatever_its_language():
+    with home() as h:
+        register = '# Registre\n\n' + ''.join(
+            marked(word, heading, gap=gap)
+            for word, heading, gap in (
+                ('waiting', 'En attente', ''),
+                ('what', "De quoi il s'agit", ''),
+                ('now', 'Maintenant', '\n\n'),
+                ('decided', 'D\u00e9j\u00e0 d\u00e9cid\u00e9', ''),
+                ('changed', 'Changements', ''),
+                ('reports', 'Comptes rendus', ''),
+                ('legend', 'Lexique', ''),
+            )
+        )
+        register += (
+            '<!-- keel:section legend -->\nune ligne\n\n```\n<!-- keel:section fenced -->\n```\n'
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        assert not_shown(h, 'page', 'pilot') == ''
+        page = written(h)
+        assert page.count(':section') == 1 and '&lt;!-- keel:section fenced --&gt;' in page
+        assert_in_order(page, '>En attente</h2>', '>Maintenant</h2>', '>Lexique</h2>', 'une ligne')
+
+
+def test_a_marked_heading_is_known_by_its_mark_alone():
+    with home() as h:
+        register = (
+            marked('now', 'Glossary', tool='other-register')
+            + marked('later', 'What changed')
+            + marked('waiting', 'Reports and documents')
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        missing = (
+            'What it is, What you already decided, What changed, Reports and documents, Glossary'
+        )
+        assert not_shown(h, 'page', 'pilot') == missing
+        page = written(h)
+        assert ':section' not in page
+        assert_in_order(page, '>Glossary</h2>', '>What changed</h2>', '>Reports and documents</h2>')
+
+
+def test_a_panel_moves_to_a_register_and_keeps_its_answers():
+    with home() as h:
+        h.open()
+        h.ask(name='ANSWERED-ONE?')
+        h.ask(name='MOVED-ONE?')
+        ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'KEPT-WORDS'), '--by', 'x')
+        register = write(h.project / 'register.md', '# R\n\n## Waiting\n\n- MOVED-ONE?\n')
+        refused(1, 'source', 'pilot', register)
+        ok('withdraw', 'pilot', 2, '--reason', 'MOVED-TO-THE-REGISTER', '--by', 'x')
+        assert str(h.tmp / 'gone.md') in refused(2, 'source', 'pilot', h.tmp / 'gone.md')
+        assert h.panel()['source'] is None
+        out = ok('source', 'pilot', register)
+        assert str(register) in out and len(out.splitlines()) == 1, out
+        assert h.panel()['source'] == str(register)
+        refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
+        page, _ = rendered(h)
+        assert_in_order(
+            page,
+            '<li>MOVED-ONE?</li>',
+            '>What you already decided</h2>',
+            'KEPT-WORDS',
+            '<h3>Withdrawn, no need of you</h3>',
+            'MOVED-TO-THE-REGISTER',
+        )
+        assert 'What you already decided' not in not_shown(h, 'show', 'pilot')
+        ok('source', 'pilot', 'none')
+        assert h.panel()['source'] is None
+        assert 'question 3' in h.ask()
+        refused(1, 'source', 'pilot', register)
+        ok('withdraw', 'pilot', 3, '--reason', 'gone', '--by', 'x')
+        ok('close', 'pilot')
+        refused(1, 'source', 'pilot', register)
 
 
 def test_the_identifier_is_of_the_content_and_not_of_the_time():
@@ -818,7 +1038,7 @@ def test_sent_records_the_page_and_show_says_when_it_is_behind():
         assert state(h) == 'behind'
         ok('sent', 'pilot', new, link)
         assert state(h) == 'up to date'
-        sections(h, 'changed', '', '', '')
+        sections(h, 'changed')
         assert state(h) == 'behind'
 
 
@@ -853,7 +1073,7 @@ def test_a_page_older_than_a_day_says_its_age():
         portuguese, _ = rendered(h, 'piloto')
         assert 'data-days="{n} days old, it may be behind"' in page
         assert 'pode estar atrasada' in portuguese and '<html lang="pt">' in portuguese
-        assert 'Esperando voc\u00ea' in portuguese
+        assert 'Esperam por voc\u00ea' in portuguese
         stamp = page.split('datetime="', 1)[1].split('"', 1)[0]
         assert stamp.endswith('Z') and stamp[:4].isdigit()
         script = page.split('<script>', 1)[1].split('</script>', 1)[0]

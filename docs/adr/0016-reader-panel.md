@@ -19,7 +19,9 @@ machine. Three choices about that outlive the change that builds it.
    the register writes. That panel shows the page as it is and keeps no questions of its own:
    the commands that record or close a question refuse and name the file. Without a register
    the panel is the home, and a question leaves it only with the reader's words or with the
-   reason it is no longer asked.
+   reason it is no longer asked. A panel can move to a register that arrives later, and keeps
+   the answers it recorded; the register's marks, or else its headings, say which parts of the
+   page it has, and a part found nowhere is named, never dropped.
 2. **Nothing leaves the machine unless the settings say so.** A panel is local files, in a
    folder of the user's (`panel.root`). `panel.link` is off by default, whatever tools a
    harness has; when it is on, a session may send the page to a link that only the reader's

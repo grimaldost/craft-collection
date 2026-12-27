@@ -36,6 +36,7 @@ uv run --no-project -- python "${CLAUDE_PLUGIN_ROOT}/skills/reader-reports/scrip
 | `show [NAME]` | open panels, or one and whether its sent page is behind |
 | `page NAME` | render; prints path and identifier |
 | `sent NAME IDENTIFIER LINK` | record which page was sent, and where |
+| `source NAME FILE\|none` | show a register's page, or stop; no question may be open |
 | `close NAME` | end it, once no question is open |
 
 Exit 1 means the state refuses; 2 means a bad call or a file that cannot be used.
@@ -57,10 +58,10 @@ reader can do may leave out `options`, with `"option": "none"`.
 
 ## How it changes
 
-In the same turn as the fact: a question by its command, a section by an edit of `panel.md`,
-keeping its four headings in order. Then, if anything changed, run `page` once at the end of
-the turn. The session that coordinates the program keeps the sections; when none does, the
-session that works.
+In the same turn as the fact: a question by its command, a section by an edit of `panel.md`
+(What it is; Under way; What changed; Reports and documents; Glossary, in that order). Then,
+if anything changed, run `page` once at the end of the turn. The session that coordinates the
+program keeps the sections; when none does, the session that works.
 
 ## Who sends it
 
@@ -73,9 +74,9 @@ panel's path.
 
 - A session's anchor holds the panel's path, not its questions.
 - "Under way" is one line per piece of work, never a session's cursor.
-- Questions kept in a register (keel writes a Markdown page of one) stay there: `open` with
-  `--source FILE`. The page copies it, the question commands refuse, and a word it defines is
-  not repeated in the glossary. With no register, the panel keeps them.
+- Questions kept in a register (keel writes a page of one) stay there: `open --source FILE`,
+  or `source` once each open one is written there and withdrawn for that reason. Leave empty
+  the sections its page has and write in `panel.md` those `page` lists as `not shown`.
 
 ## When it cannot be written
 

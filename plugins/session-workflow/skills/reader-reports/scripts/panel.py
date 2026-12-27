@@ -8,6 +8,7 @@
     panel.py show [NAME]
     panel.py page NAME
     panel.py sent NAME IDENTIFIER LINK
+    panel.py source NAME FILE|none
     panel.py close NAME
 
 A panel is a folder `<panel.root>/<name>/`: panel.json (written only here, under a lock),
@@ -393,14 +394,22 @@ def _open_questions(panel: dict) -> list[dict]:
 # Level-2 headings of panel.md as `open` writes them, and the fixed strings of the page.
 _PAGE_TEXT = {
     'en': {
-        'sections': ('What it is', 'Under way', 'Documents and reports', 'Glossary'),
+        'sections': (
+            'What it is',
+            'Under way',
+            'What changed',
+            'Reports and documents',
+            'Glossary',
+        ),
         'rendered': 'Rendered',
         'hours': '{n} hours old, it may be behind',
         'days': '{n} days old, it may be behind',
         'waiting': 'Waiting for you',
         'nothing': 'Nothing is waiting for you.',
-        'answered': 'Answered',
-        'withdrawn': 'Withdrawn',
+        'decided': 'What you already decided',
+        'withdrawn': 'Withdrawn, no need of you',
+        'empty': 'Nothing is written yet.',
+        'missing': 'Neither the source nor panel.md shows',
         'since': 'Open since',
         'options': 'Options',
         'recommendation': 'Recommendation',
@@ -416,16 +425,19 @@ _PAGE_TEXT = {
         'sections': (
             'O que \u00e9',  # ascii-ok
             'Em andamento',
-            'Documentos e relat\u00f3rios',  # ascii-ok
+            'O que mudou',
+            'Relat\u00f3rios e documentos',  # ascii-ok
             'Gloss\u00e1rio',  # ascii-ok
         ),
         'rendered': 'Gerada em',
         'hours': 'feita h\u00e1 {n} horas, pode estar atrasada',  # ascii-ok
         'days': 'feita h\u00e1 {n} dias, pode estar atrasada',  # ascii-ok
-        'waiting': 'Esperando voc\u00ea',  # ascii-ok
+        'waiting': 'Esperam por voc\u00ea',  # ascii-ok
         'nothing': 'Nada espera por voc\u00ea.',  # ascii-ok
-        'answered': 'Respondidas',
-        'withdrawn': 'Retiradas',
+        'decided': 'O que voc\u00ea j\u00e1 decidiu',  # ascii-ok
+        'withdrawn': 'Retiradas, sem precisar de voc\u00ea',  # ascii-ok
+        'empty': 'Nada escrito ainda.',
+        'missing': 'Nem a fonte nem o panel.md mostram',
         'since': 'Aberta em',
         'options': 'Op\u00e7\u00f5es',  # ascii-ok
         'recommendation': 'Recomenda\u00e7\u00e3o',  # ascii-ok
@@ -473,6 +485,10 @@ _HEADING = re.compile(r'(#{2,3})[ \t]+(.+)')
 _BULLET = re.compile(r'[-*+][ \t]+(.*)')
 _AS_TEXT = re.compile(r'\s|>|#|\d+[.)]\s|\|')  # what starts a block that is shown as it is
 _CELL_EDGE = re.compile(r'(?<!\\)\|')
+_INNER = re.compile(r'([ \t]+)[-*+][ \t]+(.*)')
+_MARKER = re.compile(r'\s*(?:[-*+]|\d+[.)])\s')
+# What a register puts before a heading to say which part of the page it opens.
+_SECTION_MARK = re.compile(r'<!--\s*[\w-]+:section\s+([\w-]+)\s*-->')
 
 
 def _esc(text: str) -> str:
@@ -561,9 +577,45 @@ def _table(rows: list[str]) -> str:
     return f'<table{two}><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table>'
 
 
+def _list(lines: list[str], fenced: list[bool], at: int) -> tuple[str, int]:
+    """The list that starts at `at`, with one level of items inside an item, and where it
+    ends."""
+    items: list[list] = []
+    depth = 0  # the indent of the items inside the current item
+    while at < len(lines) and not fenced[at]:
+        line = lines[at]
+        if not line.strip():
+            ahead = next((n for n in range(at, len(lines)) if lines[n].strip()), None)
+            if ahead is None or not _INNER.match(lines[ahead]):
+                break
+            at = ahead
+            continue
+        inner = _INNER.match(line)
+        if bullet := _BULLET.match(line):
+            items.append([bullet[1], []])
+            depth = 0
+        elif inner and len(inner[1]) <= (depth or len(inner[1])) + 1:
+            depth = depth or len(inner[1])
+            items[-1][1].append(inner[2])
+        elif line[0].isspace() and not _MARKER.match(line):
+            under = items[-1][1]
+            if under:
+                under[-1] += f' {line.strip()}'
+            else:
+                items[-1][0] += f' {line.strip()}'
+        else:
+            break
+        at += 1
+    out = []
+    for text, under in items:
+        below = ''.join(f'<li>{_inline(each)}</li>' for each in under)
+        out.append(f'<li>{_inline(text)}{f"<ul>{below}</ul>" if below else ""}</li>')
+    return f'<ul>{"".join(out)}</ul>', at
+
+
 def _markdown(lines: list[str]) -> str:
-    """Headings of level 2 and 3, paragraphs, flat lists and pipe tables; bold, inline code
-    and links inside them. Anything else is shown as the text it is."""
+    """Headings of level 2 and 3, paragraphs, lists and pipe tables; bold, inline code and
+    links inside them. Anything else is shown as the text it is."""
     out: list[str] = []
     fenced = list(_fenced(lines))
 
@@ -594,17 +646,8 @@ def _markdown(lines: list[str]) -> str:
                 at += 1
             out.append(_table(lines[start:at]))
         elif _BULLET.match(line):
-            items = [_BULLET.match(line)[1]]
-            while at < len(lines) and not fenced[at] and lines[at].strip():
-                bullet = _BULLET.match(lines[at])
-                if bullet:
-                    items.append(bullet[1])
-                elif lines[at][0].isspace() and not re.match(r'\s+([-*+]|\d+[.)])\s', lines[at]):
-                    items[-1] += f' {lines[at].strip()}'
-                else:
-                    break
-                at += 1
-            out.append('<ul>' + ''.join(f'<li>{_inline(item)}</li>' for item in items) + '</ul>')
+            listed, at = _list(lines, fenced, start)
+            out.append(listed)
         elif _AS_TEXT.match(line):
             while at < len(lines) and not starts_block(at):
                 at += 1
@@ -616,28 +659,87 @@ def _markdown(lines: list[str]) -> str:
     return '\n'.join(out)
 
 
-def _split_sections(text: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
-    """The lines before the first level-2 heading, and each section as (heading, lines)."""
-    lines = text.splitlines()
+def _split_sections(lines: list[str]) -> tuple[list[str], list[tuple[str, list[str], str | None]]]:
+    """The lines before the first level-2 heading, and each section as (heading, lines,
+    mark): the part a register's comment before the heading says it opens. Those comments
+    are left out of what is shown."""
     before: list[str] = []
-    sections: list[tuple[str, list[str]]] = []
+    sections: list[tuple[str, list[str], str | None]] = []
+    mark = None
     for line, fenced in zip(lines, _fenced(lines), strict=True):
+        if not fenced and (comment := _SECTION_MARK.fullmatch(line.strip())):
+            mark = comment[1]
+            continue
         heading = None if fenced else _HEADING.match(line)
         if heading and len(heading[1]) == 2:
-            sections.append((heading[2].strip(), []))
-        elif sections:
-            sections[-1][1].append(line)
-        elif not line.startswith('# '):
-            before.append(line)
+            sections.append((heading[2].strip(), [], mark))
+        else:
+            (sections[-1][1] if sections else before).append(line)
+        if line.strip():
+            mark = None
     return before, sections
 
 
 def _after_title(text: str) -> list[str]:
     lines = text.splitlines()
-    first = next((n for n, line in enumerate(lines) if line.strip()), None)
+    first = next(
+        (
+            n
+            for n, line in enumerate(lines)
+            if line.strip() and not _SECTION_MARK.fullmatch(line.strip())
+        ),
+        None,
+    )
     if first is not None and lines[first].startswith('# '):
         return lines[first + 1 :]
     return lines
+
+
+def _part_names(words: dict) -> dict[str, str]:
+    """The parts a source is looked through for, by the word of a mark, in page order. What
+    waits for the reader is the source's to show."""
+    what, now, changed, reports, legend = words['sections']
+    return {
+        'what': what,
+        'now': now,
+        'decided': words['decided'],
+        'changed': changed,
+        'reports': reports,
+        'legend': legend,
+    }
+
+
+def _parts_of(heading: str, mark: str | None) -> set[str]:
+    """The mark alone says it, when there is one; else the title, in either language."""
+    if mark is not None:
+        return {mark}
+    title = heading.lstrip('*_ ').casefold()
+    names = [
+        (part, name) for words in _PAGE_TEXT.values() for part, name in _part_names(words).items()
+    ]
+    return {
+        part
+        for part, name in (*names, ('now', 'Now'), ('now', 'Agora'))
+        if re.match(rf'{re.escape(name.casefold())}(?!\w)', title)
+    }
+
+
+def _missing(panel: dict, content: tuple[str, str | None]) -> list[str]:
+    """The parts that neither the source, panel.md nor panel.json has."""
+    text, source = content
+    if source is None:
+        return []
+    written = [s for s in _split_sections(text.splitlines())[1] if any(map(str.strip, s[1]))]
+    found = {'decided'} if any(q['state'] != 'open' for q in panel['questions']) else set()
+    for heading, _, mark in (*written, *_split_sections(_after_title(source))[1]):
+        found |= _parts_of(heading, mark)
+    words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
+    return [name for part, name in _part_names(words).items() if part not in found]
+
+
+def _not_shown(panel: dict, content: tuple[str, str | None]) -> list[str]:
+    missing = _missing(panel, content)
+    return [f'not shown: {", ".join(missing)}'] if missing else []
 
 
 def _item(label: str, value: str) -> str:
@@ -687,6 +789,14 @@ def _closed_list(entries: list[dict], state: str, words: dict) -> str:
     return f'<ul>{"".join(items)}</ul>' if items else ''
 
 
+def _decided(entries: list[dict], words: dict) -> str:
+    """The answers, then the questions withdrawn without one."""
+    withdrawn = _closed_list(entries, 'withdrawn', words)
+    if withdrawn:
+        withdrawn = f'<h3>{words["withdrawn"]}</h3>{withdrawn}'
+    return _closed_list(entries, 'answered', words) + withdrawn
+
+
 def _content(folder: Path, panel: dict) -> tuple[str, str | None]:
     """What the page is made of beside panel.json: panel.md, and the source if any."""
     text = _input(folder / 'panel.md')
@@ -697,7 +807,8 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
     """The page of a panel. With `rendered` empty it is what the identifier is made of."""
     words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
     text, source = content
-    before, sections = _split_sections(text)
+    before, sections = _split_sections(text.splitlines())
+    before = [line for line in before if not line.startswith('# ')]
     menu: list[str] = []
     body: list[str] = []
 
@@ -706,9 +817,17 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
         menu.append(f'<a href="#{anchor}">{_inline(heading)}</a>')
         body.append(f'<h2 id="{anchor}">{_inline(heading)}</h2>\n{content}')
 
+    empty = f'<p class="mute">{words["empty"]}</p>'
+
+    def written(part: list) -> None:
+        # With a source an empty section is left out: the source may well hold that part.
+        for heading, lines, _ in part:
+            shown = _markdown(lines)
+            if shown or source is None:
+                add(heading, shown or empty)
+
     body.append(_markdown(before))
-    for heading, lines in sections[:1]:
-        add(heading, _markdown(lines))
+    written(sections[:1])
     if source is None:
         first = sorted(
             _open_questions(panel),
@@ -722,16 +841,18 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
         cards = '\n'.join(_card(entry, words) for entry in first)
         add(words['waiting'], cards or f'<p>{words["nothing"]}</p>')
     else:
-        body.append(_markdown(_after_title(source)))
-    for heading, lines in sections[1:2]:
-        add(heading, _markdown(lines))
-    if source is None:
-        for state in ('answered', 'withdrawn'):
-            listed = _closed_list(panel['questions'], state, words)
-            if listed:
-                add(words[state], listed)
-    for heading, lines in sections[2:]:
-        add(heading, _markdown(lines))
+        preamble, theirs = _split_sections(_after_title(source))
+        body.append(_markdown(preamble))
+        for heading, lines, _ in theirs:
+            add(heading, _markdown(lines))
+    written(sections[1:2])
+    decided = _decided(panel['questions'], words)
+    if decided or source is None:
+        add(words['decided'], decided or empty)
+    written(sections[2:])
+    missing = _missing(panel, content)
+    if missing:
+        body.append(f'<p class="mute">{words["missing"]}: {_esc(", ".join(missing))}.</p>')
     title = _esc(panel['title'])
     when = (
         f'<p class="when">{words["rendered"]} <time id="rendered" datetime="{rendered}" '
@@ -883,6 +1004,7 @@ def _show(args: argparse.Namespace, settings: dict) -> str:
         lines.append('closed')
     if panel['source']:
         lines.append(panel['source'])
+        lines += _not_shown(panel, _content(folder, panel))
     else:
         lines += [f'{q["n"]}. {q["question"]["name"]}' for q in _open_questions(panel)]
     if not panel['sent']:
@@ -907,7 +1029,27 @@ def _render(args: argparse.Namespace, settings: dict) -> str:
         link = panel['link'] or 'a new private link'
         line += f' - panel.link is true: send it to {link}, then run: sent {args.name} {identifier}'
         line += ' <link>'
-    return line
+    return '\n'.join([line, *_not_shown(panel, content)])
+
+
+def _source(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    source = None
+    if args.file != 'none':
+        _input(args.file)
+        source = os.path.abspath(args.file)
+    with _changing(folder) as panel:
+        if panel['closed']:
+            raise RefusedError('the panel is closed')
+        waiting = [str(q['n']) for q in _open_questions(panel)]
+        if waiting:
+            raise RefusedError(
+                f'{args.name} has open questions: {", ".join(waiting)}; write each in the '
+                'register and withdraw it first'
+            )
+        panel['source'] = source
+    shows = f'shows {source}' if source else 'keeps its own questions again'
+    return f'source {args.name}: the panel {shows}'
 
 
 def _sent(args: argparse.Namespace, settings: dict) -> str:
@@ -970,6 +1112,7 @@ def _parser() -> argparse.ArgumentParser:
     command('show', _show, 'list the open panels, or one').add_argument('name', nargs='?')
     command('page', _render, 'render index.html', 'NAME')
     command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
+    command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
     command('close', _close, 'end a panel', 'NAME')
     return parser
 
