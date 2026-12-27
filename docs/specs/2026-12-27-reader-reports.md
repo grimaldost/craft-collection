@@ -226,9 +226,9 @@ leave out `options`.
 writes a Markdown page of them. A panel opened with `--source FILE` shows that page and keeps no questions
 of its own: `ask`, `answer`, `withdraw` and `reopen` exit 2 and name the file. `page` copies all of it after
 its title line, in its order and under its own headings. A register leaves out its empty parts and may
-rename the others, so nothing is read into its text but the names of the parts, as said below. A word that
-the register already defines is not written again in `panel.md`. A source that is missing stops `page` with
-exit 2, and the old page stays. A panel that kept questions before the register existed moves to it with
+rename the others, so nothing is read into its text but which part is which, as said below. A word that the
+register already defines is not written again in `panel.md`. A source that is missing stops `page` with exit
+2, and the old page stays. A panel that kept questions before the register existed moves to it with
 `source`: each open question is written in the register and withdrawn from the panel with that reason, and
 the answers already recorded stay on the page. With a source, `show` and the session-start line name the
 file instead of a count, and `close` checks no question.
@@ -254,11 +254,16 @@ needs no network, fits a 375-pixel screen without sideways scrolling, and follow
 | reports and documents; glossary | `panel.md` | `panel.md`, and the source where it has them |
 
 With a source no part goes missing in silence. The page looks for each part but the first in `panel.md`, in
-`panel.json` and among the level-2 headings of the source, by the name the page gives it in either language,
-and `Now` or `Agora` for what is under way, without case and whatever follows the name. The parts found
-nowhere are named in one line at the end of the page, which says that neither the source nor `panel.md`
-shows them; `page` and `show` print the same names. A register that uses other names gets a line too many,
-never a part too few. Without a source an empty section says that nothing is written yet.
+`panel.json` and among the level-2 headings of the source. A register says which part a heading opens with a
+comment on the line before it, `<!-- keel:section now -->`, whatever the language of the heading: the word
+before the colon is the register's own name, and the parts are `what`, `now`, `waiting`, `decided`,
+`changed`, `reports` and `legend`, the glossary. A heading with such a mark is never read by its title, and
+the marks are not shown. A heading without one is found by the name the page gives the part in either
+language, and `Now` or `Agora` for what is under way, without case and whatever follows the name. The parts
+found nowhere are named in one line at the end of the page, which says that neither the source nor
+`panel.md` shows them; `page` and `show` print the same names. A register without marks that uses other
+names gets a line too many, never a part too few. Without a source an empty section says that nothing is
+written yet.
 
 **The skill** `reader-reports` (`plugins/session-workflow/skills/reader-reports/SKILL.md`) says:
 
@@ -290,9 +295,10 @@ which §3 builds and tests; a name such as `../x`, a worktree beside a covered f
 a session that did not ask it, two processes that write at once twenty times while a third keeps reading,
 with no entry lost and no error, a broken `panel.json` left as it was, a root that cannot be written, a
 panel with a source that has no level-2 heading, one with markup in its text and one with items inside
-items, a part that neither the source nor `panel.md` has, a panel that moves to a source and keeps its
-answers, HTML in every field shown as text, a page sent after a newer one was rendered reported as behind,
-and the age line; `validate_plugins.py` accepts the skill with its word budget entry.
+items, a part that neither the source nor `panel.md` has, a source with marks and headings in another
+language and one without marks, a panel that moves to a source and keeps its answers, HTML in every field
+shown as text, a page sent after a newer one was rendered reported as behind, and the age line;
+`validate_plugins.py` accepts the skill with its word budget entry.
 
 ### §3 The checks around a message
 
@@ -545,8 +551,7 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the
-prototype has and the spec had left out.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found.
 
 ### Fold ledger
 
@@ -555,31 +560,32 @@ prototype has and the spec had left out.
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:228` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:162` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:408` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:320` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:308` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:414` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:326` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:314` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:183` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:240` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:485` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:353` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:324` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:514` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:332` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:359` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:520` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:338` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:303` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:324` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:321` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:327` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:156` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:175` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:421` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:288` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:342` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:427` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:348` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:204` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:327` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:333` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:210` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:503` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:509` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:256` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:231` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
+| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:257` | yes |
