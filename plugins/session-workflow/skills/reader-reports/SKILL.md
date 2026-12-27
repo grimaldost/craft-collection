@@ -16,8 +16,8 @@ words or the reason it is no longer asked, and the page is rendered, never edite
   same program, and the reader chose the `step-digest` output style.
 - The reader asks for one, whatever the style.
 
-Otherwise open none. A panel that already covers the folder (`show` lists them) is the
-program's.
+Otherwise open none. A panel that already covers the folder is the program's; `open` names it
+and refuses.
 
 ## Commands
 
