@@ -225,13 +225,13 @@ leave out `options`.
 **One home for a question.** A program may already keep its questions in a register, as keel's does, which
 writes a Markdown page of them. A panel opened with `--source FILE` shows that page and keeps no questions
 of its own: `ask`, `answer`, `withdraw` and `reopen` exit 2 and name the file. `page` copies all of it after
-its title line, in its order and under its own headings, and gives no part a meaning, because a register
-leaves out its empty parts and may rename the others. A word that the register already defines is not
-written again in `panel.md`. A source that is missing stops `page` with exit 2, and the old page stays. A
-panel that kept questions before the register existed moves to it with `source`: each open question is
-written in the register and withdrawn from the panel with that reason, and the answers already recorded stay
-on the page. With a source, `show` and the session-start line name the file instead of a count, and `close`
-checks no question.
+its title line, in its order and under its own headings. A register leaves out its empty parts and may
+rename the others, so nothing is read into its text but the names of the parts, as said below. A word that
+the register already defines is not written again in `panel.md`. A source that is missing stops `page` with
+exit 2, and the old page stays. A panel that kept questions before the register existed moves to it with
+`source`: each open question is written in the register and withdrawn from the panel with that reason, and
+the answers already recorded stay on the page. With a source, `show` and the session-start line name the
+file instead of a count, and `close` checks no question.
 
 **The page** shows, in order: the title and when it was rendered; the first section of `panel.md`; the open
 questions in full, those with `blocks` first, then those with `risk`, then the oldest; the second section,
