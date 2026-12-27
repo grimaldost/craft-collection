@@ -16,7 +16,7 @@ words or the reason it is no longer asked, and the page is rendered, never edite
   same program, and the reader chose the `step-digest` output style.
 - The reader asks for one, whatever the style.
 
-Otherwise open none. A panel that already covers the folder is the program's; `open` names it
+Otherwise open none. A panel that covers the folder is the program's; `open` names it
 and refuses.
 
 ## Commands
@@ -41,7 +41,7 @@ uv run --no-project -- python "${CLAUDE_PLUGIN_ROOT}/skills/reader-reports/scrip
 
 Exit 1 means the state refuses; 2 means a bad call or a file that cannot be used.
 
-A question file is JSON, written for a reader who may not remember the work. Also optional:
+A question file is JSON, for a reader who may not remember the work. Also optional:
 `deadline`, `risk`, `blocks` (what waits for it), `where` (where to answer). An act only the
 reader can do may leave out `options`, with `"option": "none"`.
 
@@ -59,8 +59,8 @@ reader can do may leave out `options`, with `"option": "none"`.
 ## How it changes
 
 In the same turn as the fact: a question by its command, a section by an edit of `panel.md`
-(What it is; Under way; What changed; Reports and documents; Glossary, in that order). Then,
-if anything changed, run `page` once at the end of the turn. The session that coordinates the
+(What it is; Under way; What changed; Reports and documents; Glossary, in that order). If
+anything changed, run `page` once at the end of the turn. The session that coordinates the
 program keeps the sections; when none does, the session that works.
 
 ## Who sends it
@@ -85,3 +85,4 @@ moves it. Go on without a panel and say so. A `panel.md` with no `panel.json` is
 tell the reader about, not a panel to create again.
 
 Settings and their defaults: [`references/settings.md`](references/settings.md).
+Closing report: [`references/closing-report.md`](references/closing-report.md).
