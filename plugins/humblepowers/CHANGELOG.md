@@ -8,6 +8,20 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.20.1] - 2026-12-27
+
+### Fixed
+
+- **choosing-models:** `models.toml` names the models now served: Sonnet 5.6 in the mid
+  tier, Opus 5.6 in the strong one and Fable 5.2 in the frontier one, in place of Sonnet
+  5.5, Opus 5.5 and Fable 5.1. Haiku 5.5 stays in the weak tier. Names, prices and default
+  efforts were read from the platform models overview on 2026-12-27; the harness aliases
+  `opus`, `sonnet` and `haiku` were read from the model id recorded for spawned agents, and
+  `fable` was not measured. No threshold moves. The calibration runs and the cost rows are
+  still of the 5.5 models, and the rows say so. The effort reference now says that the mid
+  tier's model, like the strong tier's, takes `medium` when a direct request omits the
+  effort.
+
 ## [0.20.0] - 2026-12-25
 
 ### Changed
