@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import re
 from collections.abc import Iterator
@@ -23,12 +24,17 @@ STYLE_NAMES = ('step-digest', 'session-workflow:step-digest')
 # The labels of the three exact lines of the pending-asks gate, in English and Portuguese.
 LINE_LABELS = ('Still open', 'Em aberto', 'Answered', 'Respondida', 'Withdrawn', 'Retirada')
 _EXACT = re.compile(rf'(?:{"|".join(LINE_LABELS)})\s*\(.*?\)\s*:')
-_ITEM = re.compile(r'( *)(?:#{1,6}[ \t]+)?(?:\*\*|__)?\d{1,2}[.)](?:\*\*|__)?(?:\s+|$)')
+# Indent, heading marks, opening bold, the number, closing bold.
+_ITEM = re.compile(r'( *)(#{1,6}[ \t]+)?(\*\*|__)?(?:\d{1,2}[.)]|\(\d{1,2}\))(\*\*|__)?(?:\s+|$)')
 _BLOCK = re.compile(r'\s*(?:[-*+]|#{1,6})\s')
-# A question mark that ends something: not the one inside `?page=`.
-_QUESTION = re.compile(r'\?(?=$|[\s"\')\]\u201d])')
+_CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
+_MARK = re.compile(r'\*\*|__|\*')
+# A question mark that ends something: not the one of `page?id=2`.
+_QUESTION = re.compile(r'\?(?=$|[\s"\')\]\u2013\u2014\u201d])')
 _SENTENCE_END = re.compile(r'(?<=[.!])\s+|\n')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})')
+# A fence may open on the line of a list marker.
+_OPENER = re.compile(r'\s*(?:(?:[-*+]|\d{1,2}[.)]|\(\d{1,2}\))\s+)*(`{3,}|~{3,})')
 _DASH = '[-\u2013\u2014]'  # ascii-ok
 # What follows a label written as a plain word: a colon, or a dash with a space before it.
 _SEPARATOR = rf'(?:[ \t]*:|[ \t]+{_DASH}(?=\s|$))'
@@ -75,7 +81,7 @@ _RULES = {
     'fields': _labels,
     'limits': dict.fromkeys(DEFAULTS['limits'], _count),
     'full_decisions': lambda value: type(value) is int and value >= 0,
-    'away_hours': lambda value: type(value) in (int, float) and value > 0,
+    'away_hours': lambda value: type(value) in (int, float) and 0 < value < math.inf,
     'closing_report': lambda value: value in ('series', 'asked'),
     'check': lambda value: value in ('on', 'observe', 'off'),
     'panel': {
@@ -150,14 +156,16 @@ def _shown(lines: list[str]) -> Iterator[str]:
     """Each line, emptied when it is fenced code or a quotation."""
     fence = ''
     for line in lines:
-        mark = _FENCE.match(line)
         if fence:
+            mark = _FENCE.match(line)
             if mark and mark[1].startswith(fence) and not line[mark.end() :].strip():
                 fence = ''
             yield ''
-        elif mark and not (mark[1][0] == '`' and '`' in line[mark.end() :]):
+            continue
+        mark = _OPENER.match(line)
+        if mark and not (mark[1][0] == '`' and '`' in line[mark.end() :]):
             fence = mark[1]
-            yield ''
+            yield line[: mark.start(1)]  # a list marker stays: the line may be an item
         else:
             yield '' if line.lstrip().startswith('>') else line
 
@@ -165,10 +173,10 @@ def _shown(lines: list[str]) -> Iterator[str]:
 def _field_line(settings: dict) -> re.Pattern:
     labels = '|'.join(map(re.escape, settings['fields']))
     # The label is followed by the end of its bold, by a separator, or by the end of its heading.
-    closed = rf'(?(bold)[ \t]*(?::|{_DASH})?[ \t]*(?P=bold){_SEPARATOR}?|(?!))'
-    heading = rf'(?(head)[ \t]*{_DASH}?[ \t]*$|(?!))'
+    closed = rf'(?(bold)[ \t]*(?:(?::|{_DASH})[ \t]*)?(?P=bold){_SEPARATOR}?|(?!))'
+    heading = rf'(?(head)[ \t]*(?:{_DASH}[ \t]*)?$|(?!))'
     return re.compile(
-        rf'^ {{0,3}}(?P<head>#{{1,6}}[ \t]+)?(?P<bold>\*\*|__)?(?P<label>{labels})'
+        rf'^(?P<head>#{{1,6}}[ \t]+)?(?P<bold>\*\*|__)?(?P<label>{labels})'
         rf'(?:{closed}|{_SEPARATOR}|{heading})'
     )
 
@@ -224,22 +232,48 @@ def faults(text: str, settings: dict) -> list[tuple[str, str]]:
     )
 
 
+def _plain(text: str) -> tuple[str, str]:
+    """`text` without its emphasis marks, and the same with its inline code blanked out. A mark
+    with no partner, inside a word or inside code is text, and stays."""
+    masked = _CODE.sub(lambda code: '\0' * len(code[0]), text)
+    opened: dict[str, list] = {'*': [], '**': [], '__': []}
+    drop: set[int] = set()
+    for mark in _MARK.finditer(masked):
+        start, end = mark.span()
+        before, after = masked[start - 1 : start], masked[end : end + 1]
+        if opened[mark[0]] and before.strip() and not after.isalnum():
+            drop.update(range(*opened[mark[0]].pop()), range(start, end))
+        elif after.strip() and not before.isalnum():
+            opened[mark[0]].append((start, end))
+    kept = [n for n in range(len(text)) if n not in drop]
+    return ''.join(text[n] for n in kept).strip(), ''.join(masked[n] for n in kept).strip()
+
+
+def _style(item: re.Match) -> str:
+    """How an item's number is written: in a heading, in bold, or plain."""
+    return 'heading' if item[2] else 'bold' if item[3] else ''
+
+
 def _items(lines: list[str]) -> Iterator[str]:
-    """The text of each top-level numbered item of a field. A number indented under another
-    is one of its options, not an item."""
-    lines = list(_shown(lines))
+    """The text of each top-level numbered item of a field. The first item sets the indent, and,
+    when its number is in a heading or in bold, the way the others are written: any other number is
+    one of an item's options or another list."""
+    lines = [line.expandtabs(4) for line in _shown(lines)]
+    lines[0] = lines[0].lstrip()  # what follows the label on its own line
     starts = {n: match for n, line in enumerate(lines) if (match := _ITEM.match(line))}
     if not starts:
         return
-    base = min(len(match[1]) for match in starts.values())
+    first = starts[min(starts)]
+    base, style = len(first[1]), _style(first)
     item: list[str] | None = None
     blank = False
     for number, line in enumerate(lines):
         start = starts.get(number)
-        if start and len(start[1]) <= base + 1:
+        if start and abs(len(start[1]) - base) <= 1 and (not style or _style(start) == style):
             if item:
                 yield '\n'.join(item)
-            item = [line[start.end() :]]
+            # A bold that opens before the number and closes after the text is the title's.
+            item = [('' if start[4] else start[3] or '') + line[start.end() :]]
         elif not line.strip():
             blank = True
             continue
@@ -247,7 +281,7 @@ def _items(lines: list[str]) -> Iterator[str]:
             # The item ends where the list does: at an unindented paragraph, bullet or
             # heading, and at one of the exact lines, which stands by itself.
             unindented = len(line) - len(line.lstrip()) <= base
-            if _EXACT.match(_bare(line)) or (unindented and (blank or _BLOCK.match(line))):
+            if _EXACT.match(_plain(line)[0]) or (unindented and (blank or _BLOCK.match(line))):
                 yield '\n'.join(item)
                 item = None
             else:
@@ -257,10 +291,6 @@ def _items(lines: list[str]) -> Iterator[str]:
         yield '\n'.join(item)
 
 
-def _bare(text: str) -> str:
-    return text.replace('**', '').strip()
-
-
 def numbered_decisions(text: str, settings: dict) -> list[str]:
     """The titles of the numbered items of the second field that are new decisions: up to the
     first question mark, or the first sentence when there is none."""
@@ -268,10 +298,11 @@ def numbered_decisions(text: str, settings: dict) -> list[str]:
     for label, lines in _sections(text, settings):
         if label != settings['fields'][1]:
             continue
-        for item in map(_bare, _items(lines)):
+        for item, masked in map(_plain, _items(lines)):
             if not item or _EXACT.match(item):
                 continue
-            question = _QUESTION.search(item)
-            title = item[: question.end()] if question else _SENTENCE_END.split(item, maxsplit=1)[0]
-            titles.append(' '.join(title.split()))
+            question = _QUESTION.search(masked)
+            stop = None if question else _SENTENCE_END.search(masked)
+            end = question.end() if question else stop.start() if stop else len(item)
+            titles.append(' '.join(item[:end].split()))
     return titles

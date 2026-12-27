@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -467,6 +468,101 @@ def test_only_the_second_field_holds_decisions():
     assert titles(text) == []
     assert titles('1. Delete it?') == []
     assert titles('**Decisions**\n1. A?\n\nNext: b\n\n**Decisions**\n1. C?') == ['A?', 'C?']
+
+
+def test_a_fence_opened_on_a_list_marker_line_closes_where_it_should():
+    for opener in ('- ```sh', '1. ```sh', '  * ~~~', '(1) ```'):
+        fence = opener.split()[1].rstrip('sh')
+        text = f'Outcome: a\n{opener}\n  Next: in code\n  {fence}\nNext: b'
+        assert [label for label, _ in rf.read_fields(text, settings())] == ['Outcome', 'Next'], (
+            opener
+        )
+    text = '**Decisions**\n1. ```sh\n   rm -r build\n   ```\n   Run it?\n2. Tag it?'
+    assert titles(text) == ['Run it?', 'Tag it?']
+
+
+def test_a_label_opens_a_field_only_at_the_start_of_a_line():
+    for text in ('   Next: the tag.', ' **Next** run', '  ## Next', '\tNext: the tag.'):
+        assert rf.read_fields(text, settings()) == [], text
+    text = '**Decisions**\n1. Tag it?\n   Next: the tag.\n2. Push it?'
+    assert titles(text) == ['Tag it?', 'Push it?']
+
+
+def test_options_under_a_heading_or_bold_item_are_not_decisions():
+    for first, second in (
+        ('### 1. Which store?', '### 2. Which name?'),
+        ('**1. Which store?**', '**2. Which name?**'),
+        ('**1.** Which store?', '**2.** Which name?'),
+    ):
+        text = f'**Decisions**\n{first}\n\n1. sqlite\n2. a file\n\n{second}\n1. a\n2. b'
+        assert titles(text) == ['Which store?', 'Which name?'], first
+
+
+def test_emphasis_is_no_part_of_a_title():
+    for item in (
+        '*Merge it?* It is safe.',
+        '__Merge it?__ It is safe.',
+        '***Merge it?*** It is safe.',
+        '**_Merge_ it?**',
+    ):
+        expected = '_Merge_ it?' if '_Merge_' in item else 'Merge it?'
+        assert titles(f'**Decisions**\n1. {item}') == [expected], item
+    assert titles('**Decisions**\n__1. Merge it?__') == ['Merge it?']
+    for kept in (
+        'Delete `**/*.py` and snake__case__ names after 2 * 3 * 4 runs?',
+        'Keep *.py or *.md files?',
+    ):
+        assert titles(f'**Decisions**\n1. {kept}') == [kept], kept
+
+
+def test_where_a_title_ends():
+    for item, title in (
+        ('Change `a? b` now? Yes.', 'Change `a? b` now?'),
+        ('Drop `x. y` today. It is old.', 'Drop `x. y` today.'),
+        ('Merge it?\u2014I recommend yes.', 'Merge it?'),
+        ('Merge it?\u2013I recommend yes.', 'Merge it?'),
+        ('The reader asked "merge it?" and I say yes.', 'The reader asked "merge it?'),
+    ):
+        assert titles(f'**Decisions**\n1. {item}') == [title], item
+
+
+def test_what_counts_as_a_number_and_where_the_list_starts():
+    assert titles('**Decisions**\n(1) Merge it?\n(2) Tag it?') == ['Merge it?', 'Tag it?']
+    assert titles('**Decisions**\n\t1. Merge it?\n\t2. Tag it?\n\t\t1. now') == [
+        'Merge it?',
+        'Tag it?',
+    ]
+    text = '**Decisions**\n  1. First?\n  2. Second?\n\nSteps after:\n\n1. x'
+    assert titles(text) == ['First?', 'Second?']
+    assert titles('**Decisions:** 1. A?\n  1. option') == ['A?']
+    for numbers in (' 9. A?\n10. B?', '9. A?\n 10. B?'):
+        assert titles(f'**Decisions**\n{numbers}') == ['A?', 'B?'], numbers
+
+
+def test_a_long_run_of_spaces_or_of_marks_is_read_in_linear_time():
+    start = time.perf_counter()
+    for head in ('## Next', '**Next', '## Next -', '**Next:', 'Next'):
+        rf.read_fields(head + ' ' * 40_000 + 'x', settings())
+    titles('**Decisions**\n1. ' + '*a ' * 20_000)
+    assert time.perf_counter() - start < 5
+
+
+def test_an_endless_number_is_not_a_setting():
+    with home() as root:
+        path = write(root / '.claude/reader-reports.json', '{"away_hours": Infinity}')
+        found, problems = load(root)
+        assert found['away_hours'] == 24
+        assert len(problems) == 1 and ' away_hours ' in problems[0] and str(path) in problems[0]
+
+
+def test_an_exact_line_in_italics_is_still_an_exact_line():
+    for line in (
+        '*Still open* (since Monday): delete it?',
+        '__Answered__ (delete it): "yes"',
+        '*Retirada (apagar): já foi*',
+    ):
+        assert titles(f'**Decisions**\n1. {line}\n2. Tag it?') == ['Tag it?'], line
+        assert titles(f'**Decisions**\n1. Tag it\n{line}') == ['Tag it'], line
 
 
 if __name__ == '__main__':
