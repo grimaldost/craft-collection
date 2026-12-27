@@ -11,7 +11,8 @@ tagged.
 ### Added
 
 - **The settings of the reader reports, and a reading of the four fields.** This is a
-  library, `skills/reader-reports/scripts/report_form.py`, that no hook calls yet. It reads `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
+  library, `skills/reader-reports/scripts/report_form.py`, that no hook calls yet. It reads
+  `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
   configuration folder: a JSON file, where every key has a default and a wrong one is
   named and keeps it. `SESSION_WORKFLOW_REPORT_FORM` (`on`, `observe` or `0`) wins over
   the file's `check`, which is `on` when neither says otherwise. In a message it finds the
