@@ -11,14 +11,30 @@ tagged.
 ### Added
 
 - **The settings of the reader reports, and a reading of the four fields.** This is a
-  library, `skills/reader-reports/scripts/report_form.py`, that no hook or command calls
-  yet. It reads `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
+  library, `skills/reader-reports/scripts/report_form.py`, that no hook calls yet. It reads
+  `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
   configuration folder: a JSON file, where every key has a default and a wrong one is
   named and keeps it. `SESSION_WORKFLOW_REPORT_FORM` (`on`, `observe` or `0`) wins over
   the file's `check`, which is `on` when neither says otherwise. In a message it finds the
   Outcome, Decisions, Next and Ask fields, the ones missing, repeated or out of order, and
   the numbered decisions. The check of the fields was run over 4533 closing messages of
   sessions that had not selected the style and named none. Nothing was taken out.
+- **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder
+  under `panel.root` with the open questions of a long piece of work (`panel.json`, written only
+  by the commands), its sections (`panel.md`: what it is, under way, what changed, reports and
+  documents, glossary) and one page rendered from the two (`index.html`). The commands are
+  `open`, `ask`, `answer`, `withdraw`, `reopen`, `show`, `page`, `sent`, `source` and `close`. A question is closed
+  only with the reader's words or a reason. A panel covers its folders and what is below them, a
+  linked git worktree counting as its main checkout. A program that keeps its questions in a
+  register opens the panel with `--source`, or moves it there later with `source`: the panel
+  then keeps no questions of its own, shows the register's page and the answers it had recorded,
+  and names at the end each part that neither has. The register says which part a heading opens
+  with a comment before it (`<!-- keel:section now -->`), or else by the heading's words. Nothing
+  is sent
+  anywhere: `panel.link` is off by default, and a session sends the page with its own tool.
+  `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
+  choices behind the panel. The new `reader-reports` skill says when a panel is due, who
+  changes it and who sends it; its trigger dataset ships unmeasured. Nothing was taken out.
 
 ## [0.34.0] - 2026-12-26
 

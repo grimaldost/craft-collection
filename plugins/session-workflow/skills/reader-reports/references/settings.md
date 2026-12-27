@@ -1,0 +1,51 @@
+# Settings of the reader reports
+
+One JSON file, read by every script of this skill: the file `$READER_REPORTS_FILE` names, else
+`reader-reports.json` in `$CLAUDE_CONFIG_DIR` or, when that is not set, in `~/.claude`. It is
+optional, and so is every key in it. A key with a dot is nested: `panel.root` is `root`
+inside `panel`.
+
+| Key | Default | What it rules |
+|---|---|---|
+| `fields` | `["Outcome", "Decisions", "Next", "Ask"]` | the four labels of a report, in order |
+| `limits.turn` | `900` | characters of a turn reply, the decisions left out |
+| `limits.notice` | `400` | characters of the reply to a notice, the decisions left out |
+| `limits.explanation` | `2000` | characters of an explanation, the decisions left out |
+| `limits.program_state` | `1200` | characters of a program state, the decisions left out |
+| `limits.new_decision` | `700` | characters of each new decision |
+| `limits.open_decision` | `200` | characters of each decision still open |
+| `full_decisions` | `3` | how many new decisions a message explains in full when a panel holds the others |
+| `away_hours` | `24` | after how many hours without the reader the next message is the program state |
+| `closing_report` | `"series"` | `"series"`: a closing report when a series ends, a study is delivered or it is asked for; `"asked"`: only when asked for |
+| `check` | `"on"` | the check of the four fields: `"on"`; `"observe"`, which records a fault and says nothing; or `"off"` |
+| `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels |
+| `panel.link` | `false` | whether a session may send a panel's page to a private link: one that only the reader's account opens |
+
+`limits`, `full_decisions` and `closing_report` reach the model as text, and no check
+enforces them.
+
+`SESSION_WORKFLOW_REPORT_FORM` takes `on`, `observe` or `0` and wins over `check`; another
+value is ignored.
+
+An unknown key, a value of the wrong type or outside the listed ones, `fields` that is not
+four different non-blank labels, and a file that is not JSON are each a problem with the
+key or the file named. That key keeps its default and the others still count. A file that
+`$READER_REPORTS_FILE` names and that does not exist is a problem too.
+
+Whether the style is selected is read from the harness settings and not from this file:
+`outputStyle` is `step-digest` or `session-workflow:step-digest` in the first of the
+project's `settings.local.json`, the project's `settings.json` and the user's
+`settings.json` that has the key.
+
+## Example
+
+Portuguese labels, a panel folder inside the home folder, and leave to send a panel's page:
+
+```json
+{
+  "fields": ["Resultado", "Decisões", "A seguir", "Pergunta"],
+  "away_hours": 48,
+  "closing_report": "asked",
+  "panel": {"root": "~/panels", "link": true}
+}
+```

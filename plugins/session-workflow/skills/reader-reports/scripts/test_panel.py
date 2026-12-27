@@ -1,0 +1,1394 @@
+"""Tests of the panel: its commands and refusals, its page, and which panel covers a folder.
+
+Every case runs in a temporary home whose settings file points `panel.root` into it, so no
+file of the machine is read or written.
+
+Stdlib-runnable:
+`python plugins/session-workflow/skills/reader-reports/scripts/test_panel.py` prints `ok:`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import panel
+import report_form as rf
+
+SCRIPTS = Path(__file__).resolve().parent
+SKILL = SCRIPTS.parent
+
+VARIABLES = (
+    'READER_REPORTS_FILE',
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_PROJECT_DIR',
+    'XDG_DATA_HOME',
+    'SESSION_WORKFLOW_REPORT_FORM',
+)
+QUESTION = {
+    'name': 'Should the old index go?',
+    'context': 'Nothing reads it since the move.',
+    'options': [
+        {'label': 'delete', 'text': 'remove it now'},
+        {'label': 'keep', 'text': 'leave it for a month'},
+    ],
+    'recommendation': {'option': 'delete', 'reason': 'It costs a rebuild every night.'},
+    'if_it_waits': 'The nightly job stays slow.',
+}
+
+
+class Home:
+    """A temporary home: `panels` is the panel root and `project` a folder to cover."""
+
+    def __init__(self, tmp: Path) -> None:
+        self.tmp = tmp
+        self.root = tmp / 'panels'
+        self.project = tmp / 'project'
+        self.project.mkdir()
+        self.configure(root=self.root)
+
+    def configure(self, root: Path, link: bool = False) -> None:
+        given = {'panel': {'root': str(root), 'link': link}}
+        write(self.tmp / '.claude/reader-reports.json', json.dumps(given))
+
+    def settings(self) -> dict:
+        return rf.load_settings(self.project)[0]
+
+    def file(self, name: str, content: object) -> Path:
+        text = content if isinstance(content, str) else json.dumps(content)
+        return write(self.tmp / 'in' / name, text)
+
+    def open(self, name: str = 'pilot', *more: str, folder: Path | None = None) -> None:
+        args = ['open', name, '--title', 'The pilot', '--folder', folder or self.project, *more]
+        ok(*args)
+
+    def ask(self, program: str = 'pilot', **over: object) -> str:
+        path = self.file('question.json', {**QUESTION, **over})
+        return ok('ask', program, '--from', path, '--by', 'builder')
+
+    def panel(self, name: str = 'pilot') -> dict:
+        return json.loads((self.root / name / 'panel.json').read_text(encoding='utf-8'))
+
+
+@contextlib.contextmanager
+def home():
+    saved = dict(os.environ)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in VARIABLES:
+            os.environ.pop(name, None)
+        os.environ.update(HOME=tmp, USERPROFILE=tmp)
+        try:
+            yield Home(Path(tmp))
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def run(*args: object) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = panel.main([str(arg) for arg in args])
+        except SystemExit as stop:
+            code = stop.code
+    return code, out.getvalue(), err.getvalue()
+
+
+def ok(*args: object) -> str:
+    code, out, err = run(*args)
+    assert code == 0, (args[0], code, err)
+    return out
+
+
+def refused(code: int, *args: object) -> str:
+    """The message of a command that has to exit `code`, on stderr with nothing on stdout."""
+    found, out, err = run(*args)
+    assert (found, out) == (code, ''), (args, found, out, err)
+    assert err.strip(), args
+    return err
+
+
+# ---------------------------------------------------------------- open
+
+
+def test_open_makes_the_folder_with_five_empty_sections():
+    with home() as h:
+        out = ok('open', 'pilot', '--title', 'The pilot', '--folder', h.project)
+        folder = h.root / 'pilot'
+        assert str(folder) in out and len(out.splitlines()) == 1, out
+        assert (folder / 'reports').is_dir()
+        assert (folder / 'panel.md').read_text(encoding='utf-8') == (
+            '## What it is\n\n## Under way\n\n## What changed\n\n'
+            '## Reports and documents\n\n## Glossary\n'
+        )
+        assert h.panel() == {
+            'version': 1,
+            'title': 'The pilot',
+            'lang': 'en',
+            'folders': [str(h.project)],
+            'source': None,
+            'link': None,
+            'closed': False,
+            'questions': [],
+            'sent': None,
+        }
+
+
+def test_a_panel_in_portuguese_has_portuguese_sections():
+    with home() as h:
+        h.open('piloto', '--lang', 'pt')
+        text = (h.root / 'piloto/panel.md').read_text(encoding='utf-8')
+        assert text == (
+            '## O que \u00e9\n\n## Em andamento\n\n## O que mudou\n\n'
+            '## Relat\u00f3rios e documentos\n\n## Gloss\u00e1rio\n'
+        ), text
+
+
+def test_a_name_that_is_not_one_is_refused():
+    with home() as h:
+        for name in ('../x', 'reports', 'Upper', 'a b', 'a' * 41, '', 'x\n'):
+            refused(2, 'open', name, '--title', 'T', '--folder', h.project)
+            refused(2, 'show', name or '.')
+        assert not (h.tmp / 'x').exists()
+        assert not h.root.exists() or not [p for p in h.root.iterdir() if p.is_dir()]
+
+
+def test_open_refuses_a_covered_folder_unless_also():
+    with home() as h:
+        h.open()
+        below = h.project / 'sub'
+        err = refused(1, 'open', 'other', '--title', 'T', '--folder', below)
+        assert 'pilot' in err, err
+        assert not (h.root / 'other').exists()
+        ok('open', 'other', '--title', 'T', '--folder', below, '--also')
+
+
+def test_a_name_in_use_is_refused_even_when_closed_and_with_also():
+    with home() as h:
+        h.open()
+        refused(1, 'open', 'pilot', '--title', 'T', '--folder', h.tmp / 'far', '--also')
+        ok('close', 'pilot')
+        refused(1, 'open', 'pilot', '--title', 'T', '--folder', h.project, '--also')
+        assert h.panel()['title'] == 'The pilot'
+
+
+def test_open_accepts_a_folder_that_does_not_exist_and_a_closed_panel_covers_nothing():
+    with home() as h:
+        h.open(folder=h.tmp / 'later')
+        ok('close', 'pilot')
+        h.open('next', folder=h.tmp / 'later')
+
+
+# ---------------------------------------------------------------- questions
+
+
+def test_ask_numbers_the_questions_and_keeps_each_as_given():
+    with home() as h:
+        h.open()
+        assert 'question 1' in h.ask()
+        more = {'deadline': 'Friday', 'risk': 'data', 'blocks': 'the move', 'where': 'the chat'}
+        assert 'question 2' in h.ask(**more)
+        first, second = h.panel()['questions']
+        assert first['question'] == QUESTION and second['question'] == {**QUESTION, **more}
+        assert first.pop('at').endswith('Z')
+        del first['question']
+        assert first == {
+            'n': 1,
+            'by': 'builder',
+            'state': 'open',
+            'answer': None,
+            'reason': None,
+            'closed_by': None,
+            'closed_at': None,
+            'history': [],
+        }
+
+
+def test_a_bad_question_file_is_refused_and_nothing_is_recorded():
+    with home() as h:
+        h.open()
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        options = QUESTION['options']
+        bad = [
+            {**QUESTION, 'colour': 'red'},
+            {**QUESTION, 'name': ' '},
+            {**QUESTION, 'name': 'n' * 161},
+            {key: value for key, value in QUESTION.items() if key != 'if_it_waits'},
+            {**QUESTION, 'options': options[:1]},
+            {**QUESTION, 'options': [options[0], options[0]]},
+            {**QUESTION, 'options': [{**options[0], 'extra': 'x'}, options[1]]},
+            {**QUESTION, 'recommendation': {'option': 'burn', 'reason': 'r'}},
+            {**QUESTION, 'recommendation': {'option': 'delete', 'reason': ''}},
+            {**QUESTION, 'risk': 3},
+            {**QUESTION, 'context': '\ud800'},
+            ['not', 'an', 'object'],
+            '{"name": ',
+        ]
+        for content in bad:
+            path = h.file('question.json', content)
+            refused(2, 'ask', 'pilot', '--from', path, '--by', 'builder')
+        refused(2, 'ask', 'pilot', '--from', h.tmp / 'gone.json', '--by', 'builder')
+        refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', ' ')
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+
+
+def test_an_act_only_the_reader_can_do_may_leave_out_options():
+    with home() as h:
+        h.open()
+        act = {key: value for key, value in QUESTION.items() if key != 'options'}
+        act['recommendation'] = {'option': 'none', 'reason': 'Only you hold the account.'}
+        ok('ask', 'pilot', '--from', h.file('act.json', act), '--by', 'builder')
+
+
+def test_any_session_answers_with_the_reader_words():
+    with home() as h:
+        h.open()
+        h.ask()
+        words = h.file('words.txt', '\ufeff yes, delete it \n')
+        refused(2, 'answer', 'pilot', 1, '--from', h.file('blank.txt', ' \n'), '--by', 'other')
+        refused(1, 'answer', 'pilot', 2, '--from', words, '--by', 'other')
+        ok('answer', 'pilot', 1, '--from', words, '--by', 'other')
+        entry = h.panel()['questions'][0]
+        assert (entry['state'], entry['answer'], entry['reason']) == (
+            'answered',
+            'yes, delete it',
+            None,
+        )
+        assert (entry['by'], entry['closed_by']) == ('builder', 'other')
+        assert entry['closed_at'].endswith('Z')
+        assert 'already' in refused(1, 'answer', 'pilot', 1, '--from', words, '--by', 'other')
+        refused(1, 'withdraw', 'pilot', 1, '--reason', 'r', '--by', 'other')
+
+
+def test_withdraw_needs_a_reason():
+    with home() as h:
+        h.open()
+        h.ask()
+        refused(2, 'withdraw', 'pilot', 1, '--reason', '  ', '--by', 'other')
+        ok('withdraw', 'pilot', 1, '--reason', 'the index is gone', '--by', 'other')
+        entry = h.panel()['questions'][0]
+        assert (entry['state'], entry['reason'], entry['answer']) == (
+            'withdrawn',
+            'the index is gone',
+            None,
+        )
+
+
+def test_reopen_undoes_a_closing_and_keeps_the_record():
+    with home() as h:
+        h.open()
+        h.ask()
+        refused(1, 'reopen', 'pilot', 1, '--reason', 'r', '--by', 'x')
+        ok('answer', 'pilot', 1, '--from', h.file('words.txt', 'keep'), '--by', 'builder')
+        refused(2, 'reopen', 'pilot', 1, '--reason', '', '--by', 'x')
+        ok('reopen', 'pilot', 1, '--reason', 'that was about another index', '--by', 'x')
+        ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'y')
+        ok('reopen', 'pilot', 1, '--reason', 'it is back', '--by', 'z')
+        entry = h.panel()['questions'][0]
+        assert (entry['state'], entry['answer'], entry['reason'], entry['closed_at']) == (
+            'open',
+            None,
+            None,
+            None,
+        )
+        first, second = entry['history']
+        assert (first['state'], first['answer'], first['reopened_by']) == ('answered', 'keep', 'x')
+        assert first['reopen_reason'] == 'that was about another index'
+        assert (second['state'], second['reason']) == ('withdrawn', 'gone')
+        assert 'question 2' in h.ask()
+
+
+def test_close_is_refused_while_a_question_is_open():
+    with home() as h:
+        h.open()
+        h.ask()
+        assert '1' in refused(1, 'close', 'pilot')
+        ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'x')
+        ok('close', 'pilot')
+        assert h.panel()['closed'] is True
+        refused(1, 'close', 'pilot')
+        refused(1, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
+        refused(1, 'reopen', 'pilot', 1, '--reason', 'r', '--by', 'x')
+
+
+# ---------------------------------------------------------------- show
+
+
+def test_show_lists_the_open_panels_and_one_of_them():
+    with home() as h:
+        assert str(h.root) in ok('show')
+        h.open()
+        h.open('next', folder=h.tmp / 'far')
+        h.open('done', folder=h.tmp / 'old')
+        ok('close', 'done')
+        h.ask()
+        h.ask(name='Second?')
+        ok('withdraw', 'pilot', 2, '--reason', 'gone', '--by', 'x')
+        lines = ok('show').splitlines()
+        assert lines == ['pilot: The pilot (1 open)', 'next: The pilot (0 open)'], lines
+        lines = ok('show', 'pilot').splitlines()
+        assert str(h.root / 'pilot/panel.md') in lines[0]
+        covers = f'covers {h.project}'
+        assert lines[1:] == ['no link', covers, '1. Should the old index go?', 'never sent'], lines
+        refused(2, 'show', 'nothing')
+
+
+def short_of_a_state(h: Home) -> bytes:
+    """A panel.json edited by hand, with an entry that lost its state."""
+    h.ask()
+    data = h.panel()
+    del data['questions'][0]['state']
+    return json.dumps(data).encode()
+
+
+def test_a_broken_panel_json_is_left_as_it_was_and_named():
+    with home() as h:
+        h.open()
+        h.open('next', folder=h.tmp / 'far')
+        path = h.root / 'pilot/panel.json'
+        for broken in (
+            b'{"version": 1,',
+            b'[]',
+            b'{"version": 2}',
+            b'\xff\xfe',
+            short_of_a_state(h),
+        ):
+            path.write_bytes(broken)
+            question = h.file('q.json', QUESTION)
+            assert str(path) in refused(2, 'ask', 'pilot', '--from', question, '--by', 'x')
+            assert path.read_bytes() == broken
+        code, out, err = run('show')
+        assert code == 2 and str(path) in err and 'next' in out and 'pilot:' not in out, (out, err)
+        assert panel.unreadable(h.settings()) == [str(path)]
+        assert panel.covering(h.project, h.settings()) == []
+
+
+def test_a_lost_panel_json_is_named_and_not_created_again():
+    with home() as h:
+        h.open()
+        path = h.root / 'pilot/panel.json'
+        path.unlink()
+        assert str(path) in refused(2, 'show', 'pilot')
+        assert str(path) in refused(2, 'open', 'pilot', '--title', 'T', '--folder', h.project)
+        refused(2, 'close', 'pilot')
+        code, _, err = run('show')
+        assert code == 2 and str(path) in err, err
+        assert panel.unreadable(h.settings()) == [str(path)]
+        assert not path.exists()
+
+
+# ---------------------------------------------------------------- writing
+
+
+def test_a_root_that_cannot_be_written_is_named_with_the_setting_that_moves_it():
+    with home() as h:
+        blocked = write(h.tmp / 'file', 'x') / 'panels'
+        h.configure(root=blocked)
+        err = refused(2, 'open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert str(blocked) in err and 'panel.root' in err, err
+        assert (h.tmp / 'file').read_text(encoding='utf-8') == 'x'
+        assert panel.covering(h.project, h.settings()) == []
+
+
+@contextlib.contextmanager
+def replacing(fail):
+    """`os.replace` calls `fail(target)` first."""
+    real = os.replace
+
+    def patched(source, target):
+        fail(target)
+        real(source, target)
+
+    os.replace = patched
+    try:
+        yield
+    finally:
+        os.replace = real
+
+
+def test_a_write_that_fails_leaves_nothing_half_made():
+    def fail(target):
+        raise OSError(28, 'No space left on device')
+
+    with home() as h:
+        with replacing(fail):
+            refused(2, 'open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert [p for p in h.root.iterdir() if p.is_dir()] == []
+        h.open()
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        with replacing(fail):
+            err = refused(2, 'close', 'pilot')
+        assert 'panel.json' in err and 'panel.root' in err, err
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+        assert sorted(p.name for p in (h.root / 'pilot').iterdir()) == [
+            'panel.json',
+            'panel.lock',
+            'panel.md',
+            'reports',
+        ]
+
+
+def test_a_file_a_reader_holds_open_is_replaced_once_it_lets_go():
+    held = [PermissionError(13, 'in use'), PermissionError(13, 'in use')]
+
+    def fail(target):
+        if held:
+            raise held.pop()
+
+    with home() as h:
+        h.open()
+        with replacing(fail):
+            ok('close', 'pilot')
+        assert h.panel()['closed'] is True and not held
+
+
+def test_a_lock_held_elsewhere_stops_the_command_after_the_wait():
+    with home() as h:
+        h.open()
+        wait, panel.WAIT_S = panel.WAIT_S, 0.2
+        try:
+            with panel._locked(h.root / 'pilot'):
+                assert 'panel.lock' in refused(2, 'close', 'pilot')
+        finally:
+            panel.WAIT_S = wait
+        ok('close', 'pilot')
+
+
+WORKER = """
+import json, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import panel, report_form
+role, stop, project, question = sys.argv[2], Path(sys.argv[3]), sys.argv[4], sys.argv[5]
+while not stop.with_name('go').exists():
+    time.sleep(0.005)
+if role == 'reader':
+    settings = report_form.load_settings(project)[0]
+    reads = 0
+    while not stop.exists():
+        found = panel.covering(project, settings)
+        assert len(found) == 1, (reads, found, panel.unreadable(settings))
+        reads += 1
+    assert reads
+else:
+    for number in range(20):
+        code = panel.main(['ask', 'pilot', '--from', question, '--by', role])
+        assert code == 0, (role, number, code)
+"""
+
+
+def test_two_writers_and_a_reader_lose_no_entry():
+    with home() as h:
+        h.open()
+        stop, question = h.tmp / 'stop', h.file('q.json', QUESTION)
+        command = [sys.executable, '-B', '-c', WORKER, str(SCRIPTS)]
+        rest = [str(stop), str(h.project), str(question)]
+        workers = [
+            subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+                [*command, role, *rest],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                encoding='utf-8',
+            )
+            for role in ('one', 'two', 'reader')
+        ]
+        try:
+            stop.with_name('go').touch()
+            errors = [worker.communicate(timeout=120)[1] for worker in workers[:2]]
+            stop.touch()
+            errors.append(workers[2].communicate(timeout=120)[1])
+        finally:
+            for worker in workers:
+                worker.kill()
+        assert [worker.returncode for worker in workers] == [0, 0, 0], errors
+        assert errors == ['', '', ''], errors
+        entries = h.panel()['questions']
+        assert [entry['n'] for entry in entries] == list(range(1, 41))
+        assert [entry['by'] for entry in entries].count('one') == 20
+
+
+# ---------------------------------------------------------------- covering
+
+
+def names(h: Home, folder: Path) -> list[str]:
+    return [found['name'] for found in panel.covering(folder, h.settings())]
+
+
+def test_a_panel_covers_its_folders_and_below_oldest_first():
+    with home() as h:
+        h.open('zulu')
+        time.sleep(0.05)
+        h.open('alpha', '--also', folder=h.project / 'sub')
+        deep = h.project / 'sub' / 'deeper'
+        assert names(h, deep) == ['zulu', 'alpha']
+        assert names(h, h.project) == ['zulu']
+        assert names(h, h.tmp) == [] == names(h, Path(f'{h.project}-old'))
+        found = panel.covering(h.project, h.settings())[0]
+        assert found == {**h.panel('zulu'), 'name': 'zulu', 'dir': str(h.root / 'zulu')}
+        if os.name == 'nt':
+            assert names(h, Path(str(h.project).upper())) == ['zulu']
+        ok('close', 'zulu')
+        assert names(h, deep) == ['alpha']
+
+
+def linked_worktree(h: Home) -> tuple[Path, Path]:
+    """A main checkout and a linked worktree beside it, as the files git keeps."""
+    main, linked = h.tmp / 'repo', h.tmp / 'repo-wt'
+    admin = main / '.git/worktrees/repo-wt'
+    write(admin / 'commondir', '../..\n')
+    write(linked / '.git', f'gitdir: {admin.as_posix()}\n')
+    (linked / 'src').mkdir()
+    (main / 'src').mkdir()
+    return main, linked
+
+
+def test_a_linked_worktree_counts_as_its_main_checkout():
+    with home() as h:
+        main, linked = linked_worktree(h)
+        h.open(folder=main)
+        assert names(h, linked) == ['pilot'] == names(h, linked / 'src')
+        refused(1, 'open', 'other', '--title', 'T', '--folder', linked)
+        ok('close', 'pilot')
+        h.open('from-wt', folder=linked / 'src')
+        assert h.panel('from-wt')['folders'] == [str(main / 'src')]
+        assert names(h, main / 'src') == ['from-wt'] == names(h, linked / 'src')
+
+
+def test_the_worktree_reading_agrees_with_the_one_of_the_anchors():
+    sys.path.append(str(SKILL.parent / 'compaction-survival' / 'scripts'))
+    import anchor_inject
+
+    with home() as h:
+        main, linked = linked_worktree(h)
+        for folder in (linked, linked / 'src', main, h.project):
+            found = anchor_inject.linked_folder(folder / 'x')
+            expected = str(found.main_dir.parent) if found else str(folder)
+            assert panel._main_checkout(str(folder)) == expected, folder
+
+
+def test_covering_never_raises_and_writes_nothing():
+    with home() as h:
+        assert panel.covering('\0', h.settings()) == []
+        assert panel.covering(h.project, {}) == []
+        assert panel.unreadable(h.settings()) == []
+        assert not h.root.exists()
+
+
+# ---------------------------------------------------------------- page
+
+
+def rendered(h: Home, name: str = 'pilot') -> tuple[str, str]:
+    """The page and its identifier."""
+    out = ok('page', name)
+    path = h.root / name / 'index.html'
+    first, *rest = out.splitlines()
+    assert str(path) in first and len(rest) <= 1, out
+    assert all(line.startswith('not shown: ') for line in rest), out
+    identifier = out.split(' id ', 1)[1].split()[0]
+    assert len(identifier) == 12 and int(identifier, 16) >= 0, out
+    return path.read_text(encoding='utf-8'), identifier
+
+
+def sections(h: Home, *bodies: str) -> None:
+    """panel.md with these bodies, in order; the sections that get none stay empty."""
+    heads = ('What it is', 'Under way', 'What changed', 'Reports and documents', 'Glossary')
+    bodies = (*bodies, '', '', '', '', '')[:5]
+    text = ''.join(f'## {head}\n\n{body}\n\n' for head, body in zip(heads, bodies, strict=True))
+    write(h.root / 'pilot/panel.md', text)
+
+
+def assert_in_order(page: str, *parts: str) -> None:
+    places = [page.find(part) for part in parts]
+    assert -1 not in places and places == sorted(places), list(zip(parts, places, strict=True))
+
+
+def test_the_page_shows_its_parts_in_order():
+    with home() as h:
+        h.open()
+        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', 'CHANGED', 'DOCUMENTS', 'GLOSSARY')
+        h.ask(name='OLDEST?')
+        h.ask(name='RISKY?', risk='data')
+        h.ask(name='BLOCKING?', blocks='the move')
+        h.ask(name='FIRST-ANSWERED?')
+        h.ask(name='LAST-ANSWERED?')
+        h.ask(name='DROPPED?')
+        for number, words in ((4, 'WORDS-ONE'), (5, 'WORDS-TWO')):
+            ok('answer', 'pilot', number, '--from', h.file('w.txt', words), '--by', 'x')
+            time.sleep(0.02)
+        ok('withdraw', 'pilot', 6, '--reason', 'NO-LONGER', '--by', 'x')
+        page, _ = rendered(h)
+        day = local(h.panel()['questions'][4]['closed_at'], '%Y-%m-%d')
+        assert f'LAST-ANSWERED?</strong> ({day})' in page
+        assert_in_order(
+            page,
+            '<h1>The pilot</h1>',
+            'id="rendered"',
+            'WHAT-IT-IS',
+            'BLOCKING?',
+            'RISKY?',
+            'OLDEST?',
+            'UNDER-WAY',
+            '>What you already decided</h2>',
+            'LAST-ANSWERED?',
+            'WORDS-TWO',
+            'FIRST-ANSWERED?',
+            'WORDS-ONE',
+            '<h3>Withdrawn, no need of you</h3>',
+            'DROPPED?',
+            'NO-LONGER',
+            'CHANGED',
+            'DOCUMENTS',
+            'GLOSSARY',
+        )
+        card = page[page.find('OLDEST?') :]
+        assert_in_order(
+            card, 'Nothing reads it', 'remove it now', 'It costs a rebuild', 'The nightly job'
+        )
+        assert page.startswith('<!DOCTYPE html><html lang="en">')
+        for needed in ('name="viewport"', 'color-scheme:light dark', '@media(max-width:640px)'):
+            assert needed in page, needed
+        assert 'http' not in page and ' src=' not in page and '@import' not in page
+
+
+def test_html_in_every_field_is_shown_as_text():
+    with home() as h:
+        ok('open', 'pilot', '--title', '<i>title</i>', '--folder', h.project)
+        sections(h, '<i>what</i>', '| <i>head</i> |\n|---|\n| <i>cell</i> |', '- <i>item</i>', '')
+        bad = {
+            'name': '<i>name</i>?',
+            'context': '<i>context</i>',
+            'options': [
+                {'label': '<i>label</i>', 'text': '<i>text</i>'},
+                {'label': 'b', 'text': 'c'},
+            ],
+            'recommendation': {'option': '<i>label</i>', 'reason': '<i>reason</i>'},
+            'if_it_waits': '<i>waits</i>',
+            'deadline': '<i>deadline</i>',
+            'risk': '<i>risk</i>',
+            'blocks': '<i>blocks</i>',
+            'where': 'https://example.com/"><i>where</i>',
+        }
+        for _ in range(3):
+            h.ask(**bad)
+        ok('answer', 'pilot', 2, '--from', h.file('w.txt', '<i>words</i>'), '--by', 'x')
+        ok('withdraw', 'pilot', 3, '--reason', '<i>why</i>', '--by', 'x')
+        page, _ = rendered(h)
+        assert '<i>' not in page, page[page.find('<i>') - 100 :][:200]
+        for word in [
+            'title',
+            'what',
+            'head',
+            'cell',
+            'item',
+            'name',
+            'context',
+            'label',
+            'text',
+            'reason',
+            'waits',
+        ]:
+            assert f'&lt;i&gt;{word}&lt;/i&gt;' in page, word
+        for word in ['deadline', 'risk', 'blocks', 'where', 'words', 'why']:
+            assert f'&lt;i&gt;{word}&lt;/i&gt;' in page, word
+
+
+def test_the_markdown_the_page_reads_and_what_it_shows_as_text():
+    with home() as h:
+        h.open()
+        body = '\n'.join(
+            [
+                'A **bold** word, `a<b` code and',
+                'a second line.',
+                '',
+                '### A part',
+                '- [site](https://example.com/a?b=1&c=2)',
+                '- [report](reports/one.md)',
+                '  continued here',
+                '- item one',
+                '  - inner a',
+                '  - inner b',
+                '',
+                '| Front | State |',
+                '|---|---|',
+                '| a \\| b | **done** |',
+                '',
+                '[plain](http://example.com) [js](javascript:alert) [up](reports/../../x)',
+                '[wiki](https://example.com/a_(b)) then',
+                '[enc](reports/%2E%2e/x) [abs](/etc) [proto](//example.com)',
+                '',
+                '1. numbered',
+                '2. items',
+                '> quoted',
+                '```',
+                '## not a section',
+                '**not bold**',
+                '```',
+            ]
+        )
+        sections(h, body, 'UNDER-WAY')
+        page, _ = rendered(h)
+        for shown in (
+            '<a href="https://example.com/a_(b)">wiki</a> then',
+            '<p>A <strong>bold</strong> word, <code>a&lt;b</code> code and a second line.</p>',
+            '<h3>A part</h3>',
+            '<li><a href="https://example.com/a?b=1&amp;c=2">site</a></li>',
+            '<li><a href="reports/one.md">report</a> continued here</li>',
+            '<li>item one<ul><li>inner a</li><li>inner b</li></ul></li></ul>',
+            '<th>Front</th><th>State</th>',
+            '<td data-l="Front">a | b</td><td data-l="State"><strong>done</strong></td>',
+            '1. numbered\n2. items\n&gt; quoted',
+            '## not a section\n**not bold**',
+        ):
+            assert shown in page, shown
+        assert page.count('<a href') == 3 + page.count('<a href="#'), page
+        for text in ('[plain](http://example.com)', '[js](javascript:alert)', '[up](reports/'):
+            assert text in page, text
+        assert_in_order(page, 'not a section', 'UNDER-WAY')
+
+
+def test_a_source_takes_the_place_of_the_questions():
+    with home() as h:
+        source = write(
+            h.project / 'register.md', '# The register\n\n## Open\n\n- SOURCE-ITEM\n\n### Sub\n'
+        )
+        h.open('pilot', '--source', str(source))
+        question = h.file('q.json', QUESTION)
+        words = h.file('w.txt', 'yes')
+        for args in (
+            ('ask', 'pilot', '--from', question, '--by', 'x'),
+            ('answer', 'pilot', 1, '--from', words, '--by', 'x'),
+            ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+        ):
+            assert str(source) in refused(2, *args), args
+        sections(h, 'WHAT-IT-IS', 'UNDER-WAY', '', '', 'GLOSSARY')
+        assert str(source) in ok('show') and 'open)' not in ok('show')
+        assert ok('show', 'pilot').splitlines()[3:] == [
+            str(source),
+            'not shown: What you already decided, What changed, Reports and documents',
+            'never sent',
+        ]
+        page, _ = rendered(h)
+        assert_in_order(
+            page, 'WHAT-IT-IS', '>Open</h2>', 'SOURCE-ITEM', '<h3>Sub</h3>', 'UNDER-WAY'
+        )
+        assert '>What changed</h2>' not in page and '>Open</a>' in page
+        assert 'The register' not in page and 'Waiting for you' not in page
+        source.unlink()
+        assert str(source) in refused(2, 'page', 'pilot')
+        assert (h.root / 'pilot/index.html').read_text(encoding='utf-8') == page
+        ok('close', 'pilot')
+
+
+def test_a_source_without_a_level_two_heading_and_with_markup_is_copied():
+    with home() as h:
+        source = write(
+            h.project / 'register.md', '# Register\nNothing is <b>open</b>.\n\n#### Deep\n'
+        )
+        h.open('pilot', '--source', str(source))
+        page, _ = rendered(h)
+        assert 'Nothing is &lt;b&gt;open&lt;/b&gt;.' in page and '#### Deep' in page
+        assert '<b>' not in page and 'Register</' not in page
+
+
+def test_without_a_source_an_empty_section_says_that_nothing_is_written_yet():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        page, _ = rendered(h)
+        assert_in_order(
+            page,
+            '>What it is</h2>',
+            '>Waiting for you</h2>',
+            '>Under way</h2>',
+            '>What you already decided</h2>',
+            '>What changed</h2>',
+            '>Reports and documents</h2>',
+            '>Glossary</h2>',
+        )
+        assert page.count('<p class="mute">Nothing is written yet.</p>') == 6
+        portuguese, _ = rendered(h, 'piloto')
+        assert_in_order(
+            portuguese,
+            '>O que \u00e9</h2>',
+            '>Esperam por voc\u00ea</h2>',
+            '>Em andamento</h2>',
+            '>O que voc\u00ea j\u00e1 decidiu</h2>',
+            '>O que mudou</h2>',
+            '>Relat\u00f3rios e documentos</h2>',
+            '>Gloss\u00e1rio</h2>',
+        )
+        assert 'Nada escrito ainda.' in portuguese
+
+
+# ---------------------------------------------------------------- registers
+
+REGISTER = """# Registro de decis\u00f5es
+
+## Esperam por voc\u00ea (2)
+
+- **Q7** Trocar o formato do arquivo?
+  - Op\u00e7\u00f5es: trocar ou manter.
+  - Recomendo: manter,
+    porque dois leitores dependem dele.
+
+  - Se esperar: nada muda.
+- **Q8** Apagar a fila antiga?
+    - Recomendo: apagar.
+      - um terceiro n\u00edvel
+
+## Agora
+
+- a carga roda \u00e0 noite
+"""
+
+
+def test_items_inside_an_item_are_a_list_inside_a_list():
+    with home() as h:
+        source = write(h.project / 'register.md', REGISTER)
+        h.open('pilot', '--lang', 'pt', '--source', str(source))
+        page, _ = rendered(h)
+        assert (
+            '<ul><li><strong>Q7</strong> Trocar o formato do arquivo?<ul>'
+            '<li>Op\u00e7\u00f5es: trocar ou manter.</li>'
+            '<li>Recomendo: manter, porque dois leitores dependem dele.</li>'
+            '<li>Se esperar: nada muda.</li></ul></li>'
+            '<li><strong>Q8</strong> Apagar a fila antiga?<ul>'
+            '<li>Recomendo: apagar.</li></ul></li></ul>'
+        ) in page, page[page.find('Q7') - 100 :][:900]
+        assert '<p class="text">      - um terceiro n\u00edvel</p>' in page
+        assert_in_order(
+            page,
+            '<nav>',
+            '">Esperam por voc\u00ea (2)</a>',
+            '">Agora</a>',
+            '</nav>',
+            '>Esperam por voc\u00ea (2)</h2>',
+            '>Agora</h2>',
+        )
+
+
+def not_shown(h: Home, *command: str) -> str:
+    lines = [line for line in ok(*command).splitlines() if line.startswith('not shown: ')]
+    assert len(lines) <= 1, lines
+    return lines[0].removeprefix('not shown: ') if lines else ''
+
+
+def written(h: Home, name: str = 'pilot') -> str:
+    return (h.root / name / 'index.html').read_text(encoding='utf-8')
+
+
+def test_a_part_neither_the_source_nor_panel_md_has_is_named():
+    with home() as h:
+        source = write(
+            h.project / 'register.md', '## AGORA, na fila\n\n## O que mudou desde 2026-12-21\n'
+        )
+        h.open('pilot', '--lang', 'pt', '--source', str(source))
+        write(
+            h.root / 'pilot/panel.md',
+            '## O que \u00e9\n\nA carga.\n\n## Gloss\u00e1rio\n\n',
+        )
+        missing = 'O que voc\u00ea j\u00e1 decidiu, Relat\u00f3rios e documentos, Gloss\u00e1rio'
+        assert not_shown(h, 'page', 'pilot') == missing
+        assert not_shown(h, 'show', 'pilot') == missing
+        last = written(h).split('<script>')[0].rstrip().splitlines()[-2]
+        assert last == (
+            '<p class="mute">Faltam nesta p\u00e1gina: O que voc\u00ea j\u00e1 decidiu; '
+            'Relat\u00f3rios e documentos; Gloss\u00e1rio. '
+            'Nem o registro nem o painel t\u00eam essas partes.</p>'
+        ), last
+
+
+def test_the_names_of_either_language_count_and_only_whole_words():
+    with home() as h:
+        heads = ('what it is (short)', 'Nowadays', 'O que voc\u00ea j\u00e1 decidiu', 'Glossaries')
+        source = write(h.project / 'r.md', ''.join(f'## {head}\n' for head in heads))
+        h.open('pilot', '--source', str(source))
+        missing = 'Under way, What changed, Reports and documents, Glossary'
+        assert not_shown(h, 'page', 'pilot') == missing
+        heads = ('Now', 'Changes', 'O que mudou', 'Reports and documents', 'Glossary')
+        write(source, ''.join(f'## {head}\n' for head in heads))
+        sections(h, 'about')
+        assert not_shown(h, 'page', 'pilot') == 'What you already decided'
+        write(source, source.read_text(encoding='utf-8') + '## What you already decided\n')
+        assert not_shown(h, 'page', 'pilot') == ''
+        assert not_shown(h, 'show', 'pilot') == ''
+        assert 'Missing from this page' not in written(h)
+
+
+def marked(word: str, heading: str, tool: str = 'keel', gap: str = '') -> str:
+    return f'<!-- {tool}:section {word} -->\n{gap}## {heading}\n\ntexte\n\n'
+
+
+def test_marks_say_which_part_a_heading_opens_whatever_its_language():
+    with home() as h:
+        register = '# Registre\n\n' + ''.join(
+            marked(word, heading, gap=gap)
+            for word, heading, gap in (
+                ('waiting', 'En attente', ''),
+                ('what', "De quoi il s'agit", ''),
+                ('now', 'Maintenant', '\n\n'),
+                ('decided', 'D\u00e9j\u00e0 d\u00e9cid\u00e9', ''),
+                ('changed', 'Changements', ''),
+                ('reports', 'Comptes rendus', ''),
+                ('legend', 'Lexique', ''),
+            )
+        )
+        register += (
+            '<!-- keel:section legend -->\nune ligne\n\n```\n<!-- keel:section fenced -->\n```\n'
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        assert not_shown(h, 'page', 'pilot') == ''
+        page = written(h)
+        assert page.count(':section') == 1 and '&lt;!-- keel:section fenced --&gt;' in page
+        assert_in_order(page, '>En attente</h2>', '>Maintenant</h2>', '>Lexique</h2>', 'une ligne')
+
+
+def test_a_marked_heading_is_known_by_its_mark_alone():
+    with home() as h:
+        register = (
+            marked('now', 'Glossary', tool='other-register')
+            + marked('later', 'What changed')
+            + marked('waiting', 'Reports and documents')
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        missing = (
+            'What it is, What you already decided, What changed, Reports and documents, Glossary'
+        )
+        assert not_shown(h, 'page', 'pilot') == missing
+        page = written(h)
+        assert ':section' not in page
+        assert_in_order(page, '>Glossary</h2>', '>What changed</h2>', '>Reports and documents</h2>')
+
+
+def test_a_panel_moves_to_a_register_and_keeps_its_answers():
+    with home() as h:
+        h.open()
+        h.ask(name='ANSWERED-ONE?')
+        h.ask(name='MOVED-ONE?')
+        ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'KEPT-WORDS'), '--by', 'x')
+        register = write(h.project / 'register.md', '# R\n\n## Waiting\n\n- MOVED-ONE?\n')
+        refused(1, 'source', 'pilot', register)
+        ok('withdraw', 'pilot', 2, '--reason', 'MOVED-TO-THE-REGISTER', '--by', 'x')
+        assert str(h.tmp / 'gone.md') in refused(2, 'source', 'pilot', h.tmp / 'gone.md')
+        assert h.panel()['source'] is None
+        out = ok('source', 'pilot', register)
+        assert str(register) in out and len(out.splitlines()) == 1, out
+        assert h.panel()['source'] == str(register)
+        refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
+        page, _ = rendered(h)
+        assert_in_order(
+            page,
+            '<li>MOVED-ONE?</li>',
+            '>What you already decided</h2>',
+            'KEPT-WORDS',
+            '<h3>Withdrawn, no need of you</h3>',
+            'MOVED-TO-THE-REGISTER',
+        )
+        assert 'What you already decided' not in not_shown(h, 'show', 'pilot')
+        ok('source', 'pilot', 'none')
+        assert h.panel()['source'] is None
+        assert 'question 3' in h.ask()
+        refused(1, 'source', 'pilot', register)
+        ok('withdraw', 'pilot', 3, '--reason', 'gone', '--by', 'x')
+        ok('close', 'pilot')
+        refused(1, 'source', 'pilot', register)
+
+
+def test_the_identifier_is_of_the_content_and_not_of_the_time():
+    with home() as h:
+        h.open()
+        page, first = rendered(h)
+        time.sleep(0.02)
+        later, second = rendered(h)
+        assert first == second and page != later
+        h.ask()
+        assert rendered(h)[1] != first
+
+
+def state(h: Home) -> str:
+    return ok('show', 'pilot').splitlines()[-1]
+
+
+def test_sent_records_the_page_and_show_says_when_it_is_behind():
+    with home() as h:
+        h.open()
+        _, old = rendered(h)
+        link = 'https://example.com/p/1'
+        ok('sent', 'pilot', old, link)
+        recorded = h.panel()
+        assert (recorded['link'], recorded['sent']['id']) == (link, old)
+        assert recorded['sent']['link'] == link and recorded['sent']['at'].endswith('Z')
+        assert state(h) == 'up to date'
+        assert ok('show', 'pilot').splitlines()[1] == link
+        h.ask()
+        assert state(h) == 'behind'
+        _, new = rendered(h)
+        ok('sent', 'pilot', old, link)
+        assert state(h) == 'behind'
+        ok('sent', 'pilot', new, link)
+        assert state(h) == 'up to date'
+        sections(h, 'changed')
+        assert state(h) == 'behind'
+
+
+def test_sent_refuses_a_link_that_is_not_https():
+    with home() as h:
+        h.open()
+        _, identifier = rendered(h)
+        for link in ('http://example.com', 'file:///tmp/x', 'https://', 'https://a b', 'x'):
+            refused(2, 'sent', 'pilot', identifier, link)
+        for bad in ('123', 'G' * 12, identifier + '0'):
+            refused(2, 'sent', 'pilot', bad, 'https://example.com')
+        assert h.panel()['sent'] is None
+
+
+def test_page_says_to_send_it_when_the_settings_allow_sending():
+    with home() as h:
+        h.open()
+        assert 'sent' not in ok('page', 'pilot').replace(str(h.tmp), '')
+        h.configure(root=h.root, link=True)
+        out = ok('page', 'pilot')
+        assert 'send' in out and 'sent pilot' in out, out
+        identifier = out.split(' id ', 1)[1].split()[0]
+        ok('sent', 'pilot', identifier, 'https://example.com/p/1')
+        assert 'https://example.com/p/1' in ok('page', 'pilot')
+
+
+def test_a_page_older_than_a_day_says_its_age():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        page, _ = rendered(h)
+        portuguese, _ = rendered(h, 'piloto')
+        assert 'data-days="{n} days old, it may be behind"' in page
+        assert 'pode estar atrasada' in portuguese and '<html lang="pt">' in portuguese
+        assert 'Esperam por voc\u00ea' in portuguese
+        stamp = page.split('datetime="', 1)[1].split('"', 1)[0]
+        assert stamp.endswith('Z') and stamp[:4].isdigit()
+        script = page.split('<script>', 1)[1].split('</script>', 1)[0]
+        assert 'h>24' in script and 'insertAdjacentText' in script
+        node = shutil.which('node')
+        if node:
+            added = [age_line(node, script, hours) for hours in (23, 30, 80)]
+            assert added == ['', ' (30 HOURS)', ' (3 DAYS)'], added
+
+
+def age_line(node: str, script: str, hours: int) -> str:
+    """What the page's script adds beside the date of a page `hours` old."""
+    fake = (
+        "let added='';const t={dataset:{hours:'{n} HOURS',days:'{n} DAYS'},"
+        f'getAttribute:()=>new Date(Date.now()-{hours}*36e5-6e4).toISOString(),'
+        'insertAdjacentText:(where,text)=>{added+=text}};'
+        'const document={getElementById:()=>t};'
+    )
+    done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [node, '-e', f'{fake}{script};process.stdout.write(added)'],
+        capture_output=True,
+        encoding='utf-8',
+        timeout=60,
+        check=True,
+    )
+    return done.stdout
+
+
+def test_output_is_utf8_whatever_the_console_code_page():
+    with home() as h:
+        title = 'Vers\u00e3o \u2192 nova'
+        ok('open', 'pilot', '--title', title, '--folder', h.project)
+        done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [sys.executable, '-B', str(SCRIPTS / 'panel.py'), 'show'],
+            capture_output=True,
+            env={**os.environ, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'},
+            timeout=60,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        assert title in done.stdout.decode('utf-8')
+
+
+# ---------------------------------------------------------------- refused inputs and states
+
+
+def test_every_command_says_what_is_wrong_with_the_settings_file():
+    with home() as h:
+        h.open()
+        settings = h.tmp / '.claude/reader-reports.json'
+        for content, named in (
+            (settings.read_text(encoding='utf-8')[:-1] + ',}', 'is not JSON'),
+            ('{"panel": {"rot": "x"}}', 'panel.rot'),
+        ):
+            write(settings, content)
+            code, _, err = run('show')
+            assert code == 0 and named in err and str(settings) in err, (code, err)
+
+
+def test_a_panel_json_with_a_wrong_value_is_refused_by_every_command():
+    def entry(data):
+        return data['questions'][0]
+
+    def answered(data, **over):
+        entry(data).update(state='answered', answer='yes', closed_at='2026-12-27T00:00:00Z')
+        entry(data).update(over)
+
+    edits = {
+        'state': lambda d: entry(d).update(state='Open'),
+        'n-text': lambda d: entry(d).update(n='1'),
+        'n-twice': lambda d: d['questions'].append(dict(entry(d))),
+        'at': lambda d: entry(d).update(at=5),
+        'closed-at': lambda d: answered(d, closed_at=None),
+        'answer': lambda d: answered(d, answer=None),
+        'history': lambda d: entry(d).update(history=None),
+        'no-name': lambda d: entry(d)['question'].pop('name'),
+        'folder': lambda d: d.update(folders=['a\0b']),
+        'title': lambda d: d.update(title=3),
+        'closed': lambda d: d.update(closed='no'),
+        'sent': lambda d: d.update(sent={}),
+        'surrogate': lambda d: d.update(title='\ud800'),
+    }
+    with home() as h:
+        h.open()
+        h.ask()
+        path = h.root / 'pilot/panel.json'
+        good = h.panel()
+        question, words = h.file('q.json', QUESTION), h.file('w.txt', 'yes')
+        commands = (
+            ('show', 'pilot'),
+            ('page', 'pilot'),
+            ('close', 'pilot'),
+            ('ask', 'pilot', '--from', question, '--by', 'x'),
+            ('answer', 'pilot', 1, '--from', words, '--by', 'x'),
+            ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('sent', 'pilot', '0' * 12, 'https://example.com'),
+            ('source', 'pilot', 'none'),
+        )
+        for name, edit in edits.items():
+            data = json.loads(json.dumps(good))
+            edit(data)
+            path.write_text(json.dumps(data), encoding='utf-8')
+            before = path.read_bytes()
+            for command in commands:
+                assert str(path) in refused(2, *command), (name, command)
+            assert path.read_bytes() == before, name
+            assert panel.unreadable(h.settings()) == [str(path)], name
+
+
+def test_a_replace_that_is_never_allowed_fails_and_keeps_the_old_file():
+    def fail(target):
+        raise PermissionError(13, 'in use')
+
+    with home() as h:
+        h.open()
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        wait, panel.WAIT_S = panel.WAIT_S, 0.2
+        try:
+            with replacing(fail):
+                assert 'panel.json' in refused(2, 'close', 'pilot')
+        finally:
+            panel.WAIT_S = wait
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+
+
+def test_covering_waits_once_for_all_the_files_that_are_held():
+    real = Path.read_text
+
+    def held(path, *args, **kwargs):
+        if path.name == 'panel.json':
+            raise PermissionError(13, 'in use')
+        return real(path, *args, **kwargs)
+
+    with home() as h:
+        for number in range(4):
+            h.open(f'p{number}', folder=h.tmp / f'f{number}')
+        settings = h.settings()
+        Path.read_text = held
+        try:
+            start = time.monotonic()
+            assert panel.covering(h.tmp / 'f0', settings) == []
+            assert time.monotonic() - start < 2.5
+        finally:
+            Path.read_text = real
+
+
+def test_a_panel_with_an_impossible_folder_hides_no_other():
+    with home() as h:
+        h.open()
+        h.open('bad', folder=h.tmp / 'far')
+        data = h.panel('bad')
+        data['folders'] = ['a\0b']
+        write(h.root / 'bad/panel.json', json.dumps(data))
+        assert names(h, h.project) == ['pilot']
+        assert panel.unreadable(h.settings()) == [str(h.root / 'bad/panel.json')]
+
+
+def test_open_names_the_panels_it_could_not_read():
+    with home() as h:
+        h.open()
+        path = write(h.root / 'pilot/panel.json', '{')
+        code, out, err = run('open', 'again', '--title', 'T', '--folder', h.project)
+        assert code == 0 and str(path) in err and 'open again' in out, (code, out, err)
+
+
+def test_open_refuses_a_source_that_is_not_there_and_an_empty_folder():
+    with home() as h:
+        gone = h.tmp / 'gone.md'
+        args = ('open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert str(gone) in refused(2, *args, '--source', gone)
+        assert '--folder' in refused(2, 'open', 'pilot', '--title', 'T', '--folder', '')
+        assert not (h.root / 'pilot').exists()
+
+
+def test_an_option_labelled_none_is_a_bad_input():
+    with home() as h:
+        h.open()
+        options = [{'label': 'none', 'text': 'do nothing'}, {'label': 'b', 'text': 'B'}]
+        over = {**QUESTION, 'options': options}
+        over['recommendation'] = {'option': 'none', 'reason': 'cheap'}
+        path = h.file('q.json', over)
+        assert 'none' in refused(2, 'ask', 'pilot', '--from', path, '--by', 'x')
+
+
+def test_closing_and_reopening_print_the_name_of_the_question():
+    with home() as h:
+        h.open()
+        h.ask()
+        words = h.file('w.txt', 'keep')
+        for args in (
+            ('answer', 'pilot', 1, '--from', words, '--by', 'x'),
+            ('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+            ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
+        ):
+            out = ok(*args)
+            assert QUESTION['name'] in out and len(out.splitlines()) == 1, out
+
+
+def test_a_file_is_on_the_disk_before_it_replaces_the_old_one():
+    seen = []
+    real = os.fsync
+
+    def synced(descriptor):
+        seen.append('fsync')
+        real(descriptor)
+
+    with home() as h:
+        h.open()
+        os.fsync = synced
+        try:
+            with replacing(lambda target: seen.append('replace')):
+                ok('close', 'pilot')
+        finally:
+            os.fsync = real
+        assert seen == ['fsync', 'replace'], seen
+
+
+def test_a_fence_opens_and_closes_as_in_the_reading_of_a_message():
+    with home() as h:
+        register = (
+            '## Waiting\n\n```keel show Q7``` prints it\n\n## Now\n\n'
+            '````\n```\n## inside\n```\n````\n\n## Glossary\n\ny\n'
+        )
+        h.open('pilot', '--source', str(write(h.project / 'r.md', register)))
+        page, _ = rendered(h)
+        assert_in_order(page, '>Waiting</h2>', '>Now</h2>', '>Glossary</h2>')
+        assert '>inside</h2>' not in page and '## inside' in page
+
+
+# ---------------------------------------------------------------- the reader's clock and words
+
+
+def local(stamp: str, form: str) -> str:
+    return datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone().strftime(form)
+
+
+def test_the_page_shows_dates_and_times_in_the_zone_of_the_machine():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        for name in ('pilot', 'piloto'):
+            h.ask(name)
+            h.ask(name)
+            data = h.panel(name)
+            late = '2026-12-28T01:30:00.000Z'
+            data['questions'][0]['at'] = late
+            data['questions'][1].update(state='answered', answer='yes', closed_at=late)
+            write(h.root / name / 'panel.json', json.dumps(data))
+        for name, day, moment in (
+            ('pilot', '%Y-%m-%d', '%Y-%m-%d %H:%M'),
+            ('piloto', '%d/%m/%Y', '%d/%m/%Y, %H:%M'),
+        ):
+            page, _ = rendered(h, name)
+            date = local(late, day)
+            assert f' {date}.</span>' in page and f'({date})' in page, (name, date)
+            stamp, shown = page.split('datetime="', 1)[1].split('</time>', 1)[0].split('"', 1)
+            assert stamp.endswith('Z') and shown.endswith(f'>{local(stamp, moment)}'), shown
+
+
+def test_headings_have_room_and_the_menu_holds_no_link_of_a_heading():
+    with home() as h:
+        h.open()
+        write(
+            h.root / 'pilot/panel.md',
+            'intro\n```\n# keep me\n```\n\n## [Under](https://example.com/) way\n\nz\n',
+        )
+        page, _ = rendered(h)
+        menu = page.split('<nav>', 1)[1].split('</nav>', 1)[0]
+        assert '>Under way</a>' in menu and menu.count('<a ') == menu.count('href="#'), menu
+        assert '<a href="https://example.com/">Under</a> way</h2>' in page
+        assert '# keep me' in page
+        assert 'ul+h3{margin-top:' in page and 'nav{margin-bottom:' in page
+
+
+# ---------------------------------------------------------------- the settings page
+
+
+def leaves(tree: dict, prefix: str = '') -> dict:
+    found = {}
+    for key, value in tree.items():
+        if isinstance(value, dict):
+            found.update(leaves(value, f'{prefix}{key}.'))
+        else:
+            found[prefix + key] = value
+    return found
+
+
+def test_the_settings_page_states_every_key_and_its_default():
+    text = (SKILL / 'references/settings.md').read_text(encoding='utf-8')
+    rows = [line.split('|')[1:3] for line in text.splitlines() if line.startswith('| `')]
+    stated = {key.strip().strip('`'): value.strip() for key, value in rows}
+    with home() as h:
+        (h.tmp / '.claude/reader-reports.json').unlink()
+        defaults = leaves(rf.load_settings(h.project)[0])
+        del defaults['style_selected']
+        assert set(stated) == set(defaults), set(stated) ^ set(defaults)
+        root = stated.pop('panel.root')
+        assert '$XDG_DATA_HOME/session-workflow/panels' in root
+        fallback = root.split('`')[3]
+        assert Path(os.path.expanduser(fallback)) == Path(defaults.pop('panel.root'))
+        assert {key: json.loads(value.strip('`')) for key, value in stated.items()} == defaults
+        example = text.split('```json\n', 1)[1].split('```', 1)[0]
+        write(h.tmp / '.claude/reader-reports.json', example)
+        assert rf.load_settings(h.project)[1] == []
+
+
+if __name__ == '__main__':
+    cases = [value for name, value in list(globals().items()) if name.startswith('test_')]
+    for case in cases:
+        case()
+    print(f'ok: {len(cases)} panel cases')

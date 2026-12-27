@@ -1,6 +1,10 @@
 {
   "_readme": "Every shipped script is classified here. proofs: a test that has been watched redden the check, named <test path>::<function> (the function must actually run under bare python - run_tests.py does not use pytest). gaps: it should have a red proof and does not, with why - this is a burn-down list, keep it shrinking. exempt: it is not a reject check at all, with why. An unclassified script fails evals/harness/test_red_proofs.py, which is the point: a new check cannot ship without someone deciding which bucket it is in.",
   "proofs": {
+    "plugins/session-workflow/skills/reader-reports/scripts/panel.py": [
+      "plugins/session-workflow/skills/reader-reports/scripts/test_panel.py::test_open_refuses_a_covered_folder_unless_also",
+      "plugins/session-workflow/skills/reader-reports/scripts/test_panel.py::test_close_is_refused_while_a_question_is_open"
+    ],
     "evals/harness/holdout_check.py": [
       "evals/harness/test_holdout_check.py::test_missing_holdout_returns_1"
     ],

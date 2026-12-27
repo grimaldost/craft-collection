@@ -1,0 +1,1193 @@
+"""One panel per program: a long piece of work, in one repository or several.
+
+    panel.py open NAME --title T --folder DIR ... [--lang en|pt] [--source FILE] [--also]
+    panel.py ask NAME --from FILE --by WHO
+    panel.py answer NAME N --from FILE --by WHO
+    panel.py withdraw NAME N --reason R --by WHO
+    panel.py reopen NAME N --reason R --by WHO
+    panel.py show [NAME]
+    panel.py page NAME
+    panel.py sent NAME IDENTIFIER LINK
+    panel.py source NAME FILE|none
+    panel.py close NAME
+
+A panel is a folder `<panel.root>/<name>/`: panel.json (written only here, under a lock),
+panel.md (the sections, edited by the sessions), index.html (the page) and reports/.
+
+Exit 0 when done, 1 when the state refuses it, 2 on a wrong call, a bad input file, or a
+file that cannot be read, parsed, locked or written. For the hooks, `covering` and
+`unreadable` only read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import uuid
+from collections.abc import Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_form
+
+WAIT_S = 5.0
+_NAME = re.compile(r'[a-z0-9-]{1,40}')
+_NOT_A_NAME = 'reports'  # <panel.root>/reports/ holds the reports that have no panel
+_REQUIRED = ('name', 'context', 'recommendation', 'if_it_waits')
+_OPTIONAL = ('deadline', 'risk', 'blocks', 'where')
+_CLOSING = ('state', 'answer', 'reason', 'closed_by', 'closed_at')
+_ENTRY = {'n', 'by', 'at', 'question', 'history', *_CLOSING}
+_PANEL = {'title', 'lang', 'folders', 'source', 'link', 'closed', 'questions', 'sent'}
+_STATES = ('open', 'answered', 'withdrawn')
+
+
+class PanelError(Exception):
+    code = 2  # a wrong call, a bad input file, or a file that cannot be used
+
+
+class RefusedError(PanelError):
+    code = 1  # the state says no
+
+
+# ---------------------------------------------------------------- folders
+
+
+def _first_line(path: Path) -> str:
+    return path.read_text(encoding='utf-8').partition('\n')[0].strip()
+
+
+def _main_checkout(folder: str) -> str:
+    """`folder`, or its place in the main checkout when it lies in a linked git worktree.
+    This is the reading of `anchor_inject.linked_folder`, repeated here: importing that
+    script costs 60 to 90 ms when no bytecode is cached, at every run of a hook."""
+    try:
+        here = Path(folder)
+        root = next((p for p in (here, *here.parents) if os.path.lexists(p / '.git')), None)
+        if root is None or not (root / '.git').is_file():
+            return folder
+        key, _, gitdir = _first_line(root / '.git').partition(':')
+        if key != 'gitdir' or not gitdir.strip():
+            return folder
+        admin = root / gitdir.strip()
+        back = _first_line(admin / 'commondir')
+        common = Path(os.path.normpath(admin / back))
+        if not back or common.name != '.git' or not common.is_dir():
+            return folder
+        return str(common.parent / here.relative_to(root))
+    except (OSError, ValueError):
+        return folder
+
+
+def _key(folder: str | os.PathLike) -> str:
+    """What two paths of one folder have in common."""
+    real = os.path.realpath(_main_checkout(os.path.realpath(folder)))
+    return os.path.normcase(real).casefold() if sys.platform == 'darwin' else os.path.normcase(real)
+
+
+def _root(settings: dict) -> Path:
+    return Path(os.path.abspath(settings['panel']['root']))
+
+
+# ---------------------------------------------------------------- reading
+
+
+def _read_text(path: Path, deadline: float | None = None) -> str:
+    # Windows refuses an open for the instant in which the file is being replaced.
+    deadline = deadline or time.monotonic() + 1
+    while True:
+        try:
+            return path.read_text(encoding='utf-8-sig')
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _input(path: str | Path) -> str:
+    try:
+        return _read_text(Path(path))
+    except (OSError, ValueError) as error:
+        raise PanelError(f'{path} cannot be read: {error}') from None
+
+
+def _is_entry(entry: object) -> bool:
+    if not (isinstance(entry, dict) and set(entry) >= _ENTRY):
+        return False
+    state = entry['state']
+    if state not in _STATES or type(entry['n']) is not int:
+        return False
+    if not (isinstance(entry['at'], str) and isinstance(entry['history'], list)):
+        return False
+    said = entry['answer' if state == 'answered' else 'reason']
+    if state != 'open' and not (isinstance(entry['closed_at'], str) and isinstance(said, str)):
+        return False
+    try:
+        _check_question(entry['question'], 'a question')
+    except PanelError:
+        return False
+    return True
+
+
+def _is_panel(data: object) -> bool:
+    """Whether every value the commands and the page read is one they can read."""
+    if not (isinstance(data, dict) and data.get('version') == 1 and set(data) >= _PANEL):
+        return False
+    folders, questions, sent = data['folders'], data['questions'], data['sent']
+    return (
+        isinstance(data['title'], str)
+        and isinstance(data['lang'], str)
+        and isinstance(data['closed'], bool)
+        and all(data[key] is None or isinstance(data[key], str) for key in ('source', 'link'))
+        and (sent is None or (isinstance(sent, dict) and isinstance(sent.get('id'), str)))
+        and isinstance(folders, list)
+        and all(isinstance(folder, str) and '\0' not in folder for folder in folders)
+        and isinstance(questions, list)
+        and all(map(_is_entry, questions))
+        and len({entry['n'] for entry in questions}) == len(questions)
+    )
+
+
+def _load(folder: Path, deadline: float | None = None) -> dict:
+    path = folder / 'panel.json'
+    try:
+        data = json.loads(_read_text(path, deadline))
+        json.dumps(data, ensure_ascii=False).encode('utf-8')  # no lone surrogate to show
+    except (OSError, ValueError, RecursionError):
+        data = None
+    if not _is_panel(data):
+        raise PanelError(f'{path} cannot be read as a panel; it is left as it is')
+    return data
+
+
+def _born(folder: Path) -> tuple[int, str]:
+    # The lock file is made with the panel and never written, so its time is the panel's age.
+    try:
+        return (folder / 'panel.lock').stat().st_mtime_ns, folder.name
+    except OSError:
+        return 0, folder.name
+
+
+def _scan(settings: dict) -> tuple[list[tuple[Path, dict]], list[str]]:
+    """Every panel that can be read, oldest first, and the panel.json of each that cannot."""
+    root = _root(settings)
+    try:
+        folders = sorted(root.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return [], []
+    except OSError:
+        return [], [str(root)]
+    found, lost = [], []
+    deadline = time.monotonic() + 1  # one wait for all, so a hook is never held long
+    for folder in folders:
+        if not _NAME.fullmatch(folder.name) or folder.name == _NOT_A_NAME:
+            continue
+        path = folder / 'panel.json'
+        if not os.path.lexists(path) and not os.path.lexists(folder / 'panel.md'):
+            continue
+        try:
+            found.append((folder, _load(folder, deadline)))
+        except PanelError:
+            lost.append(str(path))
+    return sorted(found, key=lambda each: _born(each[0])), lost
+
+
+def covering(cwd: str | os.PathLike, settings: dict) -> list[dict]:
+    """The open panels that cover `cwd`, oldest first: panel.json plus `name` and `dir`."""
+    try:
+        here = _key(cwd)
+        return [
+            {**panel, 'name': folder.name, 'dir': str(folder)}
+            for folder, panel in _scan(settings)[0]
+            if not panel['closed']
+            and any(
+                here == key or here.startswith(os.path.join(key, ''))
+                for key in map(_key, panel['folders'])
+            )
+        ]
+    except Exception:  # a hook asks: no answer is better than a traceback
+        return []
+
+
+def unreadable(settings: dict) -> list[str]:
+    """The panel.json of each panel that is lost or cannot be read."""
+    try:
+        return _scan(settings)[1]
+    except Exception:
+        return []
+
+
+def _find(settings: dict, name: str) -> Path:
+    _check_name(name)
+    folder = _root(settings) / name
+    if os.path.lexists(folder / 'panel.json'):
+        return folder
+    if os.path.lexists(folder / 'panel.md'):
+        raise PanelError(f'{folder / "panel.json"} is lost; restore it, no empty one is created')
+    raise PanelError(f'there is no panel {name} in {folder.parent}')
+
+
+def _check_name(name: str) -> None:
+    if not _NAME.fullmatch(name) or name == _NOT_A_NAME:
+        raise PanelError(
+            f'{name!r} is not a panel name: 1 to 40 of a-z, 0-9 and "-", and not "{_NOT_A_NAME}"'
+        )
+
+
+# ---------------------------------------------------------------- writing
+
+
+def _cannot_write(path: Path, error: Exception) -> PanelError:
+    return PanelError(
+        f'{path} cannot be written ({error}); the setting panel.root moves the panels'
+    )
+
+
+def _lock(descriptor: int, take: bool) -> None:
+    if os.name == 'nt':
+        import msvcrt
+
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK if take else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB if take else fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def _locked(folder: Path, name: str = 'panel.lock') -> Iterator[float]:
+    """The operating system's lock on `folder / name`, which it releases when the process
+    dies. Yields the time by which the whole write has to be over."""
+    path, deadline = folder / name, time.monotonic() + WAIT_S
+    try:
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT)
+    except OSError as error:
+        raise _cannot_write(path, error) from None
+    try:
+        while True:
+            try:
+                _lock(descriptor, True)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise PanelError(f'{path} is still held by another command') from None
+                time.sleep(0.02)
+        try:
+            yield deadline
+        finally:
+            _lock(descriptor, False)
+    finally:
+        os.close(descriptor)
+
+
+def _replace(source: Path, target: Path, deadline: float) -> None:
+    # Windows does not replace a file that a reader holds open.
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
+def _save(path: Path, text: str) -> None:
+    """Write `text` and wait until the disk has it."""
+    with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _write(path: Path, text: str, deadline: float) -> None:
+    temp = path.with_name(f'{path.name}.{uuid.uuid4().hex}.tmp')
+    try:
+        _save(temp, text)
+        _replace(temp, path, deadline)
+    except (OSError, ValueError) as error:
+        raise _cannot_write(path, error) from None
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink()
+
+
+def _dump(panel: dict) -> str:
+    return json.dumps(panel, ensure_ascii=False, indent=2) + '\n'
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
+@contextlib.contextmanager
+def _changing(folder: Path) -> Iterator[dict]:
+    """The panel to change, written back when the block ends without a refusal."""
+    with _locked(folder) as deadline:
+        panel = _load(folder)
+        yield panel
+        _write(folder / 'panel.json', _dump(panel), deadline)
+
+
+# ---------------------------------------------------------------- questions
+
+
+def _text(value: object) -> bool:
+    return isinstance(value, str) and value.strip() != ''
+
+
+def _given(value: str, what: str) -> str:
+    if not _text(value):
+        raise PanelError(f'{what} may not be blank')
+    return value.strip()
+
+
+def _keys(value: object, required: tuple, optional: tuple, what: str) -> None:
+    if not isinstance(value, dict):
+        raise PanelError(f'{what} is not a JSON object')
+    for key in value:
+        if key not in required and key not in optional:
+            raise PanelError(f'{what} has the unknown key {key!r}')
+    for key in required:
+        if key not in value:
+            raise PanelError(f'{what} has no {key}')
+
+
+def _texts(value: dict, keys: tuple, what: str) -> None:
+    for key in keys:
+        if key in value and not _text(value[key]):
+            raise PanelError(f'{what}: {key} has to be a string that is not blank')
+
+
+def _check_question(question: object, what: str) -> None:
+    _keys(question, _REQUIRED, ('options', *_OPTIONAL), what)
+    _texts(question, ('name', 'context', 'if_it_waits', *_OPTIONAL), what)
+    if len(question['name']) > 160:
+        raise PanelError(f'{what}: name is longer than 160 characters')
+    labels = []
+    if 'options' in question:
+        options = question['options']
+        if not isinstance(options, list) or len(options) < 2:
+            raise PanelError(f'{what}: options has to be a list of two or more')
+        for option in options:
+            _keys(option, ('label', 'text'), (), f'{what}: an option')
+            _texts(option, ('label', 'text'), f'{what}: an option')
+            labels.append(option['label'])
+        if 'none' in labels:
+            raise PanelError(f'{what}: "none" is what a recommendation says, not a label')
+        if len(set(labels)) != len(labels):
+            raise PanelError(f'{what}: two options have one label')
+    recommendation = question['recommendation']
+    _keys(recommendation, ('option', 'reason'), (), f'{what}: recommendation')
+    _texts(recommendation, ('option', 'reason'), f'{what}: recommendation')
+    if recommendation['option'] not in (*labels, 'none'):
+        raise PanelError(f'{what}: recommendation.option is neither a label nor "none"')
+
+
+def _read_question(path: str) -> dict:
+    try:
+        question = json.loads(_input(path))
+        # A lone surrogate is valid JSON and cannot be written.
+        json.dumps(question, ensure_ascii=False).encode('utf-8')
+    except (ValueError, RecursionError) as error:
+        raise PanelError(f'{path} is not a question: {error}') from None
+    _check_question(question, path)
+    return question
+
+
+def _keeps_questions(panel: dict) -> None:
+    if panel['source'] is not None:
+        raise PanelError(f'this panel keeps no questions of its own: they are in {panel["source"]}')
+    if panel['closed']:
+        raise RefusedError('the panel is closed')
+
+
+def _entry(panel: dict, number: int, is_open: bool) -> dict:
+    entry = next((q for q in panel['questions'] if q['n'] == number), None)
+    if entry is None:
+        raise RefusedError(f'question {number} does not exist')
+    if (entry['state'] == 'open') != is_open:
+        raise RefusedError(f'question {number} is already {entry["state"]}')
+    return entry
+
+
+def _name_of(entry: dict) -> str:
+    return ' '.join(entry['question']['name'].split())
+
+
+def _open_questions(panel: dict) -> list[dict]:
+    return [q for q in panel['questions'] if q['state'] == 'open']
+
+
+# ---------------------------------------------------------------- page
+
+# Level-2 headings of panel.md as `open` writes them, and the fixed strings of the page.
+_PAGE_TEXT = {
+    'en': {
+        'sections': (
+            'What it is',
+            'Under way',
+            'What changed',
+            'Reports and documents',
+            'Glossary',
+        ),
+        'day': '%Y-%m-%d',
+        'moment': '%Y-%m-%d %H:%M',
+        'rendered': 'Rendered',
+        'hours': '{n} hours old, it may be behind',
+        'days': '{n} days old, it may be behind',
+        'waiting': 'Waiting for you',
+        'nothing': 'Nothing is waiting for you.',
+        'decided': 'What you already decided',
+        'withdrawn': 'Withdrawn, no need of you',
+        'empty': 'Nothing is written yet.',
+        'missing': 'Missing from this page: {}. Neither the register nor the panel has them.',
+        'since': 'Open since',
+        'options': 'Options',
+        'recommendation': 'Recommendation',
+        'none': 'No recommendation',
+        'if_it_waits': 'If it waits',
+        'deadline': 'Deadline',
+        'risk': 'Risk',
+        'blocks': 'Blocks',
+        'where': 'Where to answer',
+        'reason': 'Reason',
+    },
+    'pt': {
+        'sections': (
+            'O que \u00e9',  # ascii-ok
+            'Em andamento',
+            'O que mudou',
+            'Relat\u00f3rios e documentos',  # ascii-ok
+            'Gloss\u00e1rio',  # ascii-ok
+        ),
+        'day': '%d/%m/%Y',
+        'moment': '%d/%m/%Y, %H:%M',
+        'rendered': 'Gerada em',
+        'hours': 'feita h\u00e1 {n} horas, pode estar atrasada',  # ascii-ok
+        'days': 'feita h\u00e1 {n} dias, pode estar atrasada',  # ascii-ok
+        'waiting': 'Esperam por voc\u00ea',  # ascii-ok
+        'nothing': 'Nada espera por voc\u00ea.',  # ascii-ok
+        'decided': 'O que voc\u00ea j\u00e1 decidiu',  # ascii-ok
+        'withdrawn': 'Retiradas, sem precisar de voc\u00ea',  # ascii-ok
+        'empty': 'Nada escrito ainda.',
+        'missing': (
+            'Faltam nesta p\u00e1gina: {}. '  # ascii-ok
+            'Nem o registro nem o painel t\u00eam essas partes.'  # ascii-ok
+        ),
+        'since': 'Aberta em',
+        'options': 'Op\u00e7\u00f5es',  # ascii-ok
+        'recommendation': 'Recomenda\u00e7\u00e3o',  # ascii-ok
+        'none': 'Sem recomenda\u00e7\u00e3o',  # ascii-ok
+        'if_it_waits': 'Se esperar',
+        'deadline': 'Prazo',
+        'risk': 'Risco',
+        'blocks': 'Bloqueia',
+        'where': 'Onde responder',
+        'reason': 'Motivo',
+    },
+}
+
+_CSS = """:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e8eef1);
+--mute:light-dark(#55636b,#9fb0b9);--line:light-dark(#d5dde1,#2b3a42);--card:light-dark(#f1f5f7,#18242b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",sans-serif;
+overflow-x:clip;overflow-wrap:anywhere}
+main{max-width:980px;margin:auto;padding:24px 16px 64px}h1{font-size:30px;line-height:1.1;margin:0 0 4px}
+.when,.mute{color:var(--mute)}.when{margin:0 0 16px}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;border-block:1px solid var(--line);padding:8px 0}
+nav{margin-bottom:16px}nav a{padding:6px 0}ul+h3{margin-top:20px}h2{font-size:22px;margin:36px 0 10px}h3{font-size:17px;margin:0 0 6px}
+a{color:inherit;text-underline-offset:3px}
+section.ask{background:var(--card);border-radius:8px;padding:14px 16px;margin:12px 0}
+section.ask p{margin:0 0 8px}ul{margin:0;padding-left:20px}.text{white-space:pre-wrap}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:start;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}td:first-child{font-weight:600}
+@media(max-width:640px){thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}
+td{display:block;border:0;padding:2px 0}td:not(:first-child)::before{content:attr(data-l) ": ";color:var(--mute)}
+.two td::before{content:none!important}}"""
+
+# Says beside the date how old the page is, once that passes a day.
+_SCRIPT = """(function(){var t=document.getElementById('rendered');
+var h=(Date.now()-Date.parse(t.getAttribute('datetime')))/36e5;
+if(h>24){var s=h<48?t.dataset.hours:t.dataset.days;
+t.insertAdjacentText('afterend',' ('+s.replace('{n}',Math.floor(h<48?h:h/24))+')')}})()"""
+
+_INLINE = re.compile(
+    r'`([^`]+)`|\[([^\[\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*(?=\S)(.+?)(?<=\S)\*\*'
+)
+_HEADING = re.compile(r'(#{2,3})[ \t]+(.+)')
+_BULLET = re.compile(r'[-*+][ \t]+(.*)')
+_AS_TEXT = re.compile(r'\s|>|#|\d+[.)]\s|\|')  # what starts a block that is shown as it is
+_CELL_EDGE = re.compile(r'(?<!\\)\|')
+_INNER = re.compile(r'([ \t]+)[-*+][ \t]+(.*)')
+_MARKER = re.compile(r'\s*(?:[-*+]|\d+[.)])\s')
+# What a register puts before a heading to say which part of the page it opens.
+_SECTION_MARK = re.compile(r'<!--\s*[\w-]+:section\s+([\w-]+)\s*-->')
+
+
+def _esc(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
+def _https(link: str) -> bool:
+    try:
+        parts = urlsplit(link)
+    except ValueError:
+        return False
+    return parts.scheme == 'https' and bool(parts.netloc) and not re.search(r'\s', link)
+
+
+def _linkable(url: str) -> bool:
+    if _https(url):
+        return True
+    path = url.removeprefix('./')
+    # A browser reads %2e as a dot and a backslash as a slash.
+    return (
+        path.startswith('reports/')
+        and '\\' not in path
+        and '..' not in path.lower().replace('%2e', '.').split('/')
+    )
+
+
+def _inline(text: str) -> str:
+    out, end = [], 0
+    for match in _INLINE.finditer(text):
+        out.append(_esc(text[end : match.start()]))
+        code, label, url, bold = match.groups()
+        if code is not None:
+            out.append(f'<code>{_esc(code)}</code>')
+        elif bold is not None:
+            out.append(f'<strong>{_inline(bold)}</strong>')
+        elif _linkable(url):
+            out.append(f'<a href="{_esc(url)}">{_inline(label)}</a>')
+        else:
+            out.append(_esc(match[0]))
+        end = match.end()
+    return ''.join(out) + _esc(text[end:])
+
+
+def _fenced(lines: list[str]) -> list[bool]:
+    """For each line, whether it belongs to a fenced block, as a message is read."""
+    return [kept is not None for kept in report_form.fence_lines(lines)]
+
+
+def _is_table(lines: list[str], at: int) -> bool:
+    if not lines[at].startswith('|') or at + 1 >= len(lines):
+        return False
+    rule = lines[at + 1].strip()
+    return rule.startswith('|') and '-' in rule and set(rule) <= set('|-: ')
+
+
+def _cells(row: str) -> list[str]:
+    cells = _CELL_EDGE.split(row.strip())[1:]
+    if cells and not cells[-1]:
+        cells.pop()
+    return [cell.strip().replace('\\|', '|') for cell in cells]
+
+
+def _table(rows: list[str]) -> str:
+    head = _cells(rows[0])
+    labels = [_esc(cell.replace('**', '').replace('`', '')) for cell in head]
+    body = ''.join(
+        '<tr>'
+        + ''.join(
+            f'<td data-l="{labels[n] if n < len(labels) else ""}">{_inline(cell)}</td>'
+            for n, cell in enumerate(_cells(row))
+        )
+        + '</tr>'
+        for row in rows[2:]
+    )
+    heads = ''.join(f'<th>{_inline(cell)}</th>' for cell in head)
+    two = ' class="two"' if len(head) == 2 else ''
+    return f'<table{two}><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table>'
+
+
+def _list(lines: list[str], fenced: list[bool], at: int) -> tuple[str, int]:
+    """The list that starts at `at`, with one level of items inside an item, and where it
+    ends."""
+    items: list[list] = []
+    depth = 0  # the indent of the items inside the current item
+    while at < len(lines) and not fenced[at]:
+        line = lines[at]
+        if not line.strip():
+            ahead = next((n for n in range(at, len(lines)) if lines[n].strip()), None)
+            if ahead is None or not _INNER.match(lines[ahead]):
+                break
+            at = ahead
+            continue
+        inner = _INNER.match(line)
+        if bullet := _BULLET.match(line):
+            items.append([bullet[1], []])
+            depth = 0
+        elif inner and len(inner[1]) <= (depth or len(inner[1])) + 1:
+            depth = depth or len(inner[1])
+            items[-1][1].append(inner[2])
+        elif line[0].isspace() and not _MARKER.match(line):
+            under = items[-1][1]
+            if under:
+                under[-1] += f' {line.strip()}'
+            else:
+                items[-1][0] += f' {line.strip()}'
+        else:
+            break
+        at += 1
+    out = []
+    for text, under in items:
+        below = ''.join(f'<li>{_inline(each)}</li>' for each in under)
+        out.append(f'<li>{_inline(text)}{f"<ul>{below}</ul>" if below else ""}</li>')
+    return f'<ul>{"".join(out)}</ul>', at
+
+
+def _markdown(lines: list[str]) -> str:
+    """Headings of level 2 and 3, paragraphs, lists and pipe tables; bold, inline code and
+    links inside them. Anything else is shown as the text it is."""
+    out: list[str] = []
+    fenced = list(_fenced(lines))
+
+    def starts_block(at: int) -> bool:
+        line = lines[at]
+        return (
+            not line.strip()
+            or fenced[at]
+            or bool(_HEADING.match(line) or _BULLET.match(line))
+            or _is_table(lines, at)
+        )
+
+    at = 0
+    while at < len(lines):
+        line, start = lines[at], at
+        at += 1
+        if fenced[start]:
+            while at < len(lines) and fenced[at]:
+                at += 1
+            out.append(f'<p class="text">{_esc(chr(10).join(lines[start:at]))}</p>')
+        elif not line.strip():
+            continue
+        elif heading := _HEADING.match(line):
+            level = len(heading[1])
+            out.append(f'<h{level}>{_inline(heading[2].strip())}</h{level}>')
+        elif _is_table(lines, start):
+            while at < len(lines) and lines[at].startswith('|'):
+                at += 1
+            out.append(_table(lines[start:at]))
+        elif _BULLET.match(line):
+            listed, at = _list(lines, fenced, start)
+            out.append(listed)
+        elif _AS_TEXT.match(line):
+            while at < len(lines) and not starts_block(at):
+                at += 1
+            out.append(f'<p class="text">{_inline(chr(10).join(lines[start:at]))}</p>')
+        else:
+            while at < len(lines) and not starts_block(at) and not _AS_TEXT.match(lines[at]):
+                at += 1
+            out.append(f'<p>{_inline(" ".join(each.strip() for each in lines[start:at]))}</p>')
+    return '\n'.join(out)
+
+
+def _split_sections(lines: list[str]) -> tuple[list[str], list[tuple[str, list[str], str | None]]]:
+    """The lines before the first level-2 heading, and each section as (heading, lines,
+    mark): the part a register's comment before the heading says it opens. Those comments
+    are left out of what is shown."""
+    before: list[str] = []
+    sections: list[tuple[str, list[str], str | None]] = []
+    mark = None
+    for line, fenced in zip(lines, _fenced(lines), strict=True):
+        if not fenced and (comment := _SECTION_MARK.fullmatch(line.strip())):
+            mark = comment[1]
+            continue
+        heading = None if fenced else _HEADING.match(line)
+        if heading and len(heading[1]) == 2:
+            sections.append((heading[2].strip(), [], mark))
+        else:
+            (sections[-1][1] if sections else before).append(line)
+        if line.strip():
+            mark = None
+    return before, sections
+
+
+def _after_title(text: str) -> list[str]:
+    lines = text.splitlines()
+    first = next(
+        (
+            n
+            for n, line in enumerate(lines)
+            if line.strip() and not _SECTION_MARK.fullmatch(line.strip())
+        ),
+        None,
+    )
+    if first is not None and lines[first].startswith('# '):
+        return lines[first + 1 :]
+    return lines
+
+
+def _part_names(words: dict) -> dict[str, str]:
+    """The parts a source is looked through for, by the word of a mark, in page order. What
+    waits for the reader is the source's to show."""
+    what, now, changed, reports, legend = words['sections']
+    return {
+        'what': what,
+        'now': now,
+        'decided': words['decided'],
+        'changed': changed,
+        'reports': reports,
+        'legend': legend,
+    }
+
+
+def _parts_of(heading: str, mark: str | None) -> set[str]:
+    """The mark alone says it, when there is one; else the title, in either language."""
+    if mark is not None:
+        return {mark}
+    title = heading.lstrip('*_ ').casefold()
+    names = [
+        (part, name) for words in _PAGE_TEXT.values() for part, name in _part_names(words).items()
+    ]
+    return {
+        part
+        for part, name in (*names, ('now', 'Now'), ('now', 'Agora'))
+        if re.match(rf'{re.escape(name.casefold())}(?!\w)', title)
+    }
+
+
+def _missing(panel: dict, content: tuple[str, str | None]) -> list[str]:
+    """The parts that neither the source, panel.md nor panel.json has."""
+    text, source = content
+    if source is None:
+        return []
+    written = [s for s in _split_sections(text.splitlines())[1] if any(map(str.strip, s[1]))]
+    found = {'decided'} if any(q['state'] != 'open' for q in panel['questions']) else set()
+    for heading, _, mark in (*written, *_split_sections(_after_title(source))[1]):
+        found |= _parts_of(heading, mark)
+    words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
+    return [name for part, name in _part_names(words).items() if part not in found]
+
+
+def _not_shown(panel: dict, content: tuple[str, str | None]) -> list[str]:
+    missing = _missing(panel, content)
+    return [f'not shown: {", ".join(missing)}'] if missing else []
+
+
+def _item(label: str, value: str) -> str:
+    return f'<li><strong>{label}:</strong> {value}</li>'
+
+
+def _local(stamp: str, form: str) -> str:
+    """A UTC stamp of panel.json in the machine's own time zone, which is the reader's."""
+    try:
+        return datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone().strftime(form)
+    except (ValueError, OverflowError, OSError):
+        return stamp[:10]
+
+
+def _card(entry: dict, words: dict) -> str:
+    question = entry['question']
+    parts = []
+    if 'options' in question:
+        options = ''.join(
+            f'<li><strong>{_esc(o["label"])}</strong>: {_esc(o["text"])}</li>'
+            for o in question['options']
+        )
+        parts.append(_item(words['options'], f'<ul>{options}</ul>'))
+    recommendation = question['recommendation']
+    chosen = recommendation['option']
+    chosen = words['none'] if chosen == 'none' else _esc(chosen)
+    parts.append(_item(words['recommendation'], f'{chosen}. {_esc(recommendation["reason"])}'))
+    for key in ('if_it_waits', *_OPTIONAL):
+        if key in question:
+            value = _esc(question[key])
+            if key == 'where' and _https(question[key]):
+                value = f'<a href="{value}">{value}</a>'
+            parts.append(_item(words[key], value))
+    return (
+        f'<section class="ask"><h3>{entry["n"]}. {_esc(question["name"])}</h3>\n'
+        f'<p><span class="mute">{words["since"]} {_esc(_local(entry["at"], words["day"]))}.</span> '
+        f'{_esc(question["context"])}</p>\n<ul>{"".join(parts)}</ul></section>'
+    )
+
+
+def _closed_list(entries: list[dict], state: str, words: dict) -> str:
+    """The answered or the withdrawn questions, newest first."""
+    found = sorted(
+        (q for q in entries if q['state'] == state),
+        key=lambda q: (q['closed_at'], q['n']),
+        reverse=True,
+    )
+    items = []
+    for entry in found:
+        said = entry['answer'] if state == 'answered' else f'{words["reason"]}: {entry["reason"]}'
+        items.append(
+            f'<li><strong>{entry["n"]}. {_esc(entry["question"]["name"])}</strong> '
+            f'({_esc(_local(entry["closed_at"], words["day"]))})<div class="text">{_esc(said)}</div></li>'
+        )
+    return f'<ul>{"".join(items)}</ul>' if items else ''
+
+
+def _decided(entries: list[dict], words: dict) -> str:
+    """The answers, then the questions withdrawn without one."""
+    withdrawn = _closed_list(entries, 'withdrawn', words)
+    if withdrawn:
+        withdrawn = f'<h3>{words["withdrawn"]}</h3>{withdrawn}'
+    return _closed_list(entries, 'answered', words) + withdrawn
+
+
+def _content(folder: Path, panel: dict) -> tuple[str, str | None]:
+    """What the page is made of beside panel.json: panel.md, and the source if any."""
+    text = _input(folder / 'panel.md')
+    return text, None if panel['source'] is None else _input(panel['source'])
+
+
+def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
+    """The page of a panel. With `rendered` empty it is what the identifier is made of."""
+    words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
+    text, source = content
+    before, sections = _split_sections(text.splitlines())
+    before = [
+        line
+        for line, fenced in zip(before, _fenced(before), strict=True)
+        if fenced or not line.startswith('# ')
+    ]
+    menu: list[str] = []
+    body: list[str] = []
+
+    def add(heading: str, content: str) -> None:
+        anchor = f's{len(menu) + 1}'
+        label = re.sub(r'</?a\b[^>]*>', '', _inline(heading))  # no link inside a link
+        menu.append(f'<a href="#{anchor}">{label}</a>')
+        body.append(f'<h2 id="{anchor}">{_inline(heading)}</h2>\n{content}')
+
+    empty = f'<p class="mute">{words["empty"]}</p>'
+
+    def written(part: list) -> None:
+        # With a source an empty section is left out: the source may well hold that part.
+        for heading, lines, _ in part:
+            shown = _markdown(lines)
+            if shown or source is None:
+                add(heading, shown or empty)
+
+    body.append(_markdown(before))
+    written(sections[:1])
+    if source is None:
+        first = sorted(
+            _open_questions(panel),
+            key=lambda q: (
+                'blocks' not in q['question'],
+                'risk' not in q['question'],
+                q['at'],
+                q['n'],
+            ),
+        )
+        cards = '\n'.join(_card(entry, words) for entry in first)
+        add(words['waiting'], cards or f'<p>{words["nothing"]}</p>')
+    else:
+        preamble, theirs = _split_sections(_after_title(source))
+        body.append(_markdown(preamble))
+        for heading, lines, _ in theirs:
+            add(heading, _markdown(lines))
+    written(sections[1:2])
+    decided = _decided(panel['questions'], words)
+    if decided or source is None:
+        add(words['decided'], decided or empty)
+    written(sections[2:])
+    missing = _missing(panel, content)
+    if missing:
+        body.append(f'<p class="mute">{words["missing"].format(_esc("; ".join(missing)))}</p>')
+    title = _esc(panel['title'])
+    when = (
+        f'<p class="when">{words["rendered"]} <time id="rendered" datetime="{rendered}" '
+        f'data-hours="{words["hours"]}" data-days="{words["days"]}">'
+        f'{_local(rendered, words["moment"]) if rendered else ""}</time></p>'
+    )
+    return '\n'.join(
+        [
+            f'<!DOCTYPE html><html lang="{_esc(panel["lang"])}"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{title}</title><style>{_CSS}</style></head><body><main>',
+            f'<h1>{title}</h1>',
+            when,
+            f'<nav>{"".join(menu)}</nav>',
+            *filter(None, body),
+            f'</main><script>{_SCRIPT}</script></body></html>\n',
+        ]
+    )
+
+
+def _identifier(panel: dict, content: tuple[str, str | None]) -> str:
+    return hashlib.sha256(_page(panel, content, '').encode('utf-8')).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- commands
+
+
+def _open(args: argparse.Namespace, settings: dict) -> str:
+    _check_name(args.name)
+    title = ' '.join(_given(args.title, '--title').split())
+    if not all(map(_text, args.folder)):
+        raise PanelError('--folder may not be blank')
+    if args.source is not None:
+        _input(args.source)
+    folders = [_main_checkout(os.path.abspath(folder)) for folder in args.folder]
+    root = _root(settings)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise _cannot_write(root, error) from None
+    target = root / args.name
+    words = _PAGE_TEXT[args.lang]
+    panel = {
+        'version': 1,
+        'title': title,
+        'lang': args.lang,
+        'folders': folders,
+        'source': os.path.abspath(args.source) if args.source else None,
+        'link': None,
+        'closed': False,
+        'questions': [],
+        'sent': None,
+    }
+    with _locked(root, 'open.lock') as deadline:
+        if os.path.lexists(target):
+            if os.path.lexists(target / 'panel.md') and not os.path.lexists(target / 'panel.json'):
+                _find(settings, args.name)  # names the loss
+            raise RefusedError(f'the name {args.name} is in use: {target}')
+        for path in _scan(settings)[1]:
+            print(f'panel.py: {path} cannot be read; it may cover this folder', file=sys.stderr)
+        for folder in [] if args.also else folders:
+            for other in covering(folder, settings):
+                raise RefusedError(
+                    f'{folder} is covered by the panel {other["name"]} ({other["dir"]}); '
+                    '--also opens another'
+                )
+        # Made aside and renamed into place, so a failure leaves no half of a panel.
+        temp = root / f'.new-{uuid.uuid4().hex}'
+        try:
+            (temp / 'reports').mkdir(parents=True)
+            sections = '\n'.join(f'## {heading}\n' for heading in words['sections'])
+            _save(temp / 'panel.md', sections)
+            _save(temp / 'panel.json', _dump(panel))
+            (temp / 'panel.lock').touch()
+            _replace(temp, target, deadline)
+        except (OSError, ValueError) as error:
+            raise _cannot_write(target, error) from None
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+    return f'open {args.name}: {target}'
+
+
+def _ask(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    by = _given(args.by, '--by')
+    _keeps_questions(_load(folder))
+    question = _read_question(args.file)
+    with _changing(folder) as panel:
+        _keeps_questions(panel)
+        number = max((q['n'] for q in panel['questions']), default=0) + 1
+        entry = {'n': number, 'by': by, 'at': _now(), 'state': 'open', 'question': question}
+        entry.update(dict.fromkeys(_CLOSING[1:]), history=[])
+        panel['questions'].append(entry)
+    return f'ask {args.name}: recorded question {number} in {folder / "panel.json"}'
+
+
+def _close_question(args: argparse.Namespace, settings: dict, state: str, **closing: str) -> str:
+    folder = _find(settings, args.name)
+    by = _given(args.by, '--by')
+    with _changing(folder) as panel:
+        _keeps_questions(panel)
+        entry = _entry(panel, args.number, is_open=True)
+        entry.update(closing, state=state, closed_by=by, closed_at=_now())
+    return f'{args.command} {args.name}: question {args.number} is {state}: {_name_of(entry)}'
+
+
+def _answer(args: argparse.Namespace, settings: dict) -> str:
+    _keeps_questions(_load(_find(settings, args.name)))
+    words = _given(_input(args.file), f'the answer in {args.file}')
+    return _close_question(args, settings, 'answered', answer=words)
+
+
+def _withdraw(args: argparse.Namespace, settings: dict) -> str:
+    _keeps_questions(_load(_find(settings, args.name)))
+    reason = _given(args.reason, '--reason')
+    return _close_question(args, settings, 'withdrawn', reason=reason)
+
+
+def _reopen(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    _keeps_questions(_load(folder))
+    by, reason = _given(args.by, '--by'), _given(args.reason, '--reason')
+    with _changing(folder) as panel:
+        _keeps_questions(panel)
+        entry = _entry(panel, args.number, is_open=False)
+        undone = {key: entry[key] for key in _CLOSING}
+        entry['history'].append(
+            {**undone, 'reopened_by': by, 'reopened_at': _now(), 'reopen_reason': reason}
+        )
+        entry.update(dict.fromkeys(_CLOSING), state='open')
+    return f'reopen {args.name}: question {args.number} is open: {_name_of(entry)}'
+
+
+def _show(args: argparse.Namespace, settings: dict) -> str:
+    if args.name is None:
+        panels, lost = _scan(settings)
+        lines = []
+        for folder, panel in panels:
+            if not panel['closed']:
+                held = (
+                    f'questions in {panel["source"]}'
+                    if panel['source']
+                    else f'{len(_open_questions(panel))} open'
+                )
+                lines.append(f'{folder.name}: {panel["title"]} ({held})')
+        if lost:
+            for line in lines:
+                print(line)
+            raise PanelError('\n'.join(f'{path} is lost or cannot be read' for path in lost))
+        return '\n'.join(lines) or f'no open panel in {_root(settings)}'
+    folder = _find(settings, args.name)
+    panel = _load(folder)
+    lines = [str(folder / 'panel.md'), panel['link'] or 'no link']
+    if panel['closed']:
+        lines.append('closed')
+    lines += [f'covers {each}' for each in panel['folders']]
+    if panel['source']:
+        lines.append(panel['source'])
+        lines += _not_shown(panel, _content(folder, panel))
+    else:
+        lines += [f'{q["n"]}. {q["question"]["name"]}' for q in _open_questions(panel)]
+    if not panel['sent']:
+        lines.append('never sent')
+    elif panel['sent']['id'] == _identifier(panel, _content(folder, panel)):
+        lines.append('up to date')
+    else:
+        lines.append('behind')
+    return '\n'.join(lines)
+
+
+def _render(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    target = folder / 'index.html'
+    with _locked(folder) as deadline:
+        panel = _load(folder)
+        content = _content(folder, panel)
+        identifier = _identifier(panel, content)
+        _write(target, _page(panel, content, _now()), deadline)
+    line = f'page {args.name}: {target} id {identifier}'
+    if settings['panel']['link']:
+        link = panel['link'] or 'a new private link'
+        line += f' - panel.link is true: send it to {link}, then run: sent {args.name} {identifier}'
+        line += ' <link>'
+    return '\n'.join([line, *_not_shown(panel, content)])
+
+
+def _source(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    source = None
+    if args.file != 'none':
+        _input(args.file)
+        source = os.path.abspath(args.file)
+    with _changing(folder) as panel:
+        if panel['closed']:
+            raise RefusedError('the panel is closed')
+        waiting = [str(q['n']) for q in _open_questions(panel)]
+        if waiting:
+            raise RefusedError(
+                f'{args.name} has open questions: {", ".join(waiting)}; write each in the '
+                'register and withdraw it first'
+            )
+        panel['source'] = source
+    shows = f'shows {source}' if source else 'keeps its own questions again'
+    return f'source {args.name}: the panel {shows}'
+
+
+def _sent(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    if not re.fullmatch(r'[0-9a-f]{12}', args.identifier):
+        raise PanelError(f'{args.identifier!r} is not an identifier that `page` printed')
+    if not _https(args.link):
+        raise PanelError(f'{args.link!r} is not an https link')
+    with _changing(folder) as panel:
+        panel['link'] = args.link
+        panel['sent'] = {'id': args.identifier, 'link': args.link, 'at': _now()}
+    return f'sent {args.name}: recorded page {args.identifier} at {args.link}'
+
+
+def _close(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    with _changing(folder) as panel:
+        if panel['closed']:
+            raise RefusedError('the panel is already closed')
+        waiting = [str(q['n']) for q in _open_questions(panel)]
+        if panel['source'] is None and waiting:
+            raise RefusedError(f'{args.name} has open questions: {", ".join(waiting)}')
+        panel['closed'] = True
+    return f'close {args.name}: {folder} is closed'
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='panel.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = parser.add_subparsers(dest='command', required=True)
+
+    def command(name: str, run, help: str, *positional: str) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help)
+        sub.set_defaults(run=run)
+        for each in positional:
+            sub.add_argument(each.lower(), metavar=each, type=int if each == 'NUMBER' else str)
+        return sub
+
+    sub = command('open', _open, 'create a panel', 'NAME')
+    sub.add_argument('--title', required=True)
+    sub.add_argument('--folder', required=True, nargs='+', action='extend', metavar='DIR')
+    sub.add_argument('--lang', choices=('en', 'pt'), default='en')
+    sub.add_argument('--source', metavar='FILE', help='a page of questions kept elsewhere')
+    sub.add_argument('--also', action='store_true', help='even over a covered folder')
+    for name, run, help, positional in (
+        ('ask', _ask, 'record a question', ('NAME',)),
+        ('answer', _answer, "close a question with the reader's words", ('NAME', 'NUMBER')),
+    ):
+        sub = command(name, run, help, *positional)
+        sub.add_argument('--from', dest='file', required=True, metavar='FILE')
+        sub.add_argument('--by', required=True, metavar='WHO')
+    for name, run, help in (
+        ('withdraw', _withdraw, 'close a question that is no longer asked'),
+        ('reopen', _reopen, 'undo a wrong closing'),
+    ):
+        sub = command(name, run, help, 'NAME', 'NUMBER')
+        sub.add_argument('--reason', required=True)
+        sub.add_argument('--by', required=True, metavar='WHO')
+    command('show', _show, 'list the open panels, or one').add_argument('name', nargs='?')
+    command('page', _render, 'render index.html', 'NAME')
+    command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
+    command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
+    command('close', _close, 'end a panel', 'NAME')
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+    args = _parser().parse_args(argv)
+    settings, problems = report_form.load_settings()
+    for problem in problems:
+        print(f'panel.py: {problem}', file=sys.stderr)
+    try:
+        print(args.run(args, settings))
+    except PanelError as error:
+        print(f'panel.py: {error}', file=sys.stderr)
+        return error.code
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
