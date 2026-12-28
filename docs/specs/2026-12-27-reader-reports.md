@@ -137,7 +137,7 @@ file that has the key.
 | Key | Default | What it rules |
 |---|---|---|
 | `fields` | `["Outcome", "Decisions", "Next", "Ask"]` | the four labels, in order |
-| `limits` | `turn` 900, `notice` 400, `explanation` 2000, `program_state` 1200, `new_decision` 700, `open_decision` 200, `project_report` 1800 | characters, and words for `project_report`; the first four leave the decisions out |
+| `limits` | `turn` 900, `notice` 400, `explanation` 2000, `program_state` 1200, `new_decision` 700, `open_decision` 200, `project_report_words` 1800 | characters, and words where the name says so; the first four leave the decisions out |
 | `full_decisions` | 3 | how many new decisions a message explains in full when a panel holds the others |
 | `away_hours` | 24 | after how long without the reader the next message is the program state |
 | `project_report` | `"due"` | `"due"`: whenever §4 says that one is due; `"asked"`: only when asked for |
@@ -492,7 +492,7 @@ path, a turn reply like any other.
 
 **Its parts,** in this order. The headings are in the reader's language and have no number. Each limit is a
 ceiling, not a target. The whole, without Terms and names and the annexes, takes up to 1,800 words
-(`limits.project_report`), and 200 more in the first report on a new design. Every name is also explained in a few
+(`limits.project_report_words`), and 200 more in the first report on a new design. Every name is also explained in a few
 words where the text first uses it.
 
 | Part | Up to | Goes there | Does not |
@@ -512,9 +512,11 @@ words where the text first uses it.
 The phases come from the project's plan. When it has none, the session sets them, writes them on the panel and says
 in the report that they were set now.
 
-**The panel comes with it.** The header links the panel, so a project without one gets it first, whatever the
-style; where a panel cannot be written, the header says so. A decision of the report is on the panel too, with the
-same question.
+**The panel comes with it,** when the report is on a project that goes on, one with phases, a cycle and a next step.
+The header links the project's own panel, so one without it gets it first, whatever the style, also when the panel of a
+wider program covers its folder (`open --also`); where a panel cannot be written, the header says so. A decision of the
+report is on the panel too, with the same question. A study that a session delivers and that ends there opens none, and
+its header leaves that link out.
 
 **Before it reaches the reader.** The template asks for these, in this order:
 
@@ -544,7 +546,8 @@ replaces.
 
 **The skill.** Its description names the report beside the panel, so that a request such as "write me a report on
 this project" reaches the template, and says that a panel is a page of a project and not a pane of the harness's own
-interface; it has at most 640 characters. Its body says when a report is due and names the template, within the same
+interface; it has at most 640 characters, which is a ceiling: each one competes with the other skills for a listing
+that is already full. Its body says when a report is due and names the template, within the same
 700 words. The trigger dataset has requests for a report and near misses, and so has the sealed holdout, whose cases
 are written by someone who saw only the skill.
 
@@ -742,17 +745,17 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:576` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:579` | yes |
 | FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:381` | yes |
 | FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:669` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:672` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:463` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:702` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:705` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
@@ -760,27 +763,27 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:593` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:596` | yes |
 | FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:344` | yes |
 | FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:446` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:687` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:690` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:628` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:598` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:631` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:601` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
 | AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
 | AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:587` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:593` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:590` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:596` | yes |
 | AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
 | AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
