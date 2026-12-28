@@ -6,7 +6,8 @@ A library for the hook and the panel: nothing runs on import, and nothing here w
     read_fields(text, settings)        (label, body) of each field, in the order found
     has_form(text, settings)           whether the message is a report in the four fields
     faults(text, settings)             (kind, label) of what such a message gets wrong
-    numbered_decisions(text, settings) the titles of the new decisions of the second field
+    new_decisions(text, settings)      the numbered items of the second field that ask for one
+    numbered_decisions(text, settings) their titles
 """
 
 from __future__ import annotations
@@ -18,14 +19,21 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 CHECK_ENV = 'SESSION_WORKFLOW_REPORT_FORM'
 STYLE_NAMES = ('step-digest', 'session-workflow:step-digest')
 # The labels of the three exact lines of the pending-asks gate, in English and Portuguese.
 LINE_LABELS = ('Still open', 'Em aberto', 'Answered', 'Respondida', 'Withdrawn', 'Retirada')
 _EXACT = re.compile(rf'(?:{"|".join(LINE_LABELS)})\s*\(.*?\)\s*:')
-# Indent, heading marks, opening bold, the number, closing bold.
-_ITEM = re.compile(r'( *)(#{1,6}[ \t]+)?(\*\*|__)?(?:\d{1,2}[.)]|\(\d{1,2}\))(\*\*|__)?(?:\s+|$)')
+# Indent, heading marks, opening bold, the number, closing bold. The number may be written as
+# `Decision 1:` or `Decision A.`; without a space it is one only before a word: `1.Merge`.
+_ITEM = re.compile(
+    r'(?P<indent> *)(?P<head>#{1,6}[ \t]+)?(?P<bold>\*\*|__)?'
+    r'(?:\(?(?P<number>\d{1,2})[.)]|Decis(?:ion|\u00e3o) (?P<name>\d{1,2}|[A-Z])'
+    r'(?:[ \t]*[-.:)\u2013\u2014]|(?=\*\*|__|$)))'
+    r'(?P<closed>\*\*|__)?:?(?:\s+|$|(?=[^\W\d_]{2}))'
+)
 _BLOCK = re.compile(r'\s*(?:[-*+]|#{1,6})\s')
 _CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
 _MARK = re.compile(r'\*\*|__|\*')
@@ -191,33 +199,34 @@ def _field_line(settings: dict) -> re.Pattern:
     )
 
 
-def _sections(text: str, settings: dict) -> list[tuple[str, list[str]]]:
-    """Each field of `text` as (label, lines), the first line being what follows the label."""
+def _sections(text: str, settings: dict) -> list[tuple[str, int, list[str]]]:
+    """Each field of `text` as (label, number of its first line, lines), the first line being
+    what follows the label."""
     pattern = _field_line(settings)
     lines = text.splitlines()
-    sections: list[tuple[str, list[str]]] = []
-    for line, shown in zip(lines, _shown(lines), strict=True):
+    sections: list[tuple[str, int, list[str]]] = []
+    for at, (line, shown) in enumerate(zip(lines, _shown(lines), strict=True)):
         match = pattern.match(shown)
         if match:
             rest = line[match.end() :]
             # `**Next: run it**` closes its bold after the text, not after the label.
             if match['bold'] and match['bold'] not in line[match.end('label') : match.end()]:
                 rest = rest.replace(match['bold'], '', 1)
-            sections.append((match['label'], [rest]))
+            sections.append((match['label'], at, [rest]))
         elif sections:
-            sections[-1][1].append(line)
+            sections[-1][2].append(line)
     return sections
 
 
 def read_fields(text: str, settings: dict) -> list[tuple[str, str]]:
     """The fields of a message as (label, body), in the order found."""
-    return [(label, '\n'.join(lines).strip()) for label, lines in _sections(text, settings)]
+    return [(label, '\n'.join(lines).strip()) for label, _, lines in _sections(text, settings)]
 
 
 def has_form(text: str, settings: dict) -> bool:
     """True with three different labels, or two when the style is selected: two alone are
     ordinary prose, such as the Decisions and Next of meeting notes."""
-    found = {label for label, _ in _sections(text, settings)}
+    found = {label for label, *_ in _sections(text, settings)}
     return len(found) >= (2 if settings.get('style_selected') else 3)
 
 
@@ -227,7 +236,7 @@ def faults(text: str, settings: dict) -> list[tuple[str, str]]:
     if not has_form(text, settings):
         return []
     order = settings['fields']
-    found = [label for label, _ in _sections(text, settings)]
+    found = [label for label, *_ in _sections(text, settings)]
     missing = [label for label in order[:-1] if label not in found]
     if order[-1] not in found and numbered_decisions(text, settings):
         missing.append(order[-1])
@@ -259,60 +268,105 @@ def _plain(text: str) -> tuple[str, str]:
     return ''.join(text[n] for n in kept).strip(), ''.join(masked[n] for n in kept).strip()
 
 
+class Decision(NamedTuple):
+    number: str
+    title: str
+    said: str  # what `lines` say after the title
+    lines: range  # its place in `text.splitlines()`
+
+
+class _Item:
+    """A numbered item. It holds each line that may be of it, and counts those that are for
+    sure: up to the first that is not indented under it. Its title ends before `nested`, the
+    first line that is an option."""
+
+    def __init__(self, start: re.Match, at: int, line: str) -> None:
+        self.number = start['number'] or start['name']
+        self.at = [at]
+        # A bold that opens before the number and closes after the text is the title's.
+        self.lines = [('' if start['closed'] else start['bold'] or '') + line[start.end() :]]
+        self.nested: int | None = None
+        self.sure: int | None = None
+
+
 def _style(item: re.Match) -> str:
-    """How an item's number is written: in a heading, in bold, or plain."""
-    return 'heading' if item[2] else 'bold' if item[3] else ''
+    """How an item's number is written: in a heading, in bold, by a word, or plain."""
+    return 'head' if item['head'] else 'bold' if item['bold'] else 'name' if item['name'] else ''
 
 
-def _items(lines: list[str]) -> Iterator[str]:
-    """The text of each top-level numbered item of a field. The first item sets the indent, and,
-    when its number is in a heading or in bold, the way the others are written: any other number is
-    one of an item's options or another list."""
+def _items(lines: list[str]) -> Iterator[_Item]:
+    """Each top-level numbered item of a field. The first one sets the indent, and, when its
+    number is more than a plain one, the way the others are written: any other number is one
+    of an item's options or another list, unless it is the next of this one."""
     lines = [line.expandtabs(4) for line in _shown(lines)]
     lines[0] = lines[0].lstrip()  # what follows the label on its own line
     starts = {n: match for n, line in enumerate(lines) if (match := _ITEM.match(line))}
     if not starts:
         return
     first = starts[min(starts)]
-    base, style = len(first[1]), _style(first)
-    item: list[str] | None = None
-    blank = False
+    base, style = len(first['indent']), _style(first)
+    item: _Item | None = None
+    blank = options = False
     for number, line in enumerate(lines):
         start = starts.get(number)
-        if start and abs(len(start[1]) - base) <= 1 and (not style or _style(start) == style):
+        top = start and abs(len(start['indent']) - base) <= 1
+        follows = item and not options and item.number.isdigit()
+        if top and (
+            style in ('', _style(start))
+            or (follows and start['number'] == str(int(item.number) + 1))
+        ):
             if item:
-                yield '\n'.join(item)
-            # A bold that opens before the number and closes after the text is the title's.
-            item = [('' if start[4] else start[3] or '') + line[start.end() :]]
+                yield item
+            item, options = _Item(start, number, line), False
         elif not line.strip():
             blank = True
             continue
         elif item:
             # The item ends where the list does: at an unindented paragraph, bullet or
             # heading, and at one of the exact lines, which stands by itself.
-            unindented = len(line) - len(line.lstrip()) <= base
-            if _EXACT.match(_plain(line)[0]) or (unindented and (blank or _BLOCK.match(line))):
-                yield '\n'.join(item)
+            indent = len(line) - len(line.lstrip())
+            if _EXACT.match(_plain(line)[0]) or (indent <= base and (blank or _BLOCK.match(line))):
+                yield item
                 item = None
             else:
-                item.append(line.strip())
+                if start and item.nested is None:
+                    item.nested = len(item.lines)
+                if indent <= base + 1 and item.sure is None:
+                    item.sure = len(item.lines)
+                options = options or bool(top)
+                item.at.append(number)
+                item.lines.append(line.strip())
         blank = False
     if item:
-        yield '\n'.join(item)
+        yield item
 
 
-def numbered_decisions(text: str, settings: dict) -> list[str]:
-    """The titles of the numbered items of the second field that are new decisions: up to the
-    first question mark, or the first sentence when there is none."""
-    titles = []
-    for label, lines in _sections(text, settings):
+def new_decisions(text: str, settings: dict) -> list[Decision]:
+    """The numbered items of the second field that are new decisions. A title runs to the
+    first question mark, or is the first sentence when there is none. Of the other lines only
+    those indented under the item are its own: a line that may be of it or not is left out."""
+    found = []
+    for label, first, lines in _sections(text, settings):
         if label != settings['fields'][1]:
             continue
-        for item, masked in map(_plain, _items(lines)):
-            if not item or _EXACT.match(item):
+        for item in _items(lines):
+            whole, masked = _plain('\n'.join(item.lines[: item.nested]))
+            if not whole or _EXACT.match(whole):
                 continue
             question = _QUESTION.search(masked)
             stop = None if question else _SENTENCE_END.search(masked)
-            end = question.end() if question else stop.start() if stop else len(item)
-            titles.append(' '.join(item[:end].split()))
-    return titles
+            end = question.end() if question else stop.start() if stop else len(whole)
+            of_title = len(item.lines[: item.nested]) - whole[end:].count('\n')
+            count = max(of_title, len(item.lines) if item.sure is None else item.sure)
+            rest = whole[end:].split('\n')[: count - of_title + 1]
+            said = '\n'.join([*rest, *item.lines[:count][item.nested or count :]])
+            lines_of = range(first + item.at[0], first + item.at[count - 1] + 1)
+            found.append(
+                Decision(item.number, ' '.join(whole[:end].split()), said.strip(), lines_of)
+            )
+    return found
+
+
+def numbered_decisions(text: str, settings: dict) -> list[str]:
+    """The titles of the new decisions."""
+    return [decision.title for decision in new_decisions(text, settings)]

@@ -498,6 +498,53 @@ def test_options_under_a_heading_or_bold_item_are_not_decisions():
         assert titles(text) == ['Which store?', 'Which name?'], first
 
 
+def test_a_plain_number_after_a_bold_one_goes_on_with_the_list():
+    text = '**Decisions**\n**1. Merge it?**\n2. Tag it?\n3. Push it?'
+    assert titles(text) == ['Merge it?', 'Tag it?', 'Push it?']
+    text = '**Decisions**\n**1. Which store**\n1. sqlite\n2. a file?\n\n**2. Which name?**'
+    assert titles(text) == ['Which store', 'Which name?']
+
+
+def test_a_decision_may_be_named_by_a_word():
+    for one, two in (
+        ('### Decision 1: Which store?', '### Decision 2: Which name?'),
+        ('**Decision 1: Which store?**', '**Decision 2: Which name?**'),
+        ('**Decision A.** Which store?', '**Decision B.** Which name?'),
+        ('**Decision 1**: Which store?', '**Decision 2**: Which name?'),
+        ('Decision 1: Which store?', 'Decision 2: Which name?'),
+        ('### Decis\u00e3o 1 \u2014 Which store?', '### Decis\u00e3o 2 \u2014 Which name?'),
+        ('### Decision 1\nWhich store?', '### Decision 2\nWhich name?'),
+    ):
+        text = f'**Decisions**\n{one}\n1. sqlite\n2. a file\n\n{two}\n1. a\n2. b'
+        assert titles(text) == ['Which store?', 'Which name?'], one
+    for prose in ('Decision 1 waits for you.', 'Decision to merge: yes.', 'Decisions 1: none'):
+        assert titles(f'**Decisions**\n{prose}') == [], prose
+
+
+def test_a_number_needs_no_space_before_a_word():
+    assert titles('**Decisions**\n1.Merge it?\n2) Tag it?\n3)Push it?') == [
+        'Merge it?',
+        'Tag it?',
+        'Push it?',
+    ]
+    for prose in ('1.5 times slower', '2.x is gone', '3.14 is pinned'):
+        assert titles(f'**Decisions**\n{prose}') == [], prose
+
+
+def test_a_decision_says_its_number_and_its_lines():
+    text = (
+        'Outcome: a\n**Decisions:** 1. Merge it? Safe.\n   - now\nI would wait.\n   - or not\n\n'
+        '2. The old index\n   is stale. Delete it?\n\n   It is big.\n\nNext words\n'
+        '3. Answered (tag it): "yes"\n4. Push it\n   1. now?\n'
+    )
+    found = [(d.number, d.title, d.said, list(d.lines)) for d in rf.new_decisions(text, settings())]
+    assert found == [
+        ('1', 'Merge it?', 'Safe.\n- now', [1, 2]),
+        ('2', 'The old index is stale. Delete it?', 'It is big.', [6, 7, 8, 9]),
+        ('4', 'Push it', '1. now?', [13, 14]),
+    ], found
+
+
 def test_emphasis_is_no_part_of_a_title():
     for item in (
         '*Merge it?* It is safe.',
