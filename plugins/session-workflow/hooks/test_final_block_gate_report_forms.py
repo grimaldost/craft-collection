@@ -1,6 +1,6 @@
 """Tests of the forms of a report to the reader.
 
-The style defines five forms in place of the four-field block. A new decision goes in full,
+Every report to the reader carries four labelled fields. The style explains a new decision
 once; an old one takes one line, `Still open (since <date>): <the ask>? <recommendation>`, in
 every closing message. The pending-asks gate reads the same rules, and its list now
 outlives the turn: an owner-typed prompt opens a turn in which every ask still listed is
@@ -31,7 +31,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / 'skills/reader-reports/scripts'))
 import final_block_gate as gate
+import report_form
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN / 'hooks' / 'final_block_gate.py'
@@ -330,7 +332,7 @@ def test_a_label_followed_by_a_request_is_an_ask_and_stays():
         assert _asks_named(r.stop(PLAIN_END)) == asks
 
 
-def test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches():
+def test_a_question_to_the_reader_is_seen_in_its_usual_forms():
     asks = [
         'Should I delete the old index?',
         'Do you want pull request 214 merged?',
@@ -344,12 +346,12 @@ def test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches():
 
 
 def test_the_new_decision_of_the_style_example_is_seen():
-    example = re.findall(r'(?ms)^```\n(.*?)^```', STYLE.read_text(encoding='utf-8'))[0]
+    example = _examples()[0]
+    title = report_form.numbered_decisions(example, report_form.DEFAULTS)[0]
     with rig() as r:
         r.stop(example)
         r.notice()
-        named = _asks_named(r.stop(PLAIN_END))
-        assert len(named) == 1 and named[0].startswith('Should I '), named
+        assert title in _asks_named(r.stop(PLAIN_END))
 
 
 # --------------------------------------------------------------- the short form
@@ -860,47 +862,91 @@ def _style() -> str:
     return re.sub(r'\s+', ' ', STYLE.read_text(encoding='utf-8'))
 
 
+def _examples() -> list[str]:
+    return re.findall(r'(?ms)^```\n(.*?)^```', STYLE.read_text(encoding='utf-8'))
+
+
 FORMS = (
+    ('turn reply', 'a turn that did work', 'the four fields', '900 characters'),
     (
-        'turn reply',
-        'a turn that did work',
-        'what changed, what is needed from the reader, what comes next',
-        '700 characters',
+        'notice',
+        'something ended and nothing changes for the reader',
+        'the four fields, one sentence in Outcome',
+        '400 characters',
     ),
     (
-        'decision request',
-        'a new decision',
-        'what to decide, between what, the recommendation and why, what waiting costs',
-        '900 each',
+        'explanation',
+        'the reader asks what, why or how',
+        'the four fields; after Outcome, what it is and is for, how it works, one example',
+        '2,000 characters',
     ),
     (
         'program state',
-        'asked for; after more than a day; a series closes',
-        'what it is, what runs, what changed, what waits for the reader',
+        'asked for; the reader is back after more than a day',
+        'the four fields, one line per piece of work',
         '1,200 characters',
     ),
     (
         'closing report',
-        'a program closes; a study is delivered; asked for',
-        'was the promise delivered, how it was checked, what is left, the decisions owed',
+        'a series ends; a study is delivered; asked for',
+        'its own document, by `reader-reports`',
         'first screen',
     ),
     ('hand-back', 'between agents', '`context-handoff`', 'as there'),
 )
 
 
-def test_the_style_defines_the_five_forms():
+def test_the_style_defines_the_six_forms():
     lines = STYLE.read_text(encoding='utf-8').splitlines()
     rows = [
         tuple(c.strip() for c in ln.strip('|').split('|')) for ln in lines if ln.startswith('|')
     ]
+    assert rows[0] == ('form', 'when', 'what it holds', 'limit, decisions apart'), rows
     assert tuple(rows[2:]) == FORMS, rows
 
 
-def test_the_style_has_no_field_labels():
+def test_the_style_has_the_four_labels_in_order():
     text = STYLE.read_text(encoding='utf-8')
-    found = [f for f in ('**Outcome**', '**Next**', '**Ask**', 'Decisions: none') if f in text]
-    assert not found, found
+    rules = re.sub(r'(?ms)^```\n.*?^```', '', text)
+    labels = report_form.DEFAULTS['fields']
+    assert re.findall(r'^- \*\*(\w+)\*\*: ', rules, re.M) == labels
+    for example in _examples():
+        assert re.findall(r'^\*\*(\w+)', example, re.M) == labels, example
+
+
+def test_the_examples_of_the_style_have_no_fault():
+    # The first is a turn reply with one new decision, the second a notice in Portuguese.
+    settings = report_form.DEFAULTS
+    limits = settings['limits']
+    reply, notice = _examples()
+    for example in (reply, notice):
+        assert report_form.has_form(example, settings), example
+        assert report_form.faults(example, settings) == [], example
+    assert report_form.numbered_decisions(reply, settings) == [
+        'Should I fix search here or separately?'
+    ]
+    assert report_form.numbered_decisions(notice, settings) == []
+    fields = dict(report_form.read_fields(reply, settings))
+    assert len(fields['Decisions']) <= limits['new_decision'], fields['Decisions']
+    assert len(reply) - len(fields['Decisions']) <= limits['turn']
+    outcome = dict(report_form.read_fields(notice, settings))['Outcome']
+    assert outcome.count('.') == 1 and outcome.endswith('.'), 'a notice has one sentence there'
+    assert len(notice) <= limits['notice']
+
+
+def test_the_numbers_of_the_style_are_the_defaults_of_the_settings():
+    flat, limits = _style(), report_form.DEFAULTS['limits']
+    forms = {row[0]: row[3] for row in FORMS}
+    for form, key in (
+        ('turn reply', 'turn'),
+        ('notice', 'notice'),
+        ('explanation', 'explanation'),
+        ('program state', 'program_state'),
+    ):
+        assert forms[form] == f'{limits[key]:,} characters', form
+    assert f'Explain a new one once, within {limits["new_decision"]} characters' in flat
+    assert f'up to {limits["open_decision"]} characters, any deadline, a place' in flat
+    assert report_form.DEFAULTS['full_decisions'] == 3 and 'Explain the first three new' in flat
 
 
 def test_the_style_describes_the_reader():
@@ -908,21 +954,41 @@ def test_the_style_describes_the_reader():
     assert 'as a project manager would' in flat and 'do not keep the details' in flat
 
 
-def test_the_style_puts_a_new_decision_in_full_and_an_old_one_in_a_line():
+def test_the_style_says_what_each_field_holds():
     flat = _style()
     for rule in (
-        'The 700 and 1,200 leave decisions out: each new one has its 900, each old one its line',
-        'A new decision goes in full, once, as a question to the reader: '
-        '`Should I ...?`, `Do you want ...?`, `Devo ...?`, `Posso ...?`',
-        'an act only the reader can do, needs no options. "No recommendation" is allowed',
-        'gives it one line instead, and no count replaces a line',
-        '`Still open (since <date>): <the ask>? <recommendation>`, about 160 characters',
-        'with any deadline, and a place only if a document or link',
-        'Several asks are numbered: never refer to an ask by its number alone',
-        'These lines end the message: what blocks work now, what leaves a risk open, oldest first',
+        'Bold labels, in this order; these four stay in English, all else, even "Options", '
+        "in the reader's language",
+        '**Outcome**: what changed for the reader, then one sentence: what was tested, what '
+        'failed, what is not done',
+        'go to the pull request or report, else into that sentence',
+        '**Decisions**: a numbered list, or `None`: what holds work now, then what leaves a '
+        'risk open, then the oldest',
+        '**Ask**: only when a numbered decision is open, one question that names it, '
+        '`Decision 1: ...?`',
+        'Never name a decision by number alone',
     ):
         assert rule in flat, rule
-    for old in ('is repeated here in full', 'never points to an earlier message'):
+
+
+def test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line():
+    flat = _style()
+    for rule in (
+        'the question in bold, two to four sentences of context, options, recommendation with '
+        'its reason, what happens if it waits',
+        'an act only the reader can do, needs no options; "no recommendation" is allowed',
+        'If a yes takes away or moves something the reader sees, say so, in its one line too',
+        'Explain the first three new ones, in the order above, with a panel',
+        'write the others in full there first, then a line each, with recommendation; without '
+        'a panel, explain all',
+        'give it one line, its question unchanged; no count replaces a line',
+        '`Still open (since <date>): <the ask>? <recommendation>`',
+        'any deadline, a place only if a document or link',
+        'in another session you coordinate takes an unnumbered line: ask, recommendation, any '
+        'deadline, where to answer. `None` is wrong while one waits',
+    ):
+        assert rule in flat, rule
+    for old in ('`Should I ...?`', 'has no field labels', 'every open decision in full'):
         assert old not in flat, f'the old rule contradicts the new one: {old}'
 
 
@@ -933,49 +999,50 @@ def test_the_style_closes_a_decision_with_one_of_two_lines():
 
 
 def test_the_style_shows_the_lines_in_both_languages():
-    text = STYLE.read_text(encoding='utf-8')
-    examples = '\n'.join(re.findall(r'(?ms)^```\n(.*?)^```', text))
-    assert re.search(r'^Still open \(since [^()]+\): [^?]+\? \S', examples, re.M), examples
-    assert re.search(r'^Em aberto \(desde [^()]+\): [^?]+\? \S', examples, re.M), examples
+    examples = '\n'.join(_examples())
+    assert re.search(r'^1\. Em aberto \(desde [^()]+\): [^?]+\? \S', examples, re.M), examples
     assert re.search(r'^Answered \([^()]+\): "[^"]+"', examples, re.M), examples
-    assert all(
-        len(ln) <= 160 for ln in examples.splitlines() if ln.startswith(('Still open', 'Em aberto'))
-    )
+    limit = report_form.DEFAULTS['limits']['open_decision']
+    assert all(len(ln) <= limit for ln in examples.splitlines() if 'Em aberto (' in ln)
     flat = _style()
     assert '`Em aberto (desde <data>)`, `Respondida`, `Retirada`' in flat
-    assert 'Other languages use the English labels' in flat
+    assert 'other languages: the English ones' in flat
 
 
-def test_the_style_states_the_notice_and_the_gap():
+def test_the_style_states_the_gap_and_the_messages_without_fields():
     flat = _style()
     for rule in (
-        'with nothing new, write one or two sentences, then those lines',
-        'A direct answer, clarifying question or trivial step needs no form, only those lines',
+        'A direct answer (up to 400 characters), clarifying question or trivial step has no '
+        'fields unless a numbered decision is open',
         "When the reader's last message, not one just received, is over a day old by the clock",
-        'the next message is the program state, with every open decision in full, once, '
-        'its question unchanged',
-        'from branches, pull requests and runs, and the decisions still open in this session from its anchor',
+        'the next message is the program state, read from branches, pull requests, runs and the '
+        'panel or, without one, the anchor',
+        'It says what each piece of work is and explains the open decisions again, as if they '
+        'were new, their questions unchanged',
     ):
         assert rule in flat, rule
-    assert 'state page' not in flat, 'there is no page to mention yet'
 
 
 def test_the_style_states_the_other_rules_of_a_message():
     flat = _style()
     for rule in (
-        'It says what is not done or verified, and when nothing is needed',
-        "Use the reader's language",
-        'A code or label coined in the session never stands alone',
-        'A technical choice hard to undo or visible to the reader gets one line, once, when made',
-        'A closing report is its own document, linked from the message; a series gets one only when asked',
+        'What passes the limit goes to a document; give its path (a closing report too), or '
+        'a link if settings allow, and say what is there',
+        'With a panel, end with its link, else its path',
+        'A code or label coined in the session never stands alone; without a panel, explain '
+        'unfamiliar words in place',
+        'A technical choice hard to undo or visible to the reader takes one unnumbered '
+        'line, `I chose ...`, once, when made, open to veto; but money, privacy, a public act, a deletion, the '
+        "reader's standing rules and anything against what they decided are decisions",
+        'Settings given at session start replace these names and numbers',
     ):
         assert rule in flat, rule
 
 
 def test_the_style_keeps_the_question_in_the_message_beside_a_box():
     flat = _style()
-    assert 'The message still holds each new decision in full, question included' in flat
-    assert 'wants its next-step tool first, call it, then write the message once' in flat
+    assert 'even when a next-step box shows it' in flat
+    assert 'wants its next-step tool first, write the message once, after it' in flat
 
 
 def test_the_style_keeps_what_the_new_forms_do_not_replace():
@@ -986,10 +1053,33 @@ def test_the_style_keeps_what_the_new_forms_do_not_replace():
     for kept in (
         'the load-bearing reasoning behind a non-obvious decision',
         'not a channel',
-        'the box carries the question',
-        'a deliverable a later step will',
+        'a question counts only there',
+        'What a later step will reuse (a function body, a snippet, an exact value) stays in the '
+        'message, outside the limit',
     ):
         assert kept in flat, kept
+
+
+def test_the_style_stays_within_its_length():
+    # The text is in the context of every message.
+    assert len(STYLE.read_text(encoding='utf-8').split()) <= 950
+
+
+def test_no_page_of_the_plugin_gives_the_forms_of_0_34_0():
+    root = PLUGIN.parent.parent
+    pages = [root / 'README.md', root / 'AGENTS.md', root / 'docs' / 'portability.md']
+    pages += [p for p in PLUGIN.rglob('*.md') if p.name != 'CHANGELOG.md']
+    for page in pages:
+        flat = re.sub(r'\s+', ' ', page.read_text(encoding='utf-8'))
+        for old in ('five forms', 'five short forms', 'decision request'):
+            assert old not in flat, (page.name, old)
+
+
+def test_the_readmes_give_the_setting_where_they_first_name_the_forms():
+    for page in (PLUGIN.parent.parent / 'README.md', PLUGIN / 'README.md'):
+        flat = re.sub(r'\s+', ' ', page.read_text(encoding='utf-8'))
+        first = flat.index('step-digest')
+        assert '"outputStyle": "session-workflow:step-digest"' in flat[first : first + 700], page
 
 
 def test_the_plugin_texts_no_longer_say_the_prompt_empties_the_list():
@@ -1342,13 +1432,12 @@ def test_the_words_of_the_quotation_are_not_read():
 def test_the_style_can_be_followed_by_who_has_only_that_file():
     flat = _style()
     for rule in (
-        "Close it once, in the ask's own words",
-        'Each ask and each of the three lines stands on its own line, outside tables, '
-        'quotations and code blocks',
-        'an `Answered` line closes the question like any ask',
-        '(a function body, a snippet, an exact value), outside the 700',
-        'I recommend here, since ',
-        "its anchor (the file that keeps this session's state)",
+        "Close it once, a clarifying question too, in this field, in the ask's own words",
+        'Each ask and each of these stands on its own line, outside tables, quotations '
+        'and code blocks',
+        'In a reply without fields it stands alone',
+        "the anchor (this session's state file)",
+        '**Recommendation:** here, since ',
     ):
         assert rule in flat, rule
 
@@ -1371,7 +1460,7 @@ if __name__ == '__main__':
     test_a_heading_followed_by_items_is_not_an_ask()
     test_a_heading_above_an_unmarked_decision_is_not_an_ask()
     test_a_label_followed_by_a_request_is_an_ask_and_stays()
-    test_a_question_to_the_reader_is_seen_in_the_forms_the_style_teaches()
+    test_a_question_to_the_reader_is_seen_in_its_usual_forms()
     test_the_new_decision_of_the_style_example_is_seen()
     test_the_short_form_carries_an_ask_by_one_of_its_words()
     test_a_marker_a_number_or_bold_before_the_label_is_ignored()
@@ -1420,16 +1509,22 @@ if __name__ == '__main__':
     test_within_a_day_the_line_is_enough()
     test_after_a_gap_more_than_ten_asks_can_be_carried_at_once()
     test_observe_mode_prints_nothing_and_records_what_it_would_say()
-    test_the_style_defines_the_five_forms()
-    test_the_style_has_no_field_labels()
+    test_the_style_defines_the_six_forms()
+    test_the_style_has_the_four_labels_in_order()
+    test_the_examples_of_the_style_have_no_fault()
+    test_the_numbers_of_the_style_are_the_defaults_of_the_settings()
     test_the_style_describes_the_reader()
-    test_the_style_puts_a_new_decision_in_full_and_an_old_one_in_a_line()
+    test_the_style_says_what_each_field_holds()
+    test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line()
     test_the_style_closes_a_decision_with_one_of_two_lines()
     test_the_style_shows_the_lines_in_both_languages()
-    test_the_style_states_the_notice_and_the_gap()
+    test_the_style_states_the_gap_and_the_messages_without_fields()
     test_the_style_states_the_other_rules_of_a_message()
     test_the_style_keeps_the_question_in_the_message_beside_a_box()
     test_the_style_keeps_what_the_new_forms_do_not_replace()
+    test_the_style_stays_within_its_length()
+    test_no_page_of_the_plugin_gives_the_forms_of_0_34_0()
+    test_the_readmes_give_the_setting_where_they_first_name_the_forms()
     test_the_plugin_texts_no_longer_say_the_prompt_empties_the_list()
     test_a_ledger_of_the_old_gate_loads_and_loses_no_ask()
     test_an_adapter_prompt_does_not_start_a_new_round()
@@ -1462,4 +1557,6 @@ if __name__ == '__main__':
     test_the_words_of_the_quotation_are_not_read()
     test_the_style_can_be_followed_by_who_has_only_that_file()
     test_the_readme_says_how_a_false_ask_leaves()
-    print('ok: the style states the five forms and the gate keeps an ask until a line closes it')
+    print(
+        'ok: the style states the forms of a report and the gate keeps an ask until a line closes it'
+    )

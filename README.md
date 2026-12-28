@@ -72,7 +72,9 @@ travelling `record.yaml` / `report.md` pair.
 `context-handoff`, `review-panel`, `evaluate-skill`, `toolkit-awareness`,
 `llm-signature`, `tool-feedback`, `feedback-triage`, `compaction-survival`, and
 `reader-reports`; the `/anchor` command; a live `scan_toolkit.py` inventory; the headless
-skill-eval engine in `scripts/`; a selectable `step-digest` output style; and
+skill-eval engine in `scripts/`; the `step-digest` output style, which gives every
+report the same four fields and is off until you set
+`"outputStyle": "session-workflow:step-digest"` in your user or project settings; and
 thirteen hook entry points (see the Hooks table and the plugin README): control-anchor
 re-injection, a stale skill-body check, an anchor-size warning that also records
 each anchor's owner session, a feedback-debt nudge, the series guard, the
@@ -152,13 +154,23 @@ tool: the collection hooks none of the desktop app's own tools.
 
 ## Optional output style
 
-`step-digest` (session-workflow) keeps working narration lean and gives the closing
-message one of five short forms: a new decision goes in full, once, and an open one
-takes one line until it is answered or withdrawn, so a long agent-driven run reads back
-from its closing messages instead of its full transcript. Off by default — pick it under
+`step-digest` (session-workflow) keeps working narration lean and ends each turn that
+did work with the same four bold fields, always in this order: **Outcome** (what changed
+for you), **Decisions** (a numbered list, or `None`), **Next** and **Ask**. A new decision
+is explained once, with its options, a recommendation and what happens if it waits; an
+open one takes one line until it is answered or withdrawn. A notice, an explanation and
+the state of a program use the same fields, each with its own limit, and a series of
+changes ends with a closing report. A long agent-driven run then reads back from its
+closing messages instead of its full transcript. Off by default — pick it under
 `/config`, or set `"outputStyle": "session-workflow:step-digest"` in your user or
 project settings. (The plugin ships it under that namespaced name; the bare
 `step-digest` resolves only for a project-local `.claude/output-styles/` file.)
+
+The style works on its own. For long work, the `reader-reports` skill keeps a panel, one
+page with the open decisions and a glossary, and holds the template of the closing report;
+both are local files unless its settings allow a private link. The labels, the limits and
+the rest are optional settings, in
+`plugins/session-workflow/skills/reader-reports/references/settings.md`.
 
 ## Versioning
 

@@ -6,6 +6,37 @@ panels, behaviorally evaluate your skills, stay aware of your toolkit, sign
 agent-assisted work with machine-generated provenance trailers, and run the
 tool-dogfooding feedback loop (capture + triage).
 
+## Output style
+
+- **step-digest** — lean narration while working, then a closing message in four bold
+  fields, always in this order: **Outcome**, **Decisions**, **Next**, **Ask**. Off by
+  default; select it under `/config` or set
+  `"outputStyle": "session-workflow:step-digest"` in your user or project settings.
+  Without it no reply changes.
+  - **The forms:** a turn reply (up to 900 characters), a notice that something ended and
+    nothing changes for you (400), an explanation when you ask what, why or how (2,000) and
+    the program state, asked for or due after more than a day without you (1,200), all in
+    the four fields and with the decisions left out of the limit; then the closing report,
+    a document of its own, and the hand-back between agents. A direct answer, a clarifying
+    question and a trivial step have no fields unless a numbered decision is open.
+  - **Decisions:** a numbered list, or `None`. A new one is explained once, in up to 700
+    characters: the question, its context, the options, the recommendation and what happens
+    if it waits. Every later message gives it one line,
+    `Still open (since <date>): <the ask>? <recommendation>`, until
+    `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
+    closes it. **Ask** then names one of them, `Decision 1: ...?`, also when the host shows
+    the question in a next-step box.
+  - **With a panel** (the `reader-reports` skill, below), a message explains the first
+    three new decisions, the panel holds the full text of the others, and each message ends
+    with the panel's link or path. Without one, all are explained in the message.
+  - **The check of the fields:** a hook reads each closing message and keeps what it finds
+    wrong: a label missing, repeated or out of order, an `Ask` missing beside a new decision,
+    or a panel's link that earlier messages carried and this one does not. It says so once,
+    at the next prompt, for the next message; the one you already have is not written again.
+    A message without the fields is left alone.
+  - The labels, the limits and the number of decisions explained in full are settings:
+    `skills/reader-reports/references/settings.md`.
+
 ## Skills
 
 - **reader-reports** — a panel per program (a long piece of work, in one repository or
@@ -88,20 +119,6 @@ tool-dogfooding feedback loop (capture + triage).
 
 Entries marked manual-only set `disable-model-invocation: true`: the owner runs
 them as slash commands, and the model does not invoke them on its own.
-
-## Output style
-
-- **step-digest** — lean narration while working, then a closing message in one of
-  five forms, each with its moment and its limit: turn reply, decision request,
-  program state, closing report, hand-back. A new decision goes in full, once, as a
-  question to the reader; every later message gives it one line,
-  `Still open (since <date>): <the ask>? <recommendation>`, until
-  `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
-  closes it. After more than a day without the reader, the next message is the program
-  state, with every open decision in full. In a host that draws a next-step box, the box
-  carries the question and the message still holds each new decision in full. Off by
-  default; select it under `/config` or set
-  `"outputStyle": "session-workflow:step-digest"` in your user or project settings.
 
 ## Hooks
 

@@ -59,6 +59,33 @@ tagged.
   longer asks for every open decision in full. Each is owed a line again, and the hours are the
   setting `away_hours`.
 
+### Changed
+
+- **`step-digest` has the four labelled fields again.** Every report to the reader has
+  Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in
+  English and all else in the reader's language. Outcome says what was tested, what failed and
+  what is not done. The forms are a turn reply (900 characters), a notice
+  (400), an explanation (2,000), the program state (1,200), the closing report and the
+  hand-back; the limits leave the decisions out. Decisions is a numbered list. A new one is
+  explained once, with two to four sentences of context, and later takes one line of up to 200
+  characters, which was about 160; with a panel a message explains the first three, and the
+  others are written in full on the panel first. A numbered decision brings Ask, and gives
+  fields to a direct answer. A decision that waits in another session takes an unnumbered line,
+  only from the session that coordinates that one. A decision whose yes takes something away
+  from the reader says so, in its one line too. `I chose ...` is one unnumbered line that the
+  reader may veto, never used for money, privacy, a public act, a deletion, a standing rule or
+  anything against what the reader had decided. What passes a limit goes to a document, given
+  by its path, or by a link when the settings allow one. The settings of `reader-reports` replace the names and the numbers. The
+  description changed with the style, which has 950 words, 751 before.
+
+  Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
+  900, and the 900 of a decision, now 700; every open decision in full after a day away, now
+  at most three when a panel holds the others; the numbers and names of a check in the message
+  when a pull request or a report holds them; the fixed question forms (`Should I ...?`); a
+  next-step box as the only place of the final question, which Ask now repeats; a closing
+  report only when asked, which now comes with each series; and the program state when a
+  series closes, which that report replaces.
+
 ## [0.34.0] - 2026-12-26
 
 ### Added

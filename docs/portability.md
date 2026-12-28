@@ -64,8 +64,10 @@ runtime needed:
   argument). It snapshots the run's control anchor to `.claude/anchors/`.
 - **step-digest** (`plugins/session-workflow/output-styles/step-digest.md`) —
   paste or reference it as a standing instruction ("communicate per this
-  file"); it defines the lean narration, the five forms of a closing message and
-  the lines that keep a decision open or close it.
+  file"); it defines the lean narration, the forms of a closing message in its four
+  fields (Outcome, Decisions, Next, Ask) and the lines that keep a decision open or
+  close it. The hook that checks the fields on Claude Code does not come with the
+  text: another harness needs a bridge for it.
 
 ## Measurement scope (read before claiming parity)
 
