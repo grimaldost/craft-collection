@@ -250,8 +250,19 @@ needs no network, fits a 375-pixel screen without sideways scrolling, and follow
 |---|---|---|
 | waiting for the reader | `panel.json` | the source |
 | what was already decided | `panel.json` | the source, and the answers `panel.json` recorded before it |
+| what followed a question: where to answer, the hour, carried out or not | `panel.md` | `panel.md` |
 | what it is; under way; what changed | `panel.md` | the source, and `panel.md` where it has text |
 | reports and documents; glossary | `panel.md` | `panel.md`, and the source where it has them |
+
+**What followed a question** is recorded neither by `panel.json` nor, as a rule, by a register. It is
+written in `panel.md`, under `Waiting for you` or `What you already decided`, two sections that `open` does
+not create, as a list item that opens with the number of the question, or its code in the register, and a
+colon: `- PARSE-D3: carried out at 18:06; to be installed`. The page shows its text with that question: in
+its card or its row, or under the heading or the item of that part of the source that opens with the code,
+after a date or not. An item whose question is not there stays in its section as written.
+
+Each part has one heading. When `panel.md` has text for a part that the source, or `panel.json`, also has,
+it goes under the heading already there, after the other text.
 
 With a source no part goes missing in silence. The page looks for each part but the first in `panel.md`, in
 `panel.json` and among the level-2 headings of the source. A register says which part a heading opens with a
@@ -275,8 +286,8 @@ written yet.
   a page to a private link, it sends `index.html` to the same link and runs `sent`; otherwise it gives the
   path;
 - who keeps the sections: the session that coordinates, and when none does, the session that works;
-- with a register: the sections of `panel.md` that its page already has stay empty, and the ones it lacks
-  are written there;
+- with a register: `panel.md` holds only what its page lacks: a whole section, a line of work outside its
+  series, or what followed a question;
 - what stays elsewhere: with a panel, a session's anchor holds the panel's path and not its questions, and
   "under way" is one line per piece of work, never a session's cursor.
 
@@ -566,7 +577,7 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings.
 
 ### Fold ledger
 
@@ -575,35 +586,36 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:228` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:162` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:421` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:327` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:314` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:432` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:338` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:325` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:183` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:240` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:506` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:366` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:332` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:535` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:340` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:517` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:377` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:343` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:546` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:351` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:332` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:328` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:320` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:343` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:339` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:156` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:175` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:435` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:355` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:446` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:366` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:204` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:335` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:346` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:210` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:524` | yes |
-| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:256` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:535` | yes |
+| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:267` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:231` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:257` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:467` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:441` | yes |
-| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:346` | yes |
+| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:268` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:478` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:452` | yes |
+| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:357` | yes |
+| AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:257` | yes |
