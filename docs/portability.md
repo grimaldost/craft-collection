@@ -66,7 +66,11 @@ runtime needed:
   paste or reference it as a standing instruction ("communicate per this
   file"); it defines the lean narration, the forms of a closing message in its four
   fields (Outcome, Decisions, Next, Ask) and the lines that keep a decision open or
-  close it. The hook that checks the fields on Claude Code does not come with the
+  close it. The project report, a document that places a reader who comes back after days
+  (what the project is, where it stands, how it works, what the cycle did, what to decide)
+  when a series ends, a study is delivered, work stops or changes direction, or one is asked
+  for, reaches any harness too, as text: its template is
+  `plugins/session-workflow/skills/reader-reports/references/project-report.md`. The hook that checks the fields on Claude Code does not come with the
   text: another harness needs a bridge for it.
 
 ## Measurement scope (read before claiming parity)

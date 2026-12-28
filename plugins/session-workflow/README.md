@@ -41,14 +41,18 @@ tool-dogfooding feedback loop (capture + triage).
 
 ## Skills
 
-- **reader-reports** — a panel per program (a long piece of work, in one repository or
+- **reader-reports** — the project report and a panel per program. The project report is a
+  document that places a reader who comes back after days (what the project is, where it stands,
+  how it works, what the cycle did, what to decide) when a series ends, a study is delivered, a
+  line of work stops or changes direction, or you ask for one (only then with `project_report`
+  set to `"asked"`). The panel is for a program (a long piece of work, in one repository or
   several): one page with its open questions, what is under way, documents and a glossary,
   rendered by `scripts/panel.py` from `panel.json` and `panel.md` after every command. A question
   closes only with the reader's words or a reason, the session that put it is the one told, and
-  nothing is sent anywhere unless `panel.link` is on. Due
-  when a series is planned or a second session joins the program, for a reader who chose the
-  `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your user or project
-  settings), or when asked for. Settings in `references/settings.md`.
+  nothing is sent anywhere unless `panel.link` is on. A panel is due when a series is planned or
+  a second session joins the program, for a reader who chose the `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your user or project
+  settings), when asked for, or when a project report is due on a project that goes on and has
+  no panel of its own. Settings in `references/settings.md`.
 - **journaling-sessions** — capture a work or reference-reading session into
   structured, separable, retrieval-ready entries for a long-term memory store.
   Runs an automatic internal multi-pass (capture → coverage self-check → fill
@@ -253,7 +257,7 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   turns it off too.
 - **UserPromptSubmit / Stop** — the field check, in the two entries of the pending-asks gate. At a
   stop it stores what the message got wrong in its four fields (one missing, repeated or out of
-  order), in place of what the message before did, and prints nothing. A report that leaves out the
+  order), in place of what the message before did, and prints nothing. A message that leaves out the
   panel's page or link, after an earlier message gave it, is a fault too, and so is, with the style,
   a message of more than `limits.turn` characters, fenced code apart, that does not have the form.
   At the next prompt, whoever wrote it, the session is told once, when you chose the `step-digest`
