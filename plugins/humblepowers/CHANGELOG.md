@@ -20,7 +20,7 @@ tagged.
   `fable` was not measured. No threshold moves. The calibration runs and the cost rows are
   still of the 5.5 models, and the rows say so. The effort reference now says that the mid
   tier's model, like the strong tier's, takes `medium` when a direct request omits the
-  effort.
+  effort. The Sonnet 5.6 and Opus 5.6 notes say that a forced `tool_choice` returns a 400.
 
 ## [0.20.0] - 2026-12-25
 

@@ -48,7 +48,7 @@ api_string = 'claude-sonnet-5-6'
 harness_alias = 'sonnet'
 display = 'Sonnet 5.6'
 available = true
-notes = 'released 2026-12-21; supersedes claude-sonnet-5-5 (legacy per the platform docs, 2026-12-27); the harness alias resolves to claude-sonnet-5-6 (measured 2026-12-27); platform default effort is `medium`; the calibration run of 2026-10-25 and the cost row below are of Sonnet 5.5: quality and cost are unmeasured here for this model - prices and limits: the platform model reference'
+notes = 'released 2026-12-21; supersedes claude-sonnet-5-5 (still served); the harness alias resolves to claude-sonnet-5-6 (measured 2026-12-27); platform default effort is `medium`; a forced tool_choice returns a 400 (platform docs, 2026-12-28); the calibration run of 2026-10-25 and the cost row below are of Sonnet 5.5: quality and cost are unmeasured here for this model - prices and limits: the platform model reference'
 
 [[models]]
 tier = 'strong'
@@ -56,7 +56,7 @@ api_string = 'claude-opus-5-6'
 harness_alias = 'opus'
 display = 'Opus 5.6'
 available = true
-notes = 'released 2026-12-21; same list price as Opus 5.5 (prices: the platform reference); the harness alias resolves to claude-opus-5-6 (measured 2026-12-27); platform default effort is `medium`, so a direct-API or series-file request that omits effort runs below the default of this table; thinking is always on; the 400 on a forced tool_choice was recorded for Opus 5.5 and not checked again for this model; the calibration run of 2026-10-25 and the cost row below are of Opus 5.5; supersedes claude-opus-5-5 (still served, same line)'
+notes = 'released 2026-12-21; same list price as Opus 5.5 (prices: the platform reference); the harness alias resolves to claude-opus-5-6 (measured 2026-12-27); platform default effort is `medium`, so a direct-API or series-file request that omits effort runs below the default of this table; thinking is always on; a forced tool_choice returns a 400 (platform docs, 2026-12-28); the calibration run of 2026-10-25 and the cost row below are of Opus 5.5; supersedes claude-opus-5-5 (still served, same line)'
 
 [[models]]
 tier = 'frontier'
