@@ -1447,7 +1447,7 @@ def test_the_style_can_be_followed_by_who_has_only_that_file():
     flat = _style()
     for rule in (
         'Close it once, a clarifying question too, here or alone in a reply without fields, '
-        "in the ask's own words",
+        "in its question's own words, not Ask's",
         'Each has its own line, and so has each ask, outside tables, quotations and code blocks',
         "the anchor (this session's state file)",
         '**Recommendation:** here, since ',

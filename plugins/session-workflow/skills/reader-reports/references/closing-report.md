@@ -12,34 +12,34 @@ The four fields of a report (**Outcome**, **Decisions**, **Next**, **Ask**, or t
 settings give). The sections below follow in this order; each is left out, heading and all,
 when it is empty.
 
-## 1. What was promised, and whether it was delivered
+## What was promised, and whether it was delivered
 
 - Goes: one row per change: delivered or not, what it changes for the reader, and an example.
 - Does not: commits, file lists and counts of work, which stay in the pull requests.
 
-## 2. What went wrong
+## What went wrong
 
 - Goes: each failure, and what prevents it from happening again.
 - Does not: the steps of finding its cause.
 
-## 3. How it was checked, and what was not
+## How it was checked, and what was not
 
 - Goes: each thing run or read with its result, then what nobody verified.
 - Does not: a check that did not run, listed among those that did.
 
-## 4. What was left out
+## What was left out
 
 - Goes: what was found or asked for and not done, and where it waits now.
 - Does not: a promise that was not delivered, which is a row of the first section.
 
-## 5. What was chosen without the reader
+## What was chosen without the reader
 
 - Goes: each choice made in their place; those against something they had said come first, each
   in full.
 - Does not: an open decision, which stays with the decisions of the first screen until it is
   answered or withdrawn.
 
-## 6. Glossary
+## Glossary
 
 - Goes: every name the report uses, with what it is in plain words.
 - Does not: a name the report never uses.
@@ -55,4 +55,5 @@ document is one that only the reader's account opens.
 
 A panel lists it: add a line under Reports and documents in `panel.md`, linking
 `reports/<date>-<slug>.md` or the document, and run `page`. With a panel or without, the
-message gives its link or path.
+message gives its link or path. That message is a turn reply like any other: what ended for the
+reader, not the report again.

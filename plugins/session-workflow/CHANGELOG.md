@@ -97,7 +97,7 @@ tagged.
   reader may veto, never used for money, privacy, a public act, a deletion, a standing rule or
   anything against what the reader had decided. What passes a limit goes to a document, given by
   its path, or by a link when the settings allow one. The settings of `reader-reports` replace the
-  names and the numbers. The description changed with the style, which has 967 words, 675 before.
+  names and the numbers. The description changed with the style, which has 969 words, 675 before.
 
   Taken away from 0.34.0: replies without labels; a direct answer of any length without a form,
   now up to 400 characters, and with the four fields at any length while a decision is open; the

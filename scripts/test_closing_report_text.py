@@ -4,9 +4,10 @@
 
 - six sections, in order, each a heading or a numbered line, and no other heading
   or numbered line that uses their words;
+- no number in a heading, since a section may be left out;
 - for each section, what goes there and what does not;
 - who the report is for, when a section is left out and what counts as a series;
-- the two places a report may live, and how the reader gets to it;
+- the two places a report may live, and what the message that gives it holds;
 - the skill's body names the template and stays within its 700 words.
 
 Stdlib-runnable: `python scripts/test_closing_report_text.py` prints `ok:`.
@@ -47,6 +48,10 @@ def test_the_six_sections_are_there_in_order():
     assert found == sorted(set(found)), f'sections out of order: {found}'
 
 
+def test_a_section_left_out_leaves_no_gap():
+    assert not re.search(r'^#+ \d', _template(), flags=re.M), 'a heading has a number'
+
+
 def test_each_section_says_what_goes_there_and_what_does_not():
     blocks = re.split(r'^## ', _template(), flags=re.M)[1:]
     for word in SECTIONS:
@@ -78,6 +83,7 @@ def test_the_two_places_a_report_may_live():
         'or in `<panel.root>/reports/` when there is no panel',
         'A panel lists it',
         'the message gives its link or path',
+        'That message is a turn reply like any other',
     ):
         assert phrase in text, f'the template lacks {phrase!r}'
 

@@ -60,7 +60,7 @@ Decisions:
   `Still open (since <date>): <the ask>? <recommendation>`, up to 200 characters,
   with the reason in a few words, any deadline, a place only if a document or link.
 - Close it once, a clarifying question too, here or alone in a reply without fields,
-  in the ask's own words: `Answered (<the ask>): "<the reader's words>"` or
+  in its question's own words, not Ask's: `Answered (<the ask>): "<the reader's words>"` or
   `Withdrawn (<the ask>): <reason>`. In Portuguese: `Em aberto (desde <data>)`,
   `Respondida`, `Retirada`; other languages: the English ones. Each has its own line,
   and so has each ask, outside tables, quotations and code blocks.

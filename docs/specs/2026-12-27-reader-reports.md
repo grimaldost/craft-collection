@@ -212,7 +212,7 @@ parsed or replaced stops the command with exit 2 and the file named, and the old
 the plugin's other scripts. Each prints one line that says what it did and where. `open`, `ask`,
 `answer`, `withdraw`, `reopen`, `source` and `close` render the page before they end, under the same lock,
 and also print what `page` prints; when only the rendering fails, what was recorded stays, the exit code is
-0 and the line says to run `page`:
+0 and the line says to run `page`; `open` alone fails with it, and leaves no panel:
 
 | Command | What it does |
 |---|---|
@@ -440,7 +440,8 @@ for a covered folder, a worktree beside it, an uncovered folder and renamed fiel
 ### §4 The closing report, and what a design lists
 
 `plugins/session-workflow/skills/reader-reports/references/closing-report.md` is the template. Its first
-screen has the four fields. The sections after it, in order, each left out when empty:
+screen has the four fields. The sections after it, in order, each left out when empty, so no heading has a
+number:
 
 1. what was promised and whether it was delivered, one row per change, with what it changes for the reader
    and an example;
@@ -454,7 +455,7 @@ It is written for a reader who saw nothing of the work. Where the harness has a 
 documents and `panel.link` is true, the report is a document there; otherwise it is a Markdown file,
 `<date>-<slug>.md`, in the panel's `reports/` folder, or in `<panel.root>/reports/` when there is no panel, and
 never in the repository. So does any text that passes the limit of a message, after it was cut. A panel lists
-it, and the message gives its link or path. A series, where the project has no word for it, is two or more pull
+it, and the message, a turn reply like any other, gives its link or path. A series, where the project has no word for it, is two or more pull
 requests planned together.
 
 `phase-briefs.md` changes in two places. Under Design: a design that takes away or moves something its
@@ -497,7 +498,7 @@ the reader. It holds this table, word for word:
   act only the reader can do, needs no options, and "no recommendation" is allowed (kept).
 - Later messages give it one line, `Still open (since <date>): <the ask>? <recommendation>`, up to 200
   characters, with the reason in a few words, any deadline, and a place only if it is a document or a link
-  (kept). No count replaces a line (kept). It is closed once, in the ask's own words, by `Answered (<the ask>):
+  (kept). No count replaces a line (kept). It is closed once, in its question's own words and not those of Ask, by `Answered (<the ask>):
   "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`, in the same field (kept), a clarifying question
   like any other; in a reply without fields the closing line stands alone. The Portuguese labels stay, and other
   languages use the English ones (kept). Each ask and each of the three lines stands on its own line, outside
@@ -637,7 +638,7 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps. AM-14, from a first day played by a reader who had only the plugin: a closing line took the words of Ask, which name no question of the list, a report without one of its sections had a gap in the numbers of its headings, and what the message that delivers a report holds was not said.
 
 ### Fold ledger
 
@@ -646,17 +647,17 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:252` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:483` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:484` | yes |
 | FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:374` | yes |
 | FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:360` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:207` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:269` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:576` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:577` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:424` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:386` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:606` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:607` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:395` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:355` | yes |
@@ -664,23 +665,24 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:375` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:186` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:500` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:501` | yes |
 | FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:337` | yes |
 | FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:414` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:219` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:390` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:226` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:594` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:595` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:297` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:202` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:298` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:534` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:505` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:535` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:506` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:286` | yes |
 | AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
 | AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:377` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:213` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:494` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:495` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:501` | yes |
