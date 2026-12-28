@@ -5,8 +5,7 @@ description: Keep a reader panel for a long piece of work — one page with its 
 
 # Reader reports: the panel
 
-A panel is where the reader of long agent work finds what waits for them and what the words
-mean, one per program (a long piece of work, in one or several repositories). Wording and
+A panel shows the reader of long agent work what waits for them and what the words mean, one per program (a long piece of work, in one or several repositories). Wording and
 layout are yours. Two rules are fixed: a question leaves the panel only with the reader's own
 words or the reason it is no longer asked, and the page is rendered, never edited.
 
@@ -35,11 +34,12 @@ show [NAME]    page NAME    close NAME
 sent NAME IDENTIFIER LINK    source NAME FILE|none
 ```
 
-`--help` says what each does. WHO is a name the reader would know the session by. FILE for
+`--help` explains each. WHO: a name the reader knows the session by. FILE for
 `answer` holds the reader's words as said; `show NAME` gives the numbers N. Close the panel
 when the program ends. Exit 1: the state refuses; 2: a bad call or an unusable file.
 
-A question file is JSON, written for a reader who may not remember the work. Also optional:
+A question file is JSON, written for a reader who may not remember the work. `name` repeats
+the question of the message word for word, or the session is not told of the answer. Optional:
 `deadline`, `risk`, `blocks` (what waits for it), `where` (where to answer). With no
 recommendation, `"option": "none"` and the reason; an act only the reader can do has it too,
 and may leave out `options`.
@@ -60,7 +60,7 @@ and may leave out `options`.
 In the same turn as the fact: a question by its command, a section by an edit of `panel.md`
 (What it is; Under way; What changed; Reports and documents; Glossary, in that order). It
 holds paragraphs, lists with one inner level, tables, and links only to `https:` or to files
-under the panel's `reports/`. Then, if anything changed, run `page` once at the end of the
+under the panel's `reports/`. If anything changed, run `page` once, at the end of the
 turn. The session that coordinates the program keeps the sections; when none does, the one
 that works.
 
@@ -87,7 +87,7 @@ tool that sends a page to a private link, one only the reader's account opens, s
 
 A sandbox may keep writes inside the project: exit 2 names the folder and `panel.root`, which
 moves it. Go on without a panel and say so. A `panel.md` with no `panel.json` is a loss to
-tell the reader about, not a panel to create again.
+report, not a panel to create again.
 
-Settings and their defaults: [`references/settings.md`](references/settings.md).
+Settings: [`references/settings.md`](references/settings.md).
 Closing report: [`references/closing-report.md`](references/closing-report.md).

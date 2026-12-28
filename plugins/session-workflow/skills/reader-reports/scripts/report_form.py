@@ -34,6 +34,8 @@ _ITEM = re.compile(
     r'(?:[ \t]*[-.:)\u2013\u2014]|(?=\*\*|__|$)))'
     r'(?P<closed>\*\*|__)?:?(?:\s+|$|(?=[^\W\d_]{2}))'
 )
+# The marks a line starts with: a heading's, a bullet, a number.
+_LEAD = re.compile(r'\s*(?:(?:#{1,6}|[-*+]|\(?\d{1,2}[.)])\s+)*')
 _BLOCK = re.compile(r'\s*(?:[-*+]|#{1,6})\s')
 _CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
 _MARK = re.compile(r'\*\*|__|\*')
@@ -323,9 +325,10 @@ def _items(lines: list[str]) -> Iterator[_Item]:
             continue
         elif item:
             # The item ends where the list does: at an unindented paragraph, bullet or
-            # heading, and at one of the exact lines, which stands by itself.
+            # heading, and at one of the exact lines, nested or not, which stands by itself.
             indent = len(line) - len(line.lstrip())
-            if _EXACT.match(_plain(line)[0]) or (indent <= base and (blank or _BLOCK.match(line))):
+            exact = _EXACT.match(_plain(_LEAD.sub('', line, count=1))[0])
+            if exact or (indent <= base and (blank or _BLOCK.match(line))):
                 yield item
                 item = None
             else:

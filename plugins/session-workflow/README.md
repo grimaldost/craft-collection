@@ -280,8 +280,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   is one. When you chose the `step-digest` style and the message carries its fields, each
   numbered new decision of the second field is one ask too, whatever its words, with the
   lines that explain it, and a sentence of the last field that only repeats one, by
-  `Decision N` or its words, adds none; every other line, and every message without the
-  style, is read as before. An ask that a panel of the folder also holds, in the same words,
+  `Decision N` or word for word, adds none; every other line, and every message without the
+  style, is read as before. An ask that a panel of the folder also holds, word for word,
   is open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no
   closing line does while the panel holds it, and `reopen` returns it. A panel is followed
   after it is closed too; a question withdrawn from a panel that now shows a register stays

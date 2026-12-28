@@ -59,7 +59,7 @@ tagged.
   it off. In the pending-asks gate, which still only observes by default, a message without
   the style is read as in 0.34.0. With it, each numbered new decision of the second field is
   an ask whatever its words, and the asks around the list are kept. An ask that a panel of
-  the folder also holds, in the same words, is open or closed as the panel says, and a panel
+  the folder also holds, word for word, is open or closed as the panel says, and a panel
   is still followed when it is closed. Taken out: after more than a day without the reader
   the gate no longer asks for every open decision in full. Each is owed a line again, and
   the hours are the setting `away_hours`.
