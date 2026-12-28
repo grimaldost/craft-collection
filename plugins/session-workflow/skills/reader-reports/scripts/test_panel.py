@@ -1646,6 +1646,37 @@ def test_a_register_with_a_question_in_the_part_that_waits_is_not_left():
             ('Shall we go on?\nIt matters.\n\nMore of it.\n', ['Shall we go on?']),
             ('Also this.\n\n- Q7\n\nAnd that.\n', ['Also this.', 'Q7']),
             ('- before\n\n### Q1\n\n- a\n', ['before', 'Q1']),
+            # a heading over questions only groups them
+            (
+                '### Also open\n\n- PARSE-D5 \u2014 Target: asked today.\n- D6: name\n- other\n',
+                ['PARSE-D5 \u2014 Target: asked today.', 'D6: name'],
+            ),
+            (
+                '### Release\n\n- Publish it today?\n  - Options: now or later?\n- **Drop it?**\n',
+                ['Publish it today?', 'Drop it?'],
+            ),
+            ('### Release\n\n- [A-D1](a.md)\n  Drop it?\n', ['[A-D1](a.md)']),
+            # one with a code or a question mark is a question, whatever its items say
+            (
+                '### A-D1 \u2014 Drop it\n\n- Options: now or later?\n- A-S2 waits for it.\n',
+                ['A-D1 \u2014 Drop it'],
+            ),
+            ('### Drop it?\n\n- Options: now or later?\n', ['Drop it?']),
+            ('### Drop the table\n\n- Options: now or later.\n', ['Drop the table']),
+            ('### Drop the table\n\n- Q1 budget\n- 2026-12-01: asked\n', ['Drop the table']),
+            # in a doubt both are named
+            (
+                '### Drop the table\n\n- Today? I recommend yes.\n- Options: a or b.\n',
+                ['Drop the table', 'Today? I recommend yes.'],
+            ),
+            (
+                'Go on with it?\n\n- Options: a or b.\n\nDrop the table?\nIt is old.\n\nMore.\n',
+                ['Go on with it?', 'Drop the table?'],
+            ),
+            (
+                '### Release\n\nPublish it today?\n\nIt waits.\n',
+                ['Release', 'Publish it today?'],
+            ),
             ('```\n### not a heading\n```\n', ['### not a heading']),
             ('- Q7\n\n---\n', ['Q7']),
             ('Nada espera por voc\u00ea.\n\n---\n', []),
@@ -1658,6 +1689,48 @@ def test_a_register_with_a_question_in_the_part_that_waits_is_not_left():
             ('', []),
         ):
             assert leaving(h, waiting) == named, waiting
+
+
+def test_a_register_is_not_left_for_one_without_an_item_of_a_group():
+    before = '### Release\n\n- Publish it today?\n- Drop the bucket?\n'
+    for after, code in (
+        (before, 0),
+        ('### Release\n\n- Publish it today?\n', 1),
+        ('- `Publish` it today?\n\nDrop *the* bucket?\n', 0),
+    ):
+        with home() as h:
+            old, new = (
+                write(h.project / name, f'# R\n\n## Waiting for you\n\n{text}')
+                for name, text in (('old.md', before), ('new.md', after))
+            )
+            h.open('pilot', '--source', str(old))
+            given, _, err = run('source', 'pilot', new)
+            assert given == code and ('- Drop the bucket?\n' in err) == bool(code), (after, err)
+
+
+def test_the_words_of_a_question_are_those_that_the_reader_sees():
+    plain = "Delete the old-cache of the client's PR 12?"
+    for written in (
+        "Delete the `old-cache` of the client's PR 12?",
+        "Delete the old-cache of the client's [PR 12](https://a.example/12)?",
+        "Delete the *old-cache* of the client's _PR 12_?",
+        'Delete the old-cache of the client\u2019s PR 12?',
+        f'\u201c{plain}\u201d',
+    ):
+        for first, second in ((plain, written), (written, plain)):
+            with home() as h:
+                h.open()
+                h.ask(name=first)
+                given = h.file('q.json', {**QUESTION, 'name': second})
+                code, _, err = run('ask', 'pilot', '--from', given, '--by', 's')
+                assert code == 1 and '1' in err, (first, second, code, err)
+                register = write(h.project / 'r.md', f'# R\n\n## Waiting for you\n\n- {second}\n')
+                code, _, err = run('source', 'pilot', register, '--moved', '--by', 's')
+                assert code == 0 and 'in its words' not in err, (first, second, err)
+    with home() as h:  # a mark inside a word is text
+        h.open()
+        h.ask(name='Delete old_cache?')
+        h.ask(name='Delete oldcache?')
 
 
 def test_every_part_that_waits_is_read_and_one_known_by_its_title_too():
