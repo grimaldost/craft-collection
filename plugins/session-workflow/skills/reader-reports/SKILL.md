@@ -32,20 +32,20 @@ ask NAME --from FILE --by WHO
 answer NAME N --from FILE --by WHO
 withdraw NAME N --reason R --by WHO
 reopen NAME [N] --reason R --by WHO
-folder NAME add|remove DIR
-source NAME FILE|none
+folder NAME add|remove DIR [--also]
+source NAME FILE|none [--reason R --by WHO]
 show [NAME]    page NAME    close NAME    sent NAME IDENTIFIER LINK
 ```
 
 `--help` explains each. WHO: a name the reader knows the session by. FILE for `answer` holds the
 reader's words as said; `show NAME` gives the numbers N, for commands only. Close the panel when
-the program ends. Exit 1: the state refuses; 2: a bad call or an unusable file.
+the program ends. Exit 1: the state refuses; 2: a bad call or unusable file.
 
 A question file is JSON, its fields plain text, for a reader who may not remember the work.
 `name` repeats the question of the message. The session that runs `ask` is the one told of the
 answer. Optional: `deadline`, `risk`, `blocks` (what waits for it), `where` (to answer). With no
-recommendation, `"option": "none"` and the reason; an act only the reader can do has it too, and
-may leave out `options`.
+recommendation, `"option": "none"` and the reason; an act only the reader can do has it too and
+may omit `options`.
 
 ```json
 {
@@ -61,11 +61,11 @@ may leave out `options`.
 ## How it changes
 
 In the same turn as the fact. A question changes by its command, which renders the page; a
-section by an edit of `panel.md`, then one `page` at the end of the turn. Fill What it is and
+section by an edit of `panel.md`, then one `page` as the turn ends. Fill What it is and
 Under way when the panel opens, Glossary when a message first uses a word the reader may not
 know. The file takes paragraphs, lists with one inner level, tables, and links only to `https:`
-or to files in the panel's `reports/`. The session that coordinates keeps the sections; without
-one, the session that works.
+or to files in the panel's `reports/`. The session that coordinates keeps the sections, else
+the one that works.
 
 What followed a question is an item of `panel.md` under `Waiting for you` or
 `What you already decided` that opens with its number or code, and is shown beside it:

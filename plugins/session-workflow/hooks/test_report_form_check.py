@@ -322,6 +322,7 @@ def test_what_is_asked_is_kept_only_for_the_style_or_a_panel():
         r.stop(f'{PLAIN} {STAGING}')
         assert r.state()['asks'] == [], r.state()
         assert 'staging' not in json.dumps(r.state()), r.state()
+        (r.root / 'elsewhere').mkdir()
         r.panel('open', 'far', '--title', 'Far', '--folder', r.root / 'elsewhere')
         r.stop(f'{PLAIN} {STAGING}')
         assert r.state()['asks'] == [], 'the panel is of another folder'
@@ -1257,6 +1258,7 @@ def test_a_question_opened_again_returns_its_ask():
 
 def test_a_panel_of_another_folder_says_nothing():
     with rig() as r:
+        (r.root / 'elsewhere').mkdir()
         r.panel('open', 'far', '--title', 'Far', '--folder', r.root / 'elsewhere')
         r.ask(INDEX, 'far')
         r.stop(report(INDEX))
