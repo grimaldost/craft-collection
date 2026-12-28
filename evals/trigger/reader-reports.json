@@ -7,6 +7,10 @@
   { "query": "About that index question on the board: yes, delete it. Record that.", "should_trigger": true, "note": "close a question with the reader's words" },
   { "query": "I've lost track of this whole effort. Give me one page with what it is, what is running, the decisions I owe and what the terms mean.", "should_trigger": true, "note": "implicit: the panel's four parts" },
   { "query": "Update the project's status page and send me the new link.", "should_trigger": true, "note": "change the sections, render and send" },
+  { "query": "All four pull requests are merged. Catch me up properly: I have not looked at this in two weeks and I need to know what I am signing off on.", "should_trigger": true, "note": "a series ends; a project report, never named" },
+  { "query": "We're giving up on the sync engine and moving to a queue. Before you start, put on paper how far the old approach got and why we're leaving it.", "should_trigger": true, "note": "a line of work changes direction" },
+  { "query": "You've finished comparing the three storage options. Send it to me as a document I can follow without having watched any of it.", "should_trigger": true, "note": "a study is delivered" },
+  { "query": "Can you put together a write-up of where the whole project is right now?", "should_trigger": true, "note": "a plain request for a report on the project" },
 
   { "query": "Keep your working state somewhere so a compaction doesn't lose it.", "should_trigger": false, "note": "near-miss: compaction-survival, a session's own state" },
   { "query": "Write a self-contained brief so a fresh session can continue the migration.", "should_trigger": false, "note": "near-miss: context-handoff" },
@@ -15,5 +19,8 @@
   { "query": "Should I use a queue or a cron job here?", "should_trigger": false, "note": "a question to answer, not to record" },
   { "query": "Convene a panel of fresh reviewers to poke holes in this design.", "should_trigger": false, "note": "near-miss: review-panel" },
   { "query": "Fix the failing date test in the parser.", "should_trigger": false, "note": "a single small task, no panel due" },
-  { "query": "What tools and hooks do I have installed?", "should_trigger": false, "note": "near-miss: toolkit-awareness" }
+  { "query": "What tools and hooks do I have installed?", "should_trigger": false, "note": "near-miss: toolkit-awareness" },
+  { "query": "File a bug report for the crash on startup, with the steps to reproduce it.", "should_trigger": false, "note": "near-miss: a report about a defect, not about a project's state" },
+  { "query": "Run the test suite and send me the coverage report.", "should_trigger": false, "note": "near-miss: a tool's output" },
+  { "query": "Write a dogfooding report on how the linter behaved in this session.", "should_trigger": false, "note": "near-miss: tool-feedback" }
 ]

@@ -887,10 +887,10 @@ FORMS = (
         '1,200 characters',
     ),
     (
-        'closing report',
-        'a series ends; a study is delivered; asked for',
-        'its own document, by `reader-reports`',
-        'first screen',
+        'project report',
+        'a series ends; a study is delivered; work stops or changes direction; asked for',
+        'its own document, by `reader-reports`, without the four fields',
+        '1,800 words in all; 2,000 in the first on a new design',
     ),
     (
         'panel',

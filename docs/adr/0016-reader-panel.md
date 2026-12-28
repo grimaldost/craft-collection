@@ -24,10 +24,10 @@ machine. Three choices about that outlive the change that builds it.
    A panel can move to a register that arrives later, its open questions with it, and keeps the
    answers it recorded; the register's marks, or else its headings, say which parts of the page it
    has, and a part found nowhere is named, never dropped.
-2. **Nothing leaves the machine unless the settings say so.** A panel is local files, in a
-   folder of the user's (`panel.root`). `panel.link` is off by default, whatever tools a
-   harness has; when it is on, a session may send the page to a link that only the reader's
-   account opens, and records which page it sent. No script of the skill opens a connection.
+2. **Nothing leaves the machine unless the settings say so.** A panel is local files, in a folder of
+   the user's (`panel.root`). `panel.link` is off by default, whatever tools a harness has; when it
+   is on, a session may send the page, or a project report, to a link that only the reader's account
+   opens, and records which page it sent. No script of the skill opens a connection.
 3. **The page is generated, never edited.** `panel.json` is written only by `panel.py`, under a
    lock; `panel.md` is what sessions edit; `index.html` is rendered from the two. The two kinds
    of writing never meet in one file.

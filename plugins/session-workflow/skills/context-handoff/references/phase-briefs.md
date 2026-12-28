@@ -148,7 +148,7 @@ Every brief ends with this block, filled in for its phase:
 Write the hand-back file at <absolute path>, and return the same content:
 
 - done: what was finished, with its identifiers (PR URL, head commit, file paths)
-- artifacts: every file or object produced, by absolute path or URL; the closing report and the panel when the work has them
+- artifacts: every file or object produced, by absolute path or URL; the project report and the panel when the work has them
 - leaves: what is left, and why
 - blocked on: what stops the next step, or "nothing"
 
