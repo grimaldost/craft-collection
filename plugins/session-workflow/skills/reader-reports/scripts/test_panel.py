@@ -610,6 +610,26 @@ def test_a_panel_json_held_by_another_program_is_not_called_broken():
         assert 'run the command again' in err and 'repair' not in err, err
 
 
+def test_a_folder_closed_even_to_reading_names_the_setting():
+    def denied(*args, **kwargs):
+        raise PermissionError(13, 'Permission denied')
+
+    with home() as h:
+        h.open()
+        question = h.file('q.json', QUESTION)
+        real_load, real_open, load = panel._read_text, os.open, panel._read_text
+
+        def held(path, deadline=None):
+            return denied() if path.name == 'panel.json' else load(path, deadline)
+
+        panel._read_text, os.open = held, denied
+        try:
+            err = refused(2, 'ask', 'pilot', '--from', question, '--by', 'x')
+        finally:
+            panel._read_text, os.open = real_load, real_open
+        assert 'panel.root' in err and 'another program' not in err, err
+
+
 def test_a_lost_panel_json_is_named_and_not_created_again():
     with home() as h:
         h.open()

@@ -210,6 +210,17 @@ def _check_panel(data: object) -> None:
         seen.add(entry['n'])
 
 
+def _is_closed(folder: Path) -> bool:
+    """Whether the folder of a panel is closed to us, and not only one file held in it."""
+    try:
+        os.close(os.open(folder / 'panel.lock', os.O_RDWR))
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _load(folder: Path, deadline: float | None = None) -> dict:
     path = folder / 'panel.json'
     try:
@@ -217,6 +228,8 @@ def _load(folder: Path, deadline: float | None = None) -> dict:
         json.dumps(data, ensure_ascii=False).encode('utf-8')  # no lone surrogate to show
         _check_panel(data)
     except OSError as error:
+        if isinstance(error, PermissionError) and _is_closed(folder):
+            raise _cannot_write(path, error) from None
         raise PanelError(
             f'{path} cannot be read ({error}); if another program holds it, run the command again'
         ) from None
