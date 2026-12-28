@@ -109,16 +109,21 @@ class Rig:
     def prompt(self, text: str = 'go on', session: str = 'a', **more: object) -> str:
         return self._hook('--prompt-submit', {'prompt': text, **more}, session)
 
-    def panel(self, *args: object) -> str:
+    def panel(self, *args: object, session: str = 'c') -> str:
+        """What a command of the panel prints. `session` '' is a harness that gives none."""
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            assert panel.main([str(arg) for arg in args]) == 0, args
+        os.environ[panel.SESSION_ENV] = session
+        try:
+            with contextlib.redirect_stdout(out):
+                assert panel.main([str(arg) for arg in args]) == 0, args
+        finally:
+            del os.environ[panel.SESSION_ENV]
         return out.getvalue()
 
     def open(self, name: str = 'pilot') -> None:
         self.panel('open', name, '--title', 'The pilot', '--folder', self.project, '--also')
 
-    def ask(self, question: str, name: str = 'pilot') -> None:
+    def ask(self, question: str, name: str = 'pilot', session: str = 'a') -> None:
         given = {
             'name': question,
             'context': 'Nothing reads it.',
@@ -126,14 +131,17 @@ class Rig:
             'if_it_waits': 'The night stays long.',
         }
         self._file('question.json', json.dumps(given))
-        self.panel('ask', name, '--from', self.root / 'question.json', '--by', 'someone else')
+        given = ('--from', self.root / 'question.json', '--by', 'someone else')
+        self.panel('ask', name, *given, session=session)
 
-    def withdraw(self, number: int, reason: str, name: str = 'pilot') -> None:
-        self.panel('withdraw', name, number, '--reason', reason, '--by', 'b')
+    def withdraw(self, number: int, reason: str, name: str = 'pilot', session: str = 'c') -> None:
+        given = ('--reason', reason, '--by', 'the third')
+        self.panel('withdraw', name, number, *given, session=session)
 
-    def answer(self, number: int, words: str, name: str = 'pilot') -> None:
+    def answer(self, number: int, words: str, name: str = 'pilot', session: str = 'c') -> None:
         self._file('answer.txt', words)
-        self.panel('answer', name, number, '--from', self.root / 'answer.txt', '--by', 'b')
+        given = ('--from', self.root / 'answer.txt', '--by', 'the third')
+        self.panel('answer', name, number, *given, session=session)
 
     def _file(self, name: str, text: str) -> None:
         (self.root / name).write_text(text, encoding='utf-8')
@@ -250,6 +258,28 @@ def test_a_message_without_the_form_is_not_judged():
         assert 'Outcome is missing' in r.prompt()
 
 
+def test_a_long_message_without_the_form_is_told_once():
+    long = 'The second run passed and the third one started. ' * 20
+    for message in (long, f'**Outcome:** {long}', f'Decisions: two.\nNext: {long}'):
+        with rig() as r:
+            assert r.stop(message) == ''
+            told = r.prompt()
+            assert 'none of the form' in told and 'do not send it again' in told, told
+            assert 'Outcome, Decisions, Next' in told and 'Ask' in told, told
+            assert 'as they are in any language' in told, told
+            assert r.prompt() == '', 'told twice'
+    for quiet in ({'style': False}, {'check': 'observe'}, {'check': '0'}):
+        with rig(**quiet) as r:
+            r.stop(long)
+            assert r.prompt() == '', quiet
+    with rig() as r:
+        r.stop(f'Run this:\n```\n{long}\n```')
+        assert r.prompt() == '', 'long only by its code'
+        r.stop(long)
+        r.stop(RIGHT)
+        assert r.prompt() == '', 'the next message was right'
+
+
 def test_without_the_style_a_message_is_read_as_before_and_no_fault_is_told():
     kept = '1. Kept SQLite.\n2. Dropped the old runner.'
     with rig(style=False) as r:
@@ -285,6 +315,25 @@ def test_observe_records_a_fault_and_says_nothing():
             r.stop(NO_NEXT)
             assert r.prompt() == ''
             assert r.state()['messages'][0]['faults'] == [['missing', 'Next']], r.state()
+
+
+def test_what_is_asked_is_kept_only_for_the_style_or_a_panel():
+    with rig(style=False, mode='0') as r:
+        r.stop(f'{PLAIN} {STAGING}')
+        assert r.state()['asks'] == [], r.state()
+        assert 'staging' not in json.dumps(r.state()), r.state()
+        r.panel('open', 'far', '--title', 'Far', '--folder', r.root / 'elsewhere')
+        r.stop(f'{PLAIN} {STAGING}')
+        assert r.state()['asks'] == [], 'the panel is of another folder'
+        r.open()
+        r.stop(f'{PLAIN} {STAGING}')
+        assert [ask['text'] for ask in r.state()['asks']] == [STAGING], r.state()
+        r.ask(STAGING, session='b')
+        r.answer(1, 'yes')
+        assert STAGING in r.prompt(), 'the asks from then on are enough'
+    with rig() as r:
+        r.stop(f'{PLAIN} {STAGING}')
+        assert [ask['text'] for ask in r.state()['asks']] == [STAGING], r.state()
 
 
 def test_the_state_folder_can_be_moved():
@@ -327,7 +376,13 @@ def test_a_message_that_drops_the_panel_is_told():
     with rig() as r:
         r.open()
         page = str(r.panels / 'pilot' / 'index.html')
-        shapes = [page, page.replace('\\', '/')]
+        shapes = [
+            page,
+            page.replace('\\', '/'),
+            Path(page).as_uri(),
+            f'~{page[len(str(r.root)) :]}',
+        ]
+        shapes += [f'[the panel]({shape.replace(chr(92), "/")})' for shape in shapes]
         if os.name == 'nt':
             shapes.append(f'/{page[0].lower()}{page[2:]}'.replace('\\', '/'))  # as Git Bash has it
         for shown in shapes:
@@ -347,6 +402,29 @@ def test_a_message_that_drops_the_panel_is_told():
         r.panel('close', 'pilot')
         r.stop(RIGHT)
         assert r.prompt() == '', 'the panel is closed'
+
+
+def test_a_page_with_a_space_in_its_path_counts_in_each_form():
+    with rig() as r:
+        root = r.root / 'my \u00edndices'
+        r.settings(panel={'root': str(root)})
+        r.open()
+        page = root / 'pilot' / 'index.html'
+        path = page.as_posix()
+        home = f'~{path[len(r.root.as_posix()) :]}'
+        r.stop(f'{RIGHT}\n{path}')
+        for shown in (
+            path.replace(' ', '%20'),
+            home,
+            home.replace(' ', '%20'),
+            page.as_uri(),
+            f'<{path}>',
+            f'100% done: {path}',
+        ):
+            r.stop(f'{RIGHT}\n[the panel]({shown})')
+            assert r.prompt() == '', shown
+        r.stop(f'{RIGHT}\n{path.replace("pilot", "other")}')
+        assert 'missing' in r.prompt()
 
 
 def test_a_panel_no_message_has_shown_is_not_owed():
@@ -370,6 +448,8 @@ def test_a_reader_back_after_a_day_gets_the_program_state():
         assert r.prompt(toolframe=origin) == '', 'the adapter sent it'
         told = r.prompt()
         assert 'program state' in told and '26 hours' in told, told
+        assert 'answer first what they just wrote' in told, told
+        assert 'no work is under way and no decision is open' in told, told
         assert r.prompt() == ''
 
 
@@ -449,6 +529,7 @@ def test_the_last_field_repeats_only_a_new_decision_of_its_message():
     other = 'do you want me to delete the staging database?'
     for body, ask in (
         ('None', f'Decision 1: {other}'),
+        ('1. None', f'Decision 1: {other}'),
         (f'1. {NAME}', f'Decision 2: {other}'),
         (f'1. Answered (package name): "alpha"\n2. {NAME}', f'Decision 1: {other}'),
         (f'1. Still open (since May): {NAME} alpha.', f'Decision 1: {other}'),
@@ -482,7 +563,7 @@ def test_a_second_ask_in_the_sentence_that_repeats_a_decision_is_kept():
     ):
         with rig() as r:
             r.stop(form(body, ask=ask))
-            assert ask in r.asks(), (ask, r.asks())
+            assert report_form.unnumbered(ask) in r.asks(), (ask, r.asks())
 
 
 def test_a_sentence_that_repeats_several_decisions_adds_no_ask():
@@ -564,6 +645,123 @@ def test_the_last_field_that_repeats_a_decision_adds_no_ask():
             assert r.asks() == [STAGING], (ask, r.asks())
 
 
+def _later(number: int, ask: str, before: str = '', since: str = '23 December') -> str:
+    """A later message, with an old decision in one line under `number`."""
+    line = f'{number}. Still open (since {since}): should I delete the old index? I recommend it.'
+    return form(f'{before}{line}', ask=ask)
+
+
+def test_one_decision_is_one_ask_from_its_first_message_to_its_last():
+    old, new = 'Should I delete the old index?', 'Which name does the package take: alpha or beta?'
+    first = form(f'1. **{old}**\n   Nothing reads it.', ask='Decision 1: delete the old index?')
+    beside = _later(2, 'Decision 1: alpha or beta? (one more waits)', f'1. **{new}** Both work.\n')
+    again = _later(1, 'Decision 1: should I delete the old index?')
+    short = _later(1, 'Decision 1: can I delete it?')
+    words = _later(1, 'Should I delete the old index?')
+    for held in (False, True):
+        with rig() as r:
+            if held:
+                r.open()
+                r.ask(old)
+                r.ask(new)
+            r.stop(first)
+            assert r.asks() == [old], r.asks()
+            r.prompt()
+            assert r.stop(beside) == '' and r.asks() == [old, new], r.asks()
+            if held:
+                r.answer(2, 'alpha')
+            r.prompt('alpha')
+            name = '' if held else 'Answered (which name does the package take): "alpha"\n'
+            for message in (again, short, words, again):
+                assert r.stop(message.replace('**Next**', f'{name}\n**Next**')) == ''
+                assert r.asks() == [old], (message, r.asks())
+                r.prompt()
+            if held:
+                r.answer(1, 'yes, go')
+                assert 'yes, go' in r.prompt('yes, go')
+            closing = 'Answered (should I delete the old index?): "yes, go"'
+            assert r.stop(f'**Outcome**: gone.\n**Decisions**\n{closing}\n**Next**: b.') == ''
+            assert r.asks() == [], r.asks()
+            r.prompt()
+            assert r.stop(RIGHT) == '' and r.prompt() == ''
+
+
+def test_an_ask_is_kept_without_the_number_of_its_decision():
+    with rig() as r:
+        r.stop('Decision 1: should I delete the old index?')
+        assert r.asks() == ['should I delete the old index?'], r.asks()
+        r.stop('**Decision 4: Should I delete the old index?**')
+        assert r.asks() == ['should I delete the old index?'], r.asks()
+        r.stop('Decision 2: do you agree? Decision 3: do you agree?')
+        assert r.asks()[1:] == ['Decision 2: do you agree?', 'Decision 3: do you agree?'], (
+            'the number is all that names them'
+        )
+    ask = 'Should I delete the old index?'
+    with rig() as r:
+        r.stop(
+            f'**Outcome**: a. Decision 1: should I delete the old index?\n'
+            f'**Decisions**\n1. {ask}\n**Next**: b.\n**Ask**: Decision 1.'
+        )
+        assert r.asks() == [ask], r.asks()
+
+
+def test_an_open_item_that_is_not_on_the_list_puts_its_own_ask():
+    old = 'Should I delete the old index?'
+    for item, added in (
+        ('delete the old index? Yes.', []),
+        ('the index? I recommend that it goes.', []),
+        ('should I delete the staging database? No.', ['should I delete the staging database?']),
+        ('the staging database. I recommend waiting.', ['the staging database.']),
+        ('the old password? It is weak.', ['the old password?']),
+        ('delete the old index backup? Yes.', ['delete the old index backup?']),
+        ('delete the old US index? Yes.', ['delete the old US index?']),
+        ('not delete the old index? Yes.', ['not delete the old index?']),
+    ):
+        with rig() as r:
+            r.stop(old)
+            r.stop(form(f'1. Still open (since Monday): {item}', ask='Decision 1: go on with it?'))
+            assert r.asks() == [old, *added], (item, r.asks())
+            r.stop(form(f'3. Still open (since Monday): {item}', ask='Decision 3: go on with it?'))
+            assert r.asks() == [old, *added], (item, r.asks())
+    with rig() as r:
+        r.stop('Should I merge pull request 214?')
+        r.stop(
+            form('1. Still open (since Monday): merge pull request 215? Yes.', ask='Decision 1.')
+        )
+        assert len(r.asks()) == 2, r.asks()
+    with rig() as r:  # two open items, and one ask that both are like
+        eu, us = (f'release the new build to the {name} servers?' for name in ('EU', 'US'))
+        r.stop(f'Do you want me to {us}')
+        r.stop(form(f'1. Still open (since May): {eu} Yes.\n2. Still open (since May): {us} Yes.'))
+        assert len(r.asks()) == 2, r.asks()
+    with rig(style=False) as r:
+        r.stop(form('1. Still open (since Monday): delete it? Yes.', ask='nothing.'))
+        assert r.asks() == [], 'without the style it is read as before'
+
+
+def test_a_second_ask_beside_an_open_item_is_kept():
+    for ask in (
+        'Decision 1: can I delete it, and publish the package?',
+        'Decision 2: can I delete it?',
+        'Should I delete the old backup?',
+    ):
+        with rig() as r:
+            r.stop(_later(1, ask))
+            asks = [report_form.unnumbered(ask), 'should I delete the old index?']
+            assert r.asks() == asks, (ask, r.asks())
+
+
+def test_an_open_item_the_panel_closed_in_this_round_does_not_come_back():
+    with rig() as r:
+        r.open()
+        r.ask('Should I delete the old index?')
+        r.stop('Should I delete the old index?')
+        r.prompt()
+        r.answer(1, 'yes')
+        r.stop(_later(1, 'Decision 1: can I delete it?').replace('should I ', ''))
+        assert r.asks() == [], r.asks()
+
+
 def test_the_last_field_that_puts_the_same_question_adds_none():
     ask = 'Should I delete the old index before the release?'
     with rig() as r:
@@ -582,9 +780,14 @@ def test_a_second_field_without_a_new_numbered_decision_is_read_as_before():
     line = '1. Still open (since 23 December): delete the old index? I recommend yes.'
     for body, asks in (
         ('Should I delete the old index?', ['Should I delete the old index?']),
-        (f'{line}\n\nShould I restart the server?', ['Should I restart the server?']),
-        (line, []),
+        (
+            f'{line}\n\nShould I restart the server?',
+            ['Should I restart the server?', 'delete the old index?'],
+        ),
+        (line, ['delete the old index?']),
         ('None', []),
+        ('1. None', []),
+        ('1. **Nenhuma** por enquanto.', []),
     ):
         with rig() as r:
             r.stop(f'**Outcome**: a.\n**Decisions**\n{body}\n**Next**: b.')
@@ -638,6 +841,149 @@ def test_an_ask_the_panel_closed_leaves_the_list_and_is_told_once_to_who_asked()
         assert INDEX in gate.health(), gate.health()
 
 
+def test_an_answer_goes_only_to_the_session_that_asked():
+    for style in (True, False):
+        for session in ('a', ''):
+            for close, said in (('answer', 'yes, merge it'), ('withdraw', 'the branch is gone')):
+                with rig(style=style) as r:
+                    r.open()
+                    r.ask(STAGING, session=session)
+                    for each in ('a', 'b'):
+                        r.stop(f'{PLAIN}\n\n{STAGING}', session=each)
+                    getattr(r, close)(1, said)
+                    own = r.prompt(NOTICE)
+                    other = r.prompt(NOTICE, session='b')
+                    if session:
+                        assert STAGING in own and said in own, own
+                        assert r.stop(PLAIN) == '' and r.asks() == [], r.asks()
+                    else:
+                        assert own == other, 'nobody is told to act on it'
+                    state = 'answered' if close == 'answer' else 'withdrawn'
+                    for part in (STAGING, 'someone else', 'The pilot', 'pilot 1', state):
+                        assert part in other, (part, other)
+                    assert 'still open' in other and 'only the reader closes it' in other, other
+                    assert said not in other and 'act on' not in other, other
+                    assert len(other.splitlines()) == 1, other
+                    assert r.prompt(session='b') == '', 'told twice'
+                    assert _named(r.stop(PLAIN, session='b')) == [STAGING]
+                    assert r.asks('b') == [STAGING], r.asks('b')
+
+
+def test_the_question_of_another_session_holds_and_returns_nothing():
+    line = f'Answered ({STAGING}): "yes"'
+    with rig() as r:
+        r.open()
+        r.ask(STAGING, session='b')
+        r.stop(STAGING)
+        r.prompt()
+        assert 'panel.py' not in r.stop(PLAIN)
+        assert 'held' not in r.ledger()['asks'][0], r.ledger()
+        r.answer(1, 'no')
+        r.stop(line)
+        assert r.asks() == [] and r.prompt() == '', 'its own line closed its ask'
+        r.panel('reopen', 'pilot', 1, '--reason', 'a slip', '--by', 'b')
+        r.prompt()
+        r.stop(PLAIN)
+        assert r.asks() == [], r.asks()
+        r.stop(STAGING)
+        r.withdraw(1, 'it is in the register')
+        r._file('register.md', '# Register\n\n## Waiting\n\nNothing.\n')
+        r.panel('source', 'pilot', r.root / 'register.md')
+        assert r.prompt() == '', 'a move of the question of another'
+
+
+def test_an_ask_that_is_closed_is_not_said_to_be_still_open():
+    with rig() as r:
+        for name, session in (('pilot', 'a'), ('other', 'b')):
+            r.open(name)
+            r.ask(STAGING, name, session)
+        r.stop(STAGING)
+        r.answer(1, 'yes')
+        r.answer(1, 'no', 'other')
+        told = r.prompt()
+        assert '"yes"' in told and 'still open' not in told, told
+
+
+def test_a_ledger_that_took_the_answer_of_another_gets_nothing_back():
+    with rig() as r:
+        r.open()
+        r.ask(STAGING, session='b')
+        left = {'kind': 'answered on the panel', 'text': STAGING, 'panel': 'pilot 1'}
+        _ledger_of_0_34(r, INDEX)
+        path = r.data / 'final-block-gate' / 'a.json'
+        ledger = json.loads(path.read_text(encoding='utf-8'))
+        stamp = ledger['asks'][0]['ts']
+        ledger['left'].append({'ts': stamp, 'asked': stamp, **left})
+        path.write_text(json.dumps(ledger), encoding='utf-8')
+        r.prompt()
+        assert r.asks() == [INDEX], r.asks()
+
+
+def test_the_question_of_a_session_is_told_however_a_message_worded_it():
+    for message in (PLAIN, 'The index waits for you.', report('Is the old index still of use?')):
+        for closed in (False, True):
+            with rig() as r:
+                r.open()
+                r.ask(INDEX)
+                r.stop(message)
+                asks = r.asks()
+                r.answer(1, 'yes, today')
+                if closed:
+                    r.panel('close', 'pilot')
+                told = r.prompt()
+                assert INDEX in told and '"yes, today"' in told, (message, told)
+                assert r.prompt() == '', 'told twice'
+                assert r.asks() == asks, 'other words are another ask'
+
+
+def test_what_a_session_closed_itself_is_not_told():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.ask(STAGING, session='b')
+        r.stop(form(f'1. {INDEX}\n2. {STAGING}'))
+        r.answer(1, 'yes', session='a')
+        r.withdraw(2, 'gone', session='a')
+        assert r.prompt() == ''
+
+
+def test_what_the_line_of_a_session_named_is_not_told():
+    line = f'{PLAIN}\nAnswered (delete the old index before the release): "yes"'
+    for before in (True, False):
+        with rig() as r:
+            r.open()
+            r.ask(INDEX)
+            r.stop(report(INDEX))
+            for act in (lambda: r.stop(line), lambda: r.answer(1, 'yes'))[:: 1 if before else -1]:
+                act()
+            assert r.prompt() == '', before
+            r.panel('reopen', 'pilot', 1, '--reason', 'a slip', '--by', 'b')
+            r.answer(1, 'no, keep it')
+            assert 'no, keep it' in r.prompt(), 'the line was of the closing before'
+    with rig() as r:  # the line names the ask with its words, not the question that is like it
+        r.open()
+        r.ask(BACKUP)
+        r.stop(report(INDEX))
+        r.stop(line)
+        r.answer(1, 'keep the backup')
+        assert 'keep the backup' in r.prompt()
+
+
+def test_the_words_of_an_ask_the_panel_holds_do_not_change():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.prompt()
+        r.stop(f'{PLAIN} Should I delete the old index?')
+        assert r.asks() == [INDEX], r.asks()
+        r.stop(report(BACKUP))
+        assert r.asks() == [INDEX, BACKUP], 'a word more may be another question'
+        r.answer(1, 'yes')
+        r.prompt()
+        assert r.asks() == [BACKUP], r.asks()
+
+
 def test_a_panel_closed_at_once_still_says_what_it_closed():
     with rig() as r:
         r.open()
@@ -654,7 +1000,7 @@ def test_a_panel_closed_at_once_still_says_what_it_closed():
 def test_a_closed_panel_says_nothing_of_what_it_closed_before():
     with rig() as r:
         r.open()
-        r.ask(INDEX)
+        r.ask(INDEX, session='b')
         r.answer(1, 'yes')
         r.panel('close', 'pilot')
         time.sleep(0.05)
@@ -705,15 +1051,20 @@ def test_a_question_one_word_apart_says_nothing_of_the_ask():
         ('Move the old index to the new disk?', 'Move the new index to the old disk?'),
     ]
     for ask, question in [*pairs, *((b, a) for a, b in pairs)]:
-        with rig() as r:
-            r.open()
-            r.ask(question)
-            r.stop(report(ask))
-            r.stop(f'{PLAIN}\nStill open (since Monday): {ask}')
-            assert not any('held' in each for each in r.ledger()['asks']), r.ledger()
-            r.answer(1, 'yes')
-            assert r.prompt() == '', (ask, question)
-            assert r.asks() == [ask], (question, r.asks())
+        for session in ('a', 'b'):
+            with rig() as r:
+                r.open()
+                r.ask(question, session=session)
+                r.stop(report(ask))
+                r.stop(f'{PLAIN}\nStill open (since Monday): {ask}')
+                assert not any('held' in each for each in r.ledger()['asks']), r.ledger()
+                r.answer(1, 'yes')
+                told = r.prompt()
+                if session == 'a':  # its own question is told, as another one
+                    assert question in told and ask not in told, (ask, told)
+                else:
+                    assert told == '', (ask, told)
+                assert r.asks() == [ask], (question, r.asks())
 
 
 def test_case_bold_and_the_punctuation_around_a_question_do_not_count():
@@ -795,7 +1146,7 @@ def test_a_withdrawn_question_is_told_with_its_reason():
 def test_a_question_closed_before_this_session_put_it_is_not_told():
     with rig() as r:
         r.open()
-        r.ask(INDEX)
+        r.ask(INDEX, session='b')
         r.answer(1, 'no')
         r.stop(report(INDEX))
         assert r.prompt() == ''
@@ -974,11 +1325,29 @@ def test_a_ledger_of_0_34_0_is_read_as_it_is():
         r.open()
         r.ask(asks[0])
         r.answer(1, 'yes')
-        assert r.prompt() == ''
+        assert asks[0] in r.prompt(), 'the panel says whose question it is'
         assert _named(r.stop(PLAIN)) == [asks[1]], r.asks()
         r.prompt()
         assert r.stop(f'{PLAIN}\n{line}') == '', 'the ask was owed in full'
         assert 'answered: Should I merge it?' in gate.health()
+
+
+def test_a_state_of_an_earlier_version_is_read_as_it_is():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.ask(STAGING, session='b')
+        r.stop(form(f'1. {INDEX}\n2. {STAGING}'))
+        path = r.data / 'report-form' / 'a.json'
+        state = r.state()
+        del state['lines']  # what the hook did not write before
+        state['asks'][1]['text'] = f'Decision 2: {STAGING}'
+        path.write_text(json.dumps(state), encoding='utf-8')
+        r.answer(1, 'yes')
+        r.answer(2, 'no')
+        told = r.prompt()
+        assert '"yes"' in told and STAGING in told and '"no"' not in told, told
+        assert r.prompt() == ''
 
 
 def test_after_the_hours_away_every_ask_is_owed_a_line_again():
