@@ -578,6 +578,7 @@ def test_a_question_opened_again_returns_its_ask():
         assert _named(r.stop(PLAIN)) == [INDEX]
         r.stop(PLAIN)
         assert r.asks() == [INDEX], 'returned twice'
+        assert 'on the panel' not in gate.health(), 'listed and reported as gone'
         r.answer(1, 'no')
         r.stop(PLAIN)
         assert r.asks() == []
@@ -691,7 +692,8 @@ def _run(script: Path, flag: str, payload: dict) -> str:
 def test_without_its_libraries_the_gate_works_as_before():
     for lost in ('report_form.py', 'panel.py', 'broken panel.py'):
         with rig() as r:
-            r.open()
+            if ' ' in lost:  # panel.py is imported only when there is a panel
+                r.open()
             copy = r.root / 'plugin'
             for folder in (HOOKS, SCRIPTS):
                 to = copy / folder.relative_to(HOOKS.parent)

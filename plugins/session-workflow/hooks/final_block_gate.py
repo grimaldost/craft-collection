@@ -620,21 +620,17 @@ def _open_gap(ledger: dict, hours: float) -> None:
 
 def _questions(panels: list[dict]) -> list[dict]:
     """The questions of `panels`. `closed` is the instant of the closing, None while open."""
-    found = []
-    for panel in panels:
-        for entry in panel['questions']:
-            with contextlib.suppress(KeyError, TypeError):  # a file changed by hand
-                is_open = entry['state'] == 'open'
-                found.append(
-                    {
-                        'text': str(entry['question']['name']),
-                        'number': f'{panel["name"]} {entry["n"]}',
-                        'state': entry['state'],
-                        'said': entry['answer'] or entry['reason'],
-                        'closed': None if is_open else _instant(entry['closed_at']) or 0,
-                    }
-                )
-    return found
+    return [
+        {
+            'text': entry['question']['name'],
+            'number': f'{panel["name"]} {entry["n"]}',
+            'state': entry['state'],
+            'said': entry['answer'] or entry['reason'],
+            'closed': None if entry['state'] == 'open' else _instant(entry['closed_at']) or 0,
+        }
+        for panel in panels
+        for entry in panel['questions']
+    ]
 
 
 def _on_panel(asks: list[dict], questions: list[dict]) -> list[tuple[dict, list[dict]]]:
