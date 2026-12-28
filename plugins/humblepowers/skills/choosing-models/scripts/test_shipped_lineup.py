@@ -21,8 +21,9 @@ MODELS = SKILL / 'models.toml'
 
 EXPECTED = {
     'weak': ('claude-haiku-5-5', 'Haiku 5.5'),
-    'mid': ('claude-sonnet-5-5', 'Sonnet 5.5'),
-    'strong': ('claude-opus-5-5', 'Opus 5.5'),
+    'mid': ('claude-sonnet-5-6', 'Sonnet 5.6'),
+    'strong': ('claude-opus-5-6', 'Opus 5.6'),
+    'frontier': ('claude-fable-5-2', 'Fable 5.2'),
 }
 
 
@@ -43,12 +44,33 @@ def test_shipped_lineup_per_tier():
 
 
 def test_new_rows_mark_unmeasured_what_is_unmeasured():
-    for tier in ('weak', 'mid'):
+    for tier, alias_date in (('weak', '2026-10-08'), ('mid', '2026-12-27')):
         notes = _row(tier)['notes']
         assert 'unmeasured' in notes, f'{tier} note does not mark what is unmeasured'
-        assert 'measured 2026-10-08' in notes, f'{tier} note lacks the alias measurement'
-        assert 'legacy' in notes, f'{tier} note does not name the superseded model as legacy'
+        assert f'measured {alias_date}' in notes, f'{tier} note lacks the alias measurement'
     assert '200K' not in _row('weak')['notes'], 'Haiku 4.5 context window carried over'
+
+
+def test_notes_name_the_superseded_model():
+    for tier, superseded in (
+        ('weak', 'claude-haiku-4-5'),
+        ('mid', 'claude-sonnet-5-5'),
+        ('strong', 'claude-opus-5-5'),
+        ('frontier', 'claude-fable-5-1'),
+    ):
+        notes = _row(tier)['notes']
+        assert f'supersedes {superseded} (' in notes, f'{tier} note does not name {superseded}'
+    for tier in ('mid', 'strong', 'frontier'):
+        notes = _row(tier)['notes']
+        assert 'still served' in notes, f'{tier} note does not say the older model is served'
+        assert 'legacy' not in notes, f'{tier} note calls an active model legacy'
+
+
+def test_notes_record_the_forced_tool_choice_error():
+    for tier in ('mid', 'strong'):
+        notes = _row(tier)['notes']
+        assert 'a forced tool_choice returns a 400' in notes, f'{tier} note lacks the 400'
+        assert 'not checked' not in notes, f'{tier} note still calls the 400 unchecked'
 
 
 def test_calibration_note_records_the_5_5_run():
@@ -92,14 +114,16 @@ def test_calibration_floor_verdict_names_the_variable_by_its_mechanism():
 
 def test_review_stamp():
     meta = _data()['meta']
-    assert meta['last_reviewed'] == '2026-10-08', meta['last_reviewed']
-    assert meta['review_by'] == '2027-01-08', meta['review_by']
-    assert '2026-10-08' in meta['lineup_reconciled']
+    assert meta['last_reviewed'] == '2026-12-27', meta['last_reviewed']
+    assert meta['review_by'] == '2027-03-27', meta['review_by']
+    assert '2026-12-27' in meta['lineup_reconciled']
 
 
 def main() -> int:
     test_shipped_lineup_per_tier()
     test_new_rows_mark_unmeasured_what_is_unmeasured()
+    test_notes_name_the_superseded_model()
+    test_notes_record_the_forced_tool_choice_error()
     test_calibration_note_records_the_5_5_run()
     test_calibration_floor_verdict_names_the_variable_by_its_mechanism()
     test_review_stamp()
