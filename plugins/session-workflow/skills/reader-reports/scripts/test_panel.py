@@ -239,6 +239,7 @@ def test_ask_numbers_the_questions_and_keeps_each_as_given():
         h.open()
         assert 'question 1' in h.ask()
         more = {'deadline': 'Friday', 'risk': 'data', 'blocks': 'the move', 'where': 'the chat'}
+        more['name'] = 'And the new one?'
         assert 'question 2' in h.ask(**more)
         first, second = h.panel()['questions']
         assert first['question'] == QUESTION and second['question'] == {**QUESTION, **more}
@@ -349,7 +350,48 @@ def test_reopen_undoes_a_closing_and_keeps_the_record():
         assert (first['state'], first['answer'], first['reopened_by']) == ('answered', 'keep', 'x')
         assert first['reopen_reason'] == 'that was about another index'
         assert (second['state'], second['reason']) == ('withdrawn', 'gone')
-        assert 'question 2' in h.ask()
+        assert 'question 2' in h.ask(name='Another?')
+
+
+def test_a_question_is_kept_without_the_number_of_its_message():
+    with home() as h:
+        h.open()
+        for given, kept in (
+            ('Decision 1: go on?', 'go on?'),
+            ('**Decision 2:** stop **now**?', 'stop **now**?'),
+            ('Decis\u00e3o 3: parar?', 'parar?'),
+            ('Decision 4: ' + 'n' * 160, 'n' * 160),
+        ):
+            assert kept in h.ask(name=given) + ok('show', 'pilot')
+            assert h.panel()['questions'][-1]['question'] == {**QUESTION, 'name': kept}
+
+
+def test_a_question_with_the_words_of_an_open_one_is_refused():
+    with home() as h:
+        h.open()
+        h.ask(name='Another?')
+        h.ask(name='Should the old index go?')
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        for name in (
+            'Should the old index go?',
+            'Decision 4: should the OLD index  go',
+            '**Should the old index** go?!',
+            '\u201cShould the old\nindex go?\u201d',
+        ):
+            path = h.file('q.json', {**QUESTION, 'name': name, 'context': 'Other words.'})
+            err = refused(1, 'ask', 'pilot', '--from', path, '--by', 'other')
+            for part_ in ('question 2', 'Should the old index go?', 'builder'):
+                assert part_ in err, (name, part_, err)
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+        for name in (
+            'Should the new index go?',
+            'Should the old index go now?',
+            'Use C?',
+            'Use C++?',
+        ):
+            h.ask(name=name)
+        ok('withdraw', 'pilot', 2, '--reason', 'r', '--by', 'x')
+        assert 'question 7' in h.ask(name='Should the old index go?')
 
 
 def test_close_is_refused_while_a_question_is_open():
@@ -590,8 +632,11 @@ if role == 'reader':
         reads += 1
     assert reads
 else:
+    given = json.loads(Path(question).read_text(encoding='utf-8'))
+    mine = stop.with_name(role + '.json')
     for number in range(20):
-        code = panel.main(['ask', 'pilot', '--from', question, '--by', role])
+        mine.write_text(json.dumps({**given, 'name': f'{role} {number}?'}), encoding='utf-8')
+        code = panel.main(['ask', 'pilot', '--from', str(mine), '--by', role])
         assert code == 0, (role, number, code)
 """
 
@@ -874,6 +919,44 @@ def test_the_page_shows_its_parts_in_order():
         assert 'http' not in page and ' src=' not in page and '@import' not in page
 
 
+def test_the_page_shows_no_question_by_its_number():
+    with home() as h:
+        h.open()
+        for name in ('ONE?', 'TWO?', 'THREE?', 'FOUR?'):
+            h.ask(name=name)
+        ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'yes'), '--by', 'x')
+        ok('withdraw', 'pilot', 2, '--reason', 'gone', '--by', 'x')
+        ok('withdraw', 'pilot', 3, '--reason', 'gone', '--by', 'x')
+        ok('reopen', 'pilot', 3, '--reason', 'back', '--by', 'x')
+        page, _ = rendered(h)
+        for shown in ('<strong>ONE?', '<strong>TWO?', '<h3>THREE?', '<h3>FOUR?'):
+            assert shown in page, shown
+        assert '3. THREE?' in ok('show', 'pilot').splitlines()
+
+
+def test_a_question_opened_again_shows_what_was_said_before_and_why_it_is_back():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        for name in ('pilot', 'piloto'):
+            h.ask(name)
+            words = h.file('w.txt', 'EARLIER-ANSWER\nin two lines')
+            ok('answer', name, 1, '--from', words, '--by', 'x')
+            ok('reopen', name, 1, '--reason', 'FIRST-WHY', '--by', 'x')
+            ok('withdraw', name, 1, '--reason', 'EARLIER-REASON', '--by', 'x')
+            ok('reopen', name, 1, '--reason', 'SECOND-WHY', '--by', 'x')
+        for name, labels in (
+            ('pilot', ('Answered before', 'Withdrawn before', 'Opened again')),
+            ('piloto', ('Respondida antes', 'Retirada antes', 'Aberta de novo')),
+        ):
+            card = written(h, name).split('<section class="ask">', 1)[1].split('</section>', 1)[0]
+            assert_in_order(
+                card, 'EARLIER-ANSWER\nin two', 'FIRST-WHY', 'EARLIER-REASON', 'SECOND-WHY'
+            )
+            for label in labels:
+                assert label in card, label
+
+
 def test_html_in_every_field_is_shown_as_text():
     with home() as h:
         ok('open', 'pilot', '--title', '<i>title</i>', '--folder', h.project)
@@ -892,10 +975,13 @@ def test_html_in_every_field_is_shown_as_text():
             'blocks': '<i>blocks</i>',
             'where': 'https://example.com/"><i>where</i>',
         }
-        for _ in range(3):
-            h.ask(**bad)
-        ok('answer', 'pilot', 2, '--from', h.file('w.txt', '<i>words</i>'), '--by', 'x')
+        for n in range(3):
+            h.ask(**{**bad, 'name': f'<i>name</i> {n}?'})
+        words = h.file('w.txt', '<i>words</i>')
+        ok('answer', 'pilot', 2, '--from', words, '--by', 'x')
         ok('withdraw', 'pilot', 3, '--reason', '<i>why</i>', '--by', 'x')
+        ok('answer', 'pilot', 1, '--from', h.file('w.txt', '<i>before</i>'), '--by', 'x')
+        ok('reopen', 'pilot', 1, '--reason', '<i>again</i>', '--by', 'x')
         page, _ = rendered(h)
         assert '<i>' not in page, page[page.find('<i>') - 100 :][:200]
         for word in [
@@ -912,7 +998,7 @@ def test_html_in_every_field_is_shown_as_text():
             'waits',
         ]:
             assert f'&lt;i&gt;{word}&lt;/i&gt;' in page, word
-        for word in ['deadline', 'risk', 'blocks', 'where', 'words', 'why']:
+        for word in ['deadline', 'risk', 'blocks', 'where', 'words', 'why', 'before', 'again']:
             assert f'&lt;i&gt;{word}&lt;/i&gt;' in page, word
 
 
@@ -1363,6 +1449,7 @@ def test_a_panel_json_with_a_wrong_value_is_refused_by_every_command():
         'closed-at': lambda d: answered(d, closed_at=None),
         'answer': lambda d: answered(d, answer=None),
         'history': lambda d: entry(d).update(history=None),
+        'undone': lambda d: entry(d).update(history=[{'state': 'answered'}]),
         'no-name': lambda d: entry(d)['question'].pop('name'),
         'folder': lambda d: d.update(folders=['a\0b']),
         'title': lambda d: d.update(title=3),
@@ -1535,7 +1622,7 @@ def test_the_page_shows_dates_and_times_in_the_zone_of_the_machine():
         h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
         for name in ('pilot', 'piloto'):
             h.ask(name)
-            h.ask(name)
+            h.ask(name, name='Another?')
             data = h.panel(name)
             late = '2026-12-28T01:30:00.000Z'
             data['questions'][0]['at'] = late

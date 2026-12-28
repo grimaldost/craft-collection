@@ -62,6 +62,8 @@ _PANEL = {
     'sent',
 }
 _STATES = ('open', 'answered', 'withdrawn')
+# The punctuation around a question. Not every sign: "C" and "C++" are two words.
+_AROUND = ' .,:;!?\'"\u00a1\u00bf\u00ab\u00bb\u2013\u2014\u2018\u2019\u201c\u201d\u2026'  # ascii-ok
 SESSION_ENV = 'CLAUDE_CODE_SESSION_ID'  # what the harness gives a command; `session_id` of a hook
 
 
@@ -491,8 +493,17 @@ def _read_question(path: str) -> dict:
         json.dumps(question, ensure_ascii=False).encode('utf-8')
     except (ValueError, RecursionError) as error:
         raise PanelError(f'{path} is not a question: {error}') from None
+    if isinstance(question, dict) and isinstance(question.get('name'), str):
+        # The number is of the message that puts it: another message has another.
+        question['name'] = report_form.unnumbered(question['name'])
     _check_question(question, path)
     return question
+
+
+def _worded(name: str) -> str:
+    """What two questions with the same words, in the same order, have in common."""
+    plain, _ = report_form._plain(report_form.unnumbered(name))
+    return ' '.join(plain.casefold().split()).strip(_AROUND)
 
 
 def _keeps_questions(panel: dict) -> None:
@@ -547,6 +558,9 @@ _PAGE_TEXT = {
         'withdrawn': 'Withdrawn, no need of you',
         'empty': 'Nothing is written yet.',
         'missing': 'Missing from this page: {}. Neither the register nor the panel has them.',
+        'answered': 'Answered before',
+        'taken_off': 'Withdrawn before',
+        'reopened': 'Opened again',
         'since': 'Open since',
         'options': 'Options',
         'recommendation': 'Recommendation',
@@ -580,6 +594,9 @@ _PAGE_TEXT = {
             'Faltam nesta p\u00e1gina: {}. '  # ascii-ok
             'Nem o registro nem o painel t\u00eam essas partes.'  # ascii-ok
         ),
+        'answered': 'Respondida antes',
+        'taken_off': 'Retirada antes',
+        'reopened': 'Aberta de novo',
         'since': 'Aberta em',
         'options': 'Op\u00e7\u00f5es',  # ascii-ok
         'recommendation': 'Recomenda\u00e7\u00e3o',  # ascii-ok
@@ -1003,9 +1020,24 @@ def _local(stamp: str, form: str) -> str:
         return stamp[:10]
 
 
+def _undone(entry: dict, words: dict) -> list[str]:
+    """What `reopen` undid: the answer, or why it had been withdrawn, and why it is back."""
+    items = []
+    for each in entry['history']:
+        was = words['answered' if each['state'] == 'answered' else 'taken_off']
+        for label, stamp, said in (
+            (was, each['closed_at'], each[_said(each)]),
+            (words['reopened'], each['reopened_at'], each['reopen_reason']),
+        ):
+            day = _esc(_local(stamp, words['day']))
+            items.append(_item(f'{label} ({day})', f'<span class="text">{_esc(said)}</span>'))
+    return items
+
+
+# The page gives no question a number: that of a decision is of one message only.
 def _card(entry: dict, words: dict, notes: str) -> str:
     question = entry['question']
-    parts = []
+    parts = _undone(entry, words)
     if 'options' in question:
         options = ''.join(
             f'<li><strong>{_esc(o["label"])}</strong>: {_esc(o["text"])}</li>'
@@ -1023,7 +1055,7 @@ def _card(entry: dict, words: dict, notes: str) -> str:
                 value = f'<a href="{value}">{value}</a>'
             parts.append(_item(words[key], value))
     return (
-        f'<section class="ask"><h3>{entry["n"]}. {_esc(question["name"])}</h3>\n'
+        f'<section class="ask"><h3>{_esc(question["name"])}</h3>\n'
         f'<p><span class="mute">{words["since"]} {_esc(_local(entry["at"], words["day"]))}.</span> '
         f'{_esc(question["context"])}</p>\n<ul>{"".join(parts)}{notes}</ul></section>'
     )
@@ -1041,7 +1073,7 @@ def _closed_list(entries: list[dict], state: str, words: dict, rows: dict) -> st
         said = entry['answer'] if state == 'answered' else f'{words["reason"]}: {entry["reason"]}'
         notes = rows.get(entry['n'])
         items.append(
-            f'<li><strong>{entry["n"]}. {_esc(entry["question"]["name"])}</strong> '
+            f'<li><strong>{_esc(entry["question"]["name"])}</strong> '
             f'({_esc(_local(entry["closed_at"], words["day"]))})'
             f'<div class="text">{_esc(said)}</div>{f"<ul>{notes}</ul>" if notes else ""}</li>'
         )
@@ -1269,6 +1301,12 @@ def _ask(args: argparse.Namespace, settings: dict) -> str:
     question = _read_question(args.file)
     with _changing(folder, settings) as (panel, page):
         _keeps_questions(panel)
+        for other in _open_questions(panel):
+            if _worded(other['question']['name']) == _worded(question['name']):
+                raise RefusedError(
+                    f'question {other["n"]}, put by {other["by"]}, is open with the same words: '
+                    f'{_name_of(other)}'
+                )
         number = max((q['n'] for q in panel['questions']), default=0) + 1
         entry = {'n': number, 'by': by, 'session': _session(), 'at': _now(), 'state': 'open'}
         entry.update(dict.fromkeys(_CLOSING[1:]), question=question, history=[])
