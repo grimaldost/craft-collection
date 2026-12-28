@@ -1,4 +1,4 @@
-# Spec — the forms of a report to the reader, with a panel and a closing report
+# Spec — the forms of a report to the reader, with a panel and a project report
 
 - **Date:** 2026-12-27
 - **Kit:** 0.28.0
@@ -33,9 +33,9 @@ as a newcomer. What was missing for that reader is specified here: "Without the 
 
 ## Goal
 
-A reader of long agent work gets the same four fields in every report, one page per program with the open
-decisions and a glossary, and a closing report for each series, and each of the three works when
-session-workflow is the only plugin installed.
+A reader of long agent work gets the same four fields in every closing message, one page per program with the open
+decisions and a glossary, and a project report when a series ends, a study is delivered or a line of work stops or
+changes direction, and each of the three works when session-workflow is the only plugin installed.
 
 ## Gate commands
 
@@ -92,7 +92,7 @@ Run from the repository root, with Python pinned to 3.14.3:
 | The panel: its files, its commands, its page, which panel covers a folder, the line at session start | `plugins/session-workflow/skills/reader-reports/scripts/panel.py` (to be created) |
 | When a panel exists, who writes it and who sends it | `plugins/session-workflow/skills/reader-reports/SKILL.md` (to be created) |
 | Every setting and its default | `plugins/session-workflow/skills/reader-reports/references/settings.md` (to be created) |
-| The closing report | `plugins/session-workflow/skills/reader-reports/references/closing-report.md` (to be created) |
+| The project report | `plugins/session-workflow/skills/reader-reports/references/project-report.md` (to be created) |
 | Where the panel lives and what leaves the machine | `docs/adr/0016-reader-panel.md` (to be created) |
 | Trigger dataset and sealed holdout of the skill | `evals/trigger/reader-reports.json` (to be created), `evals/trigger/holdout/reader-reports.json` (to be created) |
 | The checks at Stop and at the next prompt | `plugins/session-workflow/hooks/final_block_gate.py` |
@@ -137,15 +137,15 @@ file that has the key.
 | Key | Default | What it rules |
 |---|---|---|
 | `fields` | `["Outcome", "Decisions", "Next", "Ask"]` | the four labels, in order |
-| `limits` | `turn` 900, `notice` 400, `explanation` 2000, `program_state` 1200, `new_decision` 700, `open_decision` 200 | characters; the first four leave the decisions out |
+| `limits` | `turn` 900, `notice` 400, `explanation` 2000, `program_state` 1200, `new_decision` 700, `open_decision` 200, `project_report` 1800 | characters, and words for `project_report`; the first four leave the decisions out |
 | `full_decisions` | 3 | how many new decisions a message explains in full when a panel holds the others |
 | `away_hours` | 24 | after how long without the reader the next message is the program state |
-| `closing_report` | `"series"` | `"series"`: when a series ends, a study is delivered or it is asked for; `"asked"`: only when asked for |
+| `project_report` | `"due"` | `"due"`: whenever §4 says that one is due; `"asked"`: only when asked for |
 | `check` | `"on"` | `"on"`; `"observe"`, which records a fault and says nothing; or `"off"`, for the field check of §3 |
 | `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels: an absolute path, or one that opens with `~` |
 | `panel.link` | `false` | whether a session may send the page to a private link: one that only the reader's account opens |
 
-`limits`, `full_decisions` and `closing_report` reach the model as text; of them only `limits.turn` also serves
+`limits`, `full_decisions` and `project_report` reach the model as text; of them only `limits.turn` also serves
 a check, the one on a message without the form; the settings page says so. A relative `panel.root` is a problem
 with the key named, since every folder would have panels of its own, and a relative `XDG_DATA_HOME` is not read,
 as its own specification asks. `SESSION_WORKFLOW_REPORT_FORM` takes `on`, `observe` or `0` and wins over
@@ -476,34 +476,87 @@ answered with the list empty at the end, a later ask with nearly the same words 
 for a covered folder, a worktree beside it, an uncovered folder and renamed fields with three panels;
 `check_gate_claims.py` and `test_release_docs_agree.py` pass.
 
-### §4 The closing report, and what a design lists
+### §4 The project report, and what a design lists
 
-`plugins/session-workflow/skills/reader-reports/references/closing-report.md` is the template. Its first
-screen has the four fields. The sections after it, in order, each left out when empty, so no heading has a
-number:
+`plugins/session-workflow/skills/reader-reports/references/project-report.md` is the template of a document for a
+reader who directs the work as a project manager would: they know the technology, follow it from a distance,
+keep no details and open the page after days on something else. The report places them before it informs, and
+informs before it asks. It is written for someone who saw nothing of the work, in their language.
 
-1. what was promised and whether it was delivered, one row per change, with what it changes for the reader
-   and an example;
-2. what went wrong, and what prevents it from happening again;
-3. how it was checked, and what was not;
-4. what was left out;
-5. what was chosen without the reader, the choices against something they had said first and in full;
-6. a glossary of every name the report uses.
+**When.** It is due when a series ends, a study is delivered, a line of work stops or changes direction, or the
+reader asks for a report; with `project_report` set to `"asked"`, only when they ask. Smaller news is a message. A
+series, where the project has no word for it, is two or more pull requests planned together.
 
-It is written for a reader who saw nothing of the work. Where the harness has a tool that makes private
-documents and `panel.link` is true, the report is a document there; otherwise it is a Markdown file,
-`<date>-<slug>.md`, in the panel's `reports/` folder, or in `<panel.root>/reports/` when there is no panel, and
-never in the repository. So does any text that passes the limit of a message, after it was cut. A panel lists
-it, and the message, a turn reply like any other, gives its link or path. A series, where the project has no word for it, is two or more pull
-requests planned together.
+**What it is not.** The four fields of a message are never in it: they stay in the message that gives its link or
+path, a turn reply like any other.
+
+**Its parts,** in this order. The headings are in the reader's language and have no number. Each limit is a
+ceiling, not a target. The whole, without Terms and names and the annexes, takes up to 1,800 words
+(`limits.project_report`), and 200 more in the first report on a new design. Every name is also explained in a few
+words where the text first uses it.
+
+| Part | Up to | Goes there | Does not |
+|---|---|---|---|
+| Header, without a heading | three lines | `<Project>: project report`; date and time of the snapshot, and the period covered; links to the panel, the full design and the previous report | |
+| In short | 100 words | in prose: what the project is, in one sentence; its phase; what changed since the last report; what is stopped, and why; how many decisions wait for the reader, and what each is about. When the report answers a question of theirs, the answer is the first sentence | counts of tests, times of day, versions, a name without its explanation |
+| The project | 200 words | the problem, with one or two numbers; what the reader asked for, and when; what they will have at the end; what the project does not promise. Every report repeats it | a pointer to an earlier report in its place |
+| Where the project stands | 300 words | the current phase, in the first sentence; a table of all the phases, in order, with what each delivers, its status and the date; then what is in use, what is ready and not in use, and what is stopped; what was spent, when the reader set a limit | a phase left out because it ended or has not begun |
+| How it works | 350 words, 600 in the first report on a new design | one real case from beginning to end; the rule that decides, and who judges; the parts: what each does, where it is, who creates it and how it is changed; the other tools it needs, or that it needs none; what exists and what is only planned, apart; whether the design had an independent review and followed the project's method, also when it did not; a simple drawing, when it shows more than words | the real case or the parts only behind the link to the full design |
+| This cycle of work | 250 words | its goal, in one sentence; each piece of work by its full name, with its status (delivered, under way, stopped, postponed, not delivered) and what changes for the reader; what was promised and did not come, said in those words; a change of direction, and who decided it | commits, lists of files, counts of work |
+| What you need to decide | 180 words each | the most urgent first: the question as a heading; why it came up; the options, with what each brings and costs; the recommendation, with its reason; what happens if it waits. Then one line for each choice made without the reader that they may want to undo, with a link to its annex. With no decision, one sentence says so | something the answer needs that is only in another place |
+| Risks and what is not known | 150 words | only what threatens the goal, the cost, the reader's data or a decision: what it is, its effect, what is being done; and what nobody checked that could change a decision | a risk that would change nothing |
+| What comes next | 100 words | the steps in order and what each waits for; what closes the current phase; when the next report comes | |
+| Terms and names | 15 lines | the names and codes that the text uses, one line each, and the link to the panel's glossary | common technical terms |
+| Annexes, other pages or the end | | how it was checked; what went wrong, and what prevents it from happening again; the choices made without the reader, and how to undo each; findings about other projects; texts ready for the reader to use | what the reader needs in order to decide, only here |
+
+The phases come from the project's plan. When it has none, the session sets them, writes them on the panel and says
+in the report that they were set now.
+
+**The panel comes with it.** The header links the panel, so a project without one gets it first, whatever the
+style; where a panel cannot be written, the header says so. A decision of the report is on the panel too, with the
+same question.
+
+**Before it reaches the reader.** The template asks for these, in this order:
+
+1. A fresh agent gets the text of the report and nothing else, and answers nine questions in its own words: what
+   problem the project solves, why it began and what it does not promise; its phase, the phases that ended and
+   those ahead; what is in use, what is ready and stopped, and what does not exist yet; what this cycle does, what
+   came out and what was promised and did not; in a real case, how it gets to its result, by what rule, and who
+   judges; who creates and who changes each part, and what other tool it needs; for each decision, what each option
+   brings and costs, which is recommended, what happens if it waits, and what was missing to decide; what can go
+   wrong, and what nobody checked; and what three names of the text, of its choice, mean.
+2. The session compares the answers with the facts. A wrong answer, a vague one or "the text does not say" is a
+   defect of the text: it is corrected, and another fresh agent answers.
+3. A second agent gets the report and the reader's own words, and looks for what they asked for and the report does
+   not do.
+4. A third gets the report and the original sources, and checks each number, date, status and rule. Another report is
+   not evidence of a number.
+5. The session that coordinates the work, when there is one, reads it before the reader does.
+
+Where the harness has no agents, the session does the three readings itself, one at a time, and the annex says that
+nobody else read it.
+
+**Where it lives.** Where the harness has a tool that makes private documents and `panel.link` is true, the report is
+a document there; otherwise it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or in
+`<panel.root>/reports/` when there is no panel, and never in the repository. So does any text that passes the limit of
+a message, after it was cut. A panel lists it. A corrected report keeps its place and says in the header what it
+replaces.
+
+**The skill.** Its description names the report beside the panel, so that a request such as "write me a report on
+this project" reaches the template, and says that a panel is a page of a project and not a pane of the harness's own
+interface; it has at most 640 characters. Its body says when a report is due and names the template, within the same
+700 words. The trigger dataset has requests for a report and near misses, and so has the sealed holdout, whose cases
+are written by someone who saw only the skill.
 
 `phase-briefs.md` changes in two places. Under Design: a design that takes away or moves something its
 reader sees lists it apart, in plain words, before it asks for approval, and someone who did not write the
-design compares before with after. In the closing block, `artifacts` names the closing report and the panel
+design compares before with after. In the closing block, `artifacts` names the project report and the panel
 when the work has them.
 
-**Acceptance criterion:** a text test pins the six sections, the two places a report may live and the two
-lines of `phase-briefs.md`; the skill's body names the template.
+**Acceptance criterion:** a text test pins the parts in order with their limits, when a report is due, that the four
+fields are not in it, the five steps before the reader, the two places it may live and the two lines of
+`phase-briefs.md`; the skill's body names the template; and no text of the plugin still names a closing report as
+current.
 
 ### §5 The style, and the pages that describe it
 
@@ -516,7 +569,7 @@ the reader. It holds this table, word for word:
 | notice | something ended and nothing changes for the reader | the four fields, one sentence in Outcome | 400 characters |
 | explanation | any answer of more than 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
 | program state | asked for; the reader is back after more than a day | the four fields, one line per piece of work | 1,200 characters |
-| closing report | a series ends; a study is delivered; asked for | its own document, by `reader-reports` | first screen |
+| project report | a series ends; a study is delivered; work stops or changes direction; a report is asked for | its own document, by `reader-reports`, without the four fields | 1,800 words; 2,000 in the first on a new design |
 | panel | a series is planned; a second session joins the program; asked for | its own page, by `reader-reports` | as there |
 | hand-back | between agents | `context-handoff` | as there |
 
@@ -587,9 +640,7 @@ as the only place of the final question, which Ask now repeats; the lines of the
 the message, which now stand in Decisions; a direct answer of any length without fields, now only up to 400
 characters and only while no decision is open; an explanation of any length, now up to 2,000 characters with the
 rest in a document; the program state while the reader is away for more than a day, now only once they are back
-and write; a closing report for a series only when asked, which now always comes; a closing report when a
-program closes, since each of its series has its own; and the program state when a series closes, which that
-report replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence,
+and write; the closing report, whose place the project report takes: it situates the reader first, how the work was checked goes to its annexes, and it comes with each series, a study, a stop or a change of direction, and no longer when a program closes, since each of its series has its own; and the program state when a series closes, which that report replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence,
 and any other sentence that lost its rule is either put back or added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
@@ -641,9 +692,12 @@ that finding and no other.
      the same words, hears that one was answered, without the words, and keeps its own;
   5. with the stored time of the last owner prompt moved back 25 hours, the message answers the prompt, then
      gives the program state, and the gate asks for nothing the style does not;
-  6. the work ends: the report is a local file, its path is in the message and on the page;
+  6. the work ends: the report is a local file with the parts of §4 and none of the four fields, and its path is in
+     the message and on the page;
   7. without the settings file the defaults hold; without `panel.json` the loss is said and no empty panel
      appears.
+- A fresh agent that has only the skill writes a report on a project it did not know, from its files, and another
+  fresh agent, with that text alone, answers the nine questions of §4 without a "the text does not say".
 - The install question put to the maintainer lists what the release takes away (§5) and names the one line
   of the settings file that turns the link on, which the maintainer asked for.
 - Generated / mirrored / snapshot artifacts downstream of touched surfaces: `AGENTS.md`
@@ -679,7 +733,7 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps. AM-14, from a first day played by a reader who had only the plugin: a closing line took the words of Ask, which name no question of the list, a report without one of its sections had a gap in the numbers of its headings, and what the message that delivers a report holds was not said. AM-15 and AM-16, from a reader who tried to break the corrected text: an old closing line hid a later no from the session that had asked, a question asked from another folder was never answered, a decision was lost under a longer one, a choice written in Ask came back as a second question, and the move to a register or away from it lost questions in three ways. AM-17, from a last reader: an old closing line still hid an answer or fell on another ask, a question asked again in a session that nobody types in was not listed, a name in code marks kept an answered ask open, and the questions grouped under a heading of a register were left without a word. AM-18 to AM-25, from two last readers: what waits in another session was taken for an ask of this one, and a notice then said so; a session was not told that an answer it had heard was undone; a question that a session closed and put again in one message was lost; an old closing line, repeated, still hid an equal new answer; two links to different addresses were one question while other spellings of one question were two; an open line written another way was a new ask; and a setting with a problem did not say what it takes.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps. AM-14, from a first day played by a reader who had only the plugin: a closing line took the words of Ask, which name no question of the list, a report without one of its sections had a gap in the numbers of its headings, and what the message that delivers a report holds was not said. AM-15 and AM-16, from a reader who tried to break the corrected text: an old closing line hid a later no from the session that had asked, a question asked from another folder was never answered, a decision was lost under a longer one, a choice written in Ask came back as a second question, and the move to a register or away from it lost questions in three ways. AM-17, from a last reader: an old closing line still hid an answer or fell on another ask, a question asked again in a session that nobody types in was not listed, a name in code marks kept an answered ask open, and the questions grouped under a heading of a register were left without a word. AM-18 to AM-25, from two last readers: what waits in another session was taken for an ask of this one, and a notice then said so; a session was not told that an answer it had heard was undone; a question that a session closed and put again in one message was lost; an old closing line, repeated, still hid an equal new answer; two links to different addresses were one question while other spellings of one question were two; an open line written another way was a new ask; and a setting with a problem did not say what it takes. AM-26, 2026-12-28, from the maintainer, who read the first reports made with the template of §4 and refused them, and then approved another form on a real report: a document in the four fields of a message did not place a reader who comes back after days. The closing report became the project report, without the four fields, with the parts, the limits and the readings of §4; the key and its values changed name with it, before any release had them.
 
 ### Fold ledger
 
@@ -688,17 +742,17 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:523` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:576` | yes |
 | FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:381` | yes |
 | FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:618` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:669` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:463` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:648` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:702` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
@@ -706,27 +760,27 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:540` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:593` | yes |
 | FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:344` | yes |
 | FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:446` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:636` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:687` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:575` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:545` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:628` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:598` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
 | AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
 | AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:534` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:540` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:587` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:593` | yes |
 | AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
 | AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
@@ -738,3 +792,4 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
 | AM-24 | §1 | `docs/specs/2026-12-27-reader-reports.md:176` | yes |
 | AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:412` | yes |
+| AM-26 | §4 | `docs/specs/2026-12-27-reader-reports.md:490` | yes |
