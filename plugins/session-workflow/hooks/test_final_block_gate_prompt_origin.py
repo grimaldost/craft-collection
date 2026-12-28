@@ -38,13 +38,18 @@ HANG_GUARD_S = 120  # stops a stuck run; no case passes or fails on elapsed time
 
 @contextlib.contextmanager
 def _state(mode: str = 'on'):
-    names = (gate.STATE_DIR_ENV, gate.GATE, 'CLAUDE_PLUGIN_DATA')
+    names = (gate.STATE_DIR_ENV, gate.GATE, 'CLAUDE_PLUGIN_DATA', 'READER_REPORTS_FILE')
+    names += ('SESSION_WORKFLOW_REPORT_FORM', 'CLAUDE_CONFIG_DIR', 'XDG_DATA_HOME')
     saved = {name: os.environ.get(name) for name in names}
     with tempfile.TemporaryDirectory() as tmp:
         try:
             os.environ[gate.STATE_DIR_ENV] = tmp
             os.environ[gate.GATE] = mode
             os.environ.pop('CLAUDE_PLUGIN_DATA', None)
+            # The field check off, with no settings and no panels of the machine.
+            os.environ.pop('READER_REPORTS_FILE', None)
+            os.environ.update(CLAUDE_CONFIG_DIR=tmp, XDG_DATA_HOME=tmp)
+            os.environ['SESSION_WORKFLOW_REPORT_FORM'] = '0'
             yield Path(tmp)
         finally:
             for name, value in saved.items():

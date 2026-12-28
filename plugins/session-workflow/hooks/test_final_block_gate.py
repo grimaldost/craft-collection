@@ -64,11 +64,24 @@ def _env(**values):
                 os.environ[k] = v
 
 
+def _no_reports(folder: object) -> dict:
+    """The field check off, with no settings and no panels of the machine."""
+    return {
+        'SESSION_WORKFLOW_REPORT_FORM': '0',
+        'READER_REPORTS_FILE': None,
+        'CLAUDE_CONFIG_DIR': str(folder),
+        'XDG_DATA_HOME': str(folder),
+    }
+
+
 @contextlib.contextmanager
 def _fresh_state(mode: str | None = 'on'):
     with (
         tempfile.TemporaryDirectory() as tmp,
-        _env(**{gate.STATE_DIR_ENV: tmp, gate.GATE: mode, 'CLAUDE_PLUGIN_DATA': None}),
+        _env(
+            **{gate.STATE_DIR_ENV: tmp, gate.GATE: mode, 'CLAUDE_PLUGIN_DATA': None},
+            **_no_reports(tmp),
+        ),
     ):
         yield Path(tmp)
 
@@ -253,9 +266,11 @@ def test_an_ask_is_marked_advised_only_after_the_advice_was_written():
 def _child_env(state_dir: Path, mode: str | None) -> dict:
     """The child sees a Windows console: stdout encoded as cp1252, no UTF-8 mode."""
     drop = {'PYTHONUTF8', gate.GATE, gate.STATE_DIR_ENV, 'CLAUDE_PLUGIN_DATA'}
+    drop.add('READER_REPORTS_FILE')
     env = {k: v for k, v in os.environ.items() if k not in drop}
     env['PYTHONIOENCODING'] = 'cp1252'
     env[gate.STATE_DIR_ENV] = str(state_dir)
+    env.update({k: v for k, v in _no_reports(state_dir).items() if v is not None})
     if mode is not None:
         env[gate.GATE] = mode
     return env
