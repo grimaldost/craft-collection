@@ -1686,7 +1686,7 @@ def _source(args: argparse.Namespace, settings: dict) -> str:
                 _check_left(args.name, panel, source)
             panel['history'].append({'source': old, 'reason': reason, 'by': by, 'at': _now()})
         elif reason is not None:
-            raise PanelError('--reason is why a register is left, and none is')
+            raise PanelError('--reason says why a register is left, and this leaves no register')
         panel['source'] = source
     shows = f'shows {place}' if source else 'keeps its own questions again'
     return '\n'.join([f'source {args.name}: the panel {shows}', *page])
