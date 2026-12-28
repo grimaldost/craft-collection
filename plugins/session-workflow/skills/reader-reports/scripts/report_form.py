@@ -546,22 +546,36 @@ def questions_missing(text: str, questions: list[str]) -> list[str]:
     missing = set()
     for question in sorted(set(questions), key=lambda each: len(_words(each)), reverse=True):
         places = _places(text, question)
-        if all(any(set(at) < set(other) for other in taken) for at in places):
+        if all(any(_inside(at, other) for other in taken) for at in places):
             missing.add(question)
         taken += places
     return [question for question in questions if question in missing]
 
 
+def _inside(a: range, b: range) -> bool:
+    return len(a) < len(b) and b.start <= a.start and a.stop <= b.stop
+
+
+@functools.lru_cache(maxsize=1)  # one register is read for all the questions of a panel
+def _said(text: str) -> tuple[tuple[_Word, ...], dict[str, list[int]]]:
+    """The words of `text`, and where each one is."""
+    said = tuple(word for part in re.split(r'\n\s*\n', text) for word in _words(part))
+    where: dict[str, list[int]] = {}
+    for at, word in enumerate(said):
+        where.setdefault(word.text, []).append(at)
+    return said, where
+
+
 def _places(text: str, question: str) -> list[range]:
     """Where `text` has the words of `question`, by their number in it."""
     asked = _words(question)
-    said = [word for part in re.split(r'\n\s*\n', text) for word in _words(part)]
     if not asked:
         return []
+    said, where = _said(text)
     return [
         range(at, at + len(asked))
-        for at in range(len(said) - len(asked) + 1)
-        for found in [tuple(said[at : at + len(asked)])]
+        for at in where.get(asked[0].text, ())
+        for found in [said[at : at + len(asked)]]
         if _one_question(asked, found) and found[-1].asks >= asked[-1].asks
     ]
 

@@ -849,6 +849,24 @@ def test_the_questions_a_text_lacks_when_one_is_inside_another():
         assert rf.questions_missing(text, questions) == missing, (text, questions)
 
 
+def test_many_questions_cost_about_what_one_does():
+    questions = [f'Should part {number} go to the new bucket?' for number in range(40)]
+    lines = [f'- Line {number}: the nightly job of the old index is slow.' for number in range(960)]
+
+    def best(asked: list[str]) -> float:
+        times = []
+        for _ in range(3):
+            # A line that changes, so that no run finds its answer kept by the one before.
+            text = '\n\n'.join([*lines, *questions, f'- Run {time.perf_counter_ns()}'])
+            start = time.perf_counter()
+            assert rf.questions_missing(text, asked) == []
+            times.append(time.perf_counter() - start)
+        return min(times)
+
+    many, one = best(questions), best(questions[:1])
+    assert many < 10 * one, f'{many / one:.1f} times'
+
+
 def test_a_title_that_a_mark_opens_before_and_closes_after():
     for item, title in (
         (f'*{ASKED}*', ASKED),

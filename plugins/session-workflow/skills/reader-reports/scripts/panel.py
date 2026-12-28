@@ -938,19 +938,25 @@ def _parts_of(heading: str, mark: str | None) -> set[str]:
     }
 
 
+def _missing_in(source: str, panel: dict) -> list[str]:
+    """The questions of the panel, whatever their state, that the text `source` lacks."""
+    return report_form.questions_missing(
+        source, [q['question']['name'] for q in panel['questions']]
+    )
+
+
 def _on_page(panel: dict, source: str | None) -> list[dict]:
     """The questions of the panel without those that moved and are in the text `source` of the
     register it shows: the one they moved to, whatever their words are there now, or another
     that has them."""
     if source is None:
         return panel['questions']
-    moved = [q for q in panel['questions'] if q['moved'] is not None]
-    lacks = report_form.questions_missing(source, [q['question']['name'] for q in moved])
+    lacks = _missing_in(source, panel)
     shown = _key(panel['source'])
     return [
         q
         for q in panel['questions']
-        if q['moved'] is None or (_key(q['moved']) != shown and q['question']['name'] in lacks)
+        if q['moved'] is None or (q['question']['name'] in lacks and _key(q['moved']) != shown)
     ]
 
 
@@ -1679,7 +1685,7 @@ def _move(name: str, panel: dict, source: str, place: str, by: str) -> None:
     """Close every open question as moved to the register `source`, which has to have each."""
     text = _input(source)
     waiting = _open_questions(panel)
-    names = report_form.questions_missing(text, [q['question']['name'] for q in waiting])
+    names = _missing_in(text, panel)
     lacks = [q for q in waiting if q['question']['name'] in names]
     if lacks:
         raise RefusedError(

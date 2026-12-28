@@ -1711,6 +1711,49 @@ def test_a_moved_question_inside_a_longer_one_of_the_next_register_is_listed():
         assert page.count(SHORTER) == 1 and 'Withdrawn, no need of you' not in page
 
 
+def close_longer(h: Home, state: str) -> None:
+    """Close question 1 of the panel, for good."""
+    if state == 'answered':
+        ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'WORDS'), '--by', 'x')
+    else:
+        ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'x')
+
+
+def test_a_question_inside_a_longer_one_already_closed_is_not_moved():
+    for state in ('answered', 'withdrawn'):
+        with home() as h:
+            h.open()
+            h.ask(name=LONGER)
+            h.ask(name=SHORTER)
+            close_longer(h, state)
+            before = (h.root / 'pilot/panel.json').read_bytes()
+            register = write(h.project / 'r.md', f'## What you already decided\n\n- {LONGER}\n')
+            err = refused(1, 'source', 'pilot', register, '--moved', '--by', 'x')
+            assert f'- 2. {SHORTER}\n' in err and LONGER not in err, err
+            assert (h.root / 'pilot/panel.json').read_bytes() == before
+            write(register, f'## Waiting for you\n\n- {SHORTER}\n')
+            code, _, err = run('source', 'pilot', register, '--moved', '--by', 'x')
+            assert (code, err) == (0, ''), 'the closed one need not be there'
+
+
+def test_a_moved_question_inside_a_longer_one_already_closed_is_listed():
+    for state in ('answered', 'withdrawn'):
+        with home() as h:
+            h.open()
+            h.ask(name=LONGER)
+            h.ask(name=SHORTER)
+            close_longer(h, state)
+            first = waiting_in(h, 'first.md', SHORTER)
+            ok('source', 'pilot', first, '--moved', '--by', 'x')
+            second = waiting_in(h, 'second.md', LONGER)
+            ok('source', 'pilot', second, '--reason', 'dropped', '--by', 'x')
+            page, _ = rendered(h)
+            assert SHORTER in page, 'it is nowhere on the page'
+            decided = part(page, 'What you already decided')
+            withdrawn = decided.split('Withdrawn, no need of you')[1]
+            assert_in_order(withdrawn, SHORTER, f'moved to {first}')
+
+
 def test_a_register_is_not_left_for_a_file_without_its_questions():
     with home() as h:
         waiting = '## Waiting for you\n\n- **Q1** Publish the release?\n- Q2 Delete it?\n'
