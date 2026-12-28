@@ -351,7 +351,7 @@ def test_the_new_decision_of_the_style_example_is_seen():
     with rig() as r:
         r.stop(example)
         r.notice()
-        assert title in _asks_named(r.stop(PLAIN_END))
+        assert _asks_named(r.stop(PLAIN_END)) == [title]
 
 
 # --------------------------------------------------------------- the short form
@@ -728,16 +728,15 @@ def test_what_left_the_list_outlives_the_cap_on_events():
 
 
 def test_after_a_day_without_the_owner_every_ask_is_owed_a_line():
-    for ended_by in ('notice', 'owner'):
-        with rig() as r:
-            r.owner('start')
-            r.stop(ASK)
-            assert r.stop(SHORT) == ''
-            r.pass_hours(25)
-            getattr(r, ended_by)()
-            advice = r.stop(PLAIN_END)
-            assert _asks_named(advice) == [ASK], ended_by
-            assert all(f'{label} (' in advice for label in ('Still open', 'Answered', 'Withdrawn'))
+    with rig() as r:
+        r.owner('start')
+        r.stop(ASK)
+        assert r.stop(SHORT) == ''
+        r.pass_hours(25)
+        r.notice()  # an owner's prompt would start a round, with or without the day
+        advice = r.stop(PLAIN_END)
+        assert _asks_named(advice) == [ASK], advice
+        assert all(f'{label} (' in advice for label in ('Still open', 'Answered', 'Withdrawn'))
 
 
 def test_after_a_gap_progress_about_the_subject_is_not_the_full_text():

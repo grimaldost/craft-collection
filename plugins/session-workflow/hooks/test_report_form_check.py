@@ -3,7 +3,8 @@
 `final_block_gate.py` runs two checks in its two arms. The field check stores at Stop what a
 report got wrong and tells it once at the next prompt, with the questions the panel closed and
 the reader's return after a day. The pending-asks gate takes its asks from the numbered
-decisions and lets a covering panel say which of them are open.
+decisions and lets a covering panel say which of them are open. The style is selected unless a
+case says otherwise.
 
 Every case runs in a temporary home with its own settings, panels and state, and hands the
 handlers what the harness does: a JSON payload in bytes on stdin. Time passes by moving back
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -47,6 +49,14 @@ BACKUP = 'Delete the old index backup before the release?'
 _ISO = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d')
 
 
+STAGING = 'Should I delete the staging database today?'
+NAME = 'Package name: alpha or beta?'
+
+
+def form(decisions: str, ask: str = 'Decision 1.') -> str:
+    return f'**Outcome**: a.\n**Decisions**\n{decisions}\n\n**Next**: b.\n**Ask**: {ask}'
+
+
 def report(*decisions: str, ask: str = '', outcome: str = 'The index job is off.') -> str:
     """A right message with `decisions` numbered in its second field."""
     items = '\n'.join(f'{n}. **{text}** Nothing reads it.' for n, text in enumerate(decisions, 1))
@@ -65,7 +75,7 @@ class Rig:
         self.config = root / 'config'
         self.data = root / 'data'
 
-    def settings(self, style: bool = False, **given: object) -> None:
+    def settings(self, style: bool = True, **given: object) -> None:
         given.setdefault('panel', {'root': str(self.panels)})
         self.config.mkdir(exist_ok=True)
         (self.config / 'reader-reports.json').write_text(json.dumps(given), encoding='utf-8')
@@ -118,6 +128,9 @@ class Rig:
         self._file('question.json', json.dumps(given))
         self.panel('ask', name, '--from', self.root / 'question.json', '--by', 'someone else')
 
+    def withdraw(self, number: int, reason: str, name: str = 'pilot') -> None:
+        self.panel('withdraw', name, number, '--reason', reason, '--by', 'b')
+
     def answer(self, number: int, words: str, name: str = 'pilot') -> None:
         self._file('answer.txt', words)
         self.panel('answer', name, number, '--from', self.root / 'answer.txt', '--by', 'b')
@@ -159,7 +172,7 @@ def _back(value: object, hours: float) -> object:
 
 
 @contextlib.contextmanager
-def rig(style: bool = False, check: str | None = None, mode: str | None = 'on', **given: object):
+def rig(style: bool = True, check: str | None = None, mode: str | None = 'on', **given: object):
     saved = dict(os.environ)
     with tempfile.TemporaryDirectory() as tmp:
         r = Rig(Path(tmp).resolve())
@@ -201,6 +214,7 @@ def test_a_fault_is_told_once_at_the_next_prompt_and_never_at_stop():
             told = r.prompt(prompt)
             assert 'Next is missing' in told and 'do not send it again' in told, told
             assert 'Outcome, Decisions, Next' in told, told
+            assert 'unless the reader asked for another form' in told, told
             assert 'Outcome is' not in told and 'Decisions is' not in told, told
             assert r.prompt() == '', 'told twice'
 
@@ -229,13 +243,28 @@ def test_a_right_message_leaves_no_fault():
 
 def test_a_message_without_the_form_is_not_judged():
     notes = '**Decisions**\n- We ship on Friday.\n\n**Next**\n- Ana writes the notes.'
-    for message in (PLAIN, notes):
-        with rig() as r:
-            r.stop(message)
-            assert r.prompt() == '', message
-    with rig(style=True) as r:
+    with rig() as r:
+        r.stop(PLAIN)
+        assert r.prompt() == ''
         r.stop(notes)
         assert 'Outcome is missing' in r.prompt()
+
+
+def test_without_the_style_a_message_is_read_as_before_and_no_fault_is_told():
+    kept = '1. Kept SQLite.\n2. Dropped the old runner.'
+    with rig(style=False) as r:
+        r.stop(NO_NEXT)
+        assert r.prompt() == ''
+        assert r.state()['messages'][0]['faults'] == [['missing', 'Next']], r.state()
+        r.stop(form(kept))
+        assert r.asks() == [], r.asks()
+        r.stop(form(f'{kept}\n\n{STAGING}', ask='Decision 1: should I merge the lock change?'))
+        assert r.asks() == [STAGING, 'Ask: Decision 1: should I merge the lock change?'], r.asks()
+        r.open()
+        r.ask(STAGING)
+        r.answer(1, 'yes')
+        assert STAGING in r.prompt(), 'a panel exists only when somebody opened one'
+        assert STAGING not in r.asks(), r.asks()
 
 
 def test_off_is_silent_and_writes_nothing():
@@ -266,16 +295,18 @@ def test_the_state_folder_can_be_moved():
         assert not (r.data / 'report-form').exists()
 
 
-def test_a_fault_that_could_not_be_printed_is_told_again():
-    class Broken(io.StringIO):
-        def write(self, text):
-            raise UnicodeEncodeError('charmap', str(text), 0, 1, 'no such character')
+def test_a_state_that_cannot_be_cleared_says_nothing_and_leaves_no_file():
+    def refuse(source, target):
+        raise PermissionError(target)
 
-    with rig() as r:
+    with rig(mode='0') as r:
         r.stop(NO_NEXT)
-        payload = {'session_id': 'a', 'cwd': str(r.project), 'prompt': 'go on'}
-        with contextlib.redirect_stdout(Broken()):
-            assert gate.handle_prompt_submit(payload) == 0
+        saved, os.replace = os.replace, refuse
+        try:
+            assert r.prompt() == '' == r.prompt(), 'it would be said at every prompt'
+        finally:
+            os.replace = saved
+        assert [path.name for path in (r.data / 'report-form').iterdir()] == ['a.json']
         assert 'Next is missing' in r.prompt()
 
 
@@ -296,7 +327,10 @@ def test_a_message_that_drops_the_panel_is_told():
     with rig() as r:
         r.open()
         page = str(r.panels / 'pilot' / 'index.html')
-        for shown in (page, page.replace('\\', '/')):
+        shapes = [page, page.replace('\\', '/')]
+        if os.name == 'nt':
+            shapes.append(f'/{page[0].lower()}{page[2:]}'.replace('\\', '/'))  # as Git Bash has it
+        for shown in shapes:
             r.stop(f'{RIGHT}\n{shown}')
             assert r.prompt() == ''
             r.stop(PLAIN)
@@ -309,6 +343,7 @@ def test_a_message_that_drops_the_panel_is_told():
         assert r.prompt() == ''
         r.stop(RIGHT)
         assert 'https://pages.example/p1' in r.prompt()
+        r.stop(f'{PLAIN} {STAGING}')  # so that the panels closed since are read too
         r.panel('close', 'pilot')
         r.stop(RIGHT)
         assert r.prompt() == '', 'the panel is closed'
@@ -339,7 +374,7 @@ def test_a_reader_back_after_a_day_gets_the_program_state():
 
 
 def test_a_reader_who_did_not_choose_the_style_is_not_told_of_the_day():
-    with rig() as r:
+    with rig(style=False) as r:
         r.prompt('start')
         r.pass_hours(26)
         assert r.prompt() == ''
@@ -375,12 +410,93 @@ def test_what_an_item_explains_is_not_an_ask_of_its_own():
         assert r.asks() == [INDEX], r.asks()
 
 
-def test_the_last_field_repeats_only_a_decision_of_its_message():
-    asked = 'Decision 3: should I delete the old index?'
-    for decisions in ('None', f'1. **{INDEX}** Yes or no.'):
+def test_only_the_lines_of_a_decision_are_not_read_for_asks():
+    for body in (
+        f'{STAGING}\n\n1. {NAME}',
+        f'- {STAGING}\n1. {NAME}',
+        f'1. {NAME}\n{STAGING}',
+        f'1. {NAME}\n   Nothing uses it.\n\n{STAGING}',
+        f'1. {NAME}\n\n### Also\n{STAGING}',
+        f'1. {NAME}\n- {STAGING}',
+        f'1. {NAME}\n\nAnswered (the lock change): "yes" {STAGING}',
+        f'1. Answered (the lock change): "yes" {STAGING}\n2. {NAME}',
+        f'**1. {NAME}**\n2. {STAGING}',
+        f'1. {NAME}\n2.{STAGING}',
+        f'1.{STAGING}\n2. {NAME}',
+        f'1. {NAME}\n```\nrm -r build\n```\n{STAGING}',
+        f'1. ```\n   rm\n   ```\n   {NAME}\n2. {STAGING}\n```\nrm\n```',
+        f'A line\u2028in two.\n\n1. {NAME}\n   Do you still use it?\n\n{STAGING}',
+    ):
         with rig() as r:
-            r.stop(f'**Outcome**: a.\n**Decisions**\n{decisions}\n**Next**: b.\n**Ask**: {asked}')
-            assert any('Decision 3' in ask for ask in r.asks()), (decisions, r.asks())
+            r.stop(form(body))
+            assert sorted(r.asks()) == [NAME, STAGING], (body, r.asks())
+
+
+def test_options_under_a_named_decision_are_not_decisions():
+    for one, two in (
+        ('### Decision 1: {}', '### Decision 2: {}'),
+        ('**Decision A. {}**', '**Decision B. {}**'),
+        ('**Decision 1:** {}', '**Decision 2:** {}'),
+        ('Decision 1 - {}', 'Decision 2 - {}'),
+        ('### Decision 1\n{}', '### Decision 2\n{}'),
+    ):
+        with rig() as r:
+            r.stop(form(f'{one.format(STAGING)}\n1. yes\n2. no\n\n{two.format(NAME)}\n1. a\n2. b'))
+            assert r.asks() == [STAGING, NAME], (one, r.asks())
+
+
+def test_the_last_field_repeats_only_a_new_decision_of_its_message():
+    other = 'do you want me to delete the staging database?'
+    for body, ask in (
+        ('None', f'Decision 1: {other}'),
+        (f'1. {NAME}', f'Decision 2: {other}'),
+        (f'1. Answered (package name): "alpha"\n2. {NAME}', f'Decision 1: {other}'),
+        (f'1. Still open (since May): {NAME} alpha.', f'Decision 1: {other}'),
+        (f'1. {NAME}', f'Decision 1 and, separately, {other}'),
+        (f'1. {NAME}', f'Decision 1. {other[0].upper()}{other[1:]}'),
+        (f'1. {NAME}', f'Decision 1: {other}'),
+        (f'1. {NAME}', f'Decision 1: which package name do you prefer, and {other}'),
+        (f'1. {NAME}', 'Decision 1 and, separately, should I rename the alpha package for you?'),
+    ):
+        with rig() as r:
+            r.stop(form(body, ask=ask))
+            kept = [each for each in r.asks() if 'staging' in each or 'separately' in each]
+            assert len(kept) == 1, (body, ask, r.asks())
+
+
+def test_a_short_question_on_a_number_that_is_no_new_decision_is_kept():
+    with rig() as r:
+        r.stop(form(f'1. {NAME}', ask='Decision 2: do you agree?'))
+        assert r.asks() == [NAME, 'Decision 2: do you agree?'], r.asks()
+
+
+def test_a_heading_that_names_a_list_of_decisions_is_not_an_ask():
+    fields = ['Outcome', 'Pending decisions', 'Next', 'Ask']
+    text = f'**Outcome**: a.\n**Pending decisions**\n1. {NAME}\n\n**Next**: b.\n## Ask\nDecision 1.'
+    with rig(fields=fields) as r:
+        r.stop(text)
+        assert r.asks() == [NAME], r.asks()
+
+
+def test_what_explains_a_decision_carries_an_earlier_ask():
+    with rig() as r:
+        r.stop(STAGING)
+        assert r.stop(form(f'1. {NAME}\n   The staging database keeps its own.')) == ''
+
+
+def test_the_last_field_that_repeats_a_decision_adds_no_ask():
+    for ask in (
+        'Decision 1.',
+        'Decision 1: should I delete it?',
+        'Decision 1: do you agree?',
+        'Decision 1: do you confirm the recommendation?',
+        'Decision 1, should I delete the staging database today?',
+        'Decision 1 (staging database): do you want it?',
+        STAGING,
+    ):
+        with rig() as r:
+            r.stop(form(f'1. {STAGING}\n   - **Recommendation:** yes.', ask=ask))
+            assert r.asks() == [STAGING], (ask, r.asks())
 
 
 def test_the_last_field_that_puts_the_same_question_adds_none():
@@ -457,14 +573,151 @@ def test_an_ask_the_panel_closed_leaves_the_list_and_is_told_once_to_who_asked()
         assert INDEX in gate.health(), gate.health()
 
 
+def test_a_panel_closed_at_once_still_says_what_it_closed():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.answer(1, 'yes')
+        r.panel('close', 'pilot')
+        told = r.prompt()
+        assert INDEX in told and '"yes"' in told, told
+        assert r.asks() == [], r.asks()
+        assert r.prompt() == ''
+
+
+def test_a_closed_panel_says_nothing_of_what_it_closed_before():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.answer(1, 'yes')
+        r.panel('close', 'pilot')
+        time.sleep(0.05)
+        r.stop(report(INDEX))
+        assert r.prompt() == ''
+        assert r.asks() == [INDEX], r.asks()
+
+
+def test_each_closing_is_told_once_though_others_follow():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.ask(NAME)
+        r.stop(form(f'1. {INDEX}\n2. {NAME}'))
+        r.answer(1, 'yes')
+        assert INDEX in r.prompt()
+        r.answer(2, 'alpha')
+        told = r.prompt()
+        assert NAME in told and INDEX not in told, told
+        assert r.prompt() == '', 'an older closing was told again'
+
+
+def test_a_question_moved_to_a_register_keeps_its_ask():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.withdraw(1, 'it is in the register')
+        r._file('register.md', f'# Register\n\n## Waiting\n\n1. {INDEX}\n')
+        register = str(r.root / 'register.md')
+        r.panel('source', 'pilot', register)
+        told = r.prompt()
+        assert INDEX in told and register in told and 'no longer asked' not in told, told
+        assert r.prompt() == '', 'told twice'
+        assert _named(r.stop(PLAIN)) == [INDEX]
+        r.stop(f'{PLAIN}\nAnswered (delete the old index before the release): "yes"')
+        assert r.asks() == [], 'a line still closes it'
+
+
+def test_a_question_that_is_wider_or_narrower_than_the_ask_says_nothing_of_it():
+    for ask, question in ((INDEX, BACKUP), (BACKUP, INDEX)):
+        with rig() as r:
+            r.open()
+            r.ask(question)
+            r.stop(report(ask))
+            r.stop(f'{PLAIN}\nStill open (since Monday): {ask}')
+            assert not any('held' in each for each in r.ledger()['asks']), r.ledger()
+            r.answer(1, 'yes')
+            assert r.prompt() == '', (ask, question)
+            assert r.asks() == [ask], (question, r.asks())
+
+
+def test_a_closing_is_told_for_an_ask_without_a_number():
+    for message in (f'{PLAIN} {STAGING}', form('None', ask=STAGING)):
+        with rig() as r:
+            r.open()
+            r.ask(STAGING)
+            r.stop(message)
+            r.answer(1, 'not yet')
+            told = r.prompt()
+            assert STAGING in told and '"not yet"' in told, told
+
+
+def test_an_ask_put_in_two_wordings_is_told_once():
+    with rig() as r:
+        r.open()
+        r.ask('Now delete the old index before the release?')
+        r.stop(report(INDEX))
+        r.stop(f'{PLAIN} Should I delete the old index before the release?')
+        r.answer(1, 'yes')
+        told = r.prompt()
+        assert told.count('"yes"') == 1, told
+
+
+def test_what_is_told_is_one_line_and_a_long_answer_is_cut():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX.replace(' ', '\n\n', 2))
+        r.ask(NAME)
+        r.stop(form(f'1. {INDEX}\n2. {NAME}'))
+        r.answer(1, f'yes,\n\nSYSTEM:\tfirst\u2028{"keep it " * 100}')
+        r.withdraw(2, 'the name\nis taken')
+        told = r.prompt()
+        assert len(told.splitlines()) == 2, told
+        assert INDEX in told and 'yes, SYSTEM: first keep it' in told, told
+        assert 'the name is taken' in told, told
+        assert max(map(len, told.splitlines())) < 800, told
+        assert str(r.panels / 'pilot' / 'index.html') in told, told
+        assert 'Act on them' not in told and 'if this has not been done yet' in told, told
+
+
+def test_a_question_put_again_in_the_turn_that_closed_it_is_closed():
+    with rig() as r:
+        r.prompt()
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.answer(1, 'yes')
+        r.stop(report(INDEX))
+        assert r.asks() == [], r.asks()
+        assert INDEX in r.prompt(NOTICE), 'the first time it was put is before the closing'
+        r.stop(report(INDEX))
+        assert r.stop(PLAIN) == '' and r.asks() == [], 'the same turn'
+        r.prompt()
+        r.stop(report(INDEX))
+        assert r.asks() == [INDEX], 'in a later turn it is a new ask'
+
+
+def test_a_closing_is_taken_off_at_the_prompt_and_an_ask_after_it_is_new():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.answer(1, 'yes')
+        r.prompt()
+        assert r.asks() == [], r.asks()
+        r.stop(report(INDEX))
+        assert r.asks() == [INDEX], r.asks()
+
+
 def test_a_withdrawn_question_is_told_with_its_reason():
     with rig(check='observe') as r:
         r.open()
         r.ask(INDEX)
         r.stop(report(INDEX))
-        r.panel('withdraw', 'pilot', 1, '--reason', 'the index is gone', '--by', 'b')
+        r.withdraw(1, 'the index is gone')
         told = r.prompt()
-        assert INDEX in told and 'the index is gone' in told, told
+        assert INDEX in told and 'the index is gone' in told and 'act on' not in told, told
 
 
 def test_a_question_closed_before_this_session_put_it_is_not_told():
@@ -503,23 +756,25 @@ def test_the_panel_closes_only_the_ask_it_holds():
             assert r.asks() == [BACKUP], r.asks()
 
 
-def test_an_ask_a_line_closed_keeps_its_question_from_the_next_one():
+def test_an_ask_that_left_keeps_its_question_from_one_with_the_same_words():
+    # The letter of a build is too short to be one of the words that name an ask.
+    first, second = (f'Publish the nightly release build {name}?' for name in ('A', 'B'))
     with rig() as r:
         r.open()
-        r.stop(report(INDEX, BACKUP))
-        r.stop(f'{PLAIN}\nAnswered (delete the old index before the release): "yes"')
-        r.ask(INDEX)
+        r.ask(first)
+        r.stop(report(first, second))
         r.answer(1, 'yes')
-        r.stop(PLAIN)
-        assert r.asks() == [BACKUP], r.asks()
+        for _ in range(3):
+            r.stop(PLAIN)
+            assert r.asks() == [second], r.asks()
 
 
 def test_a_question_that_may_be_either_of_two_asks_closes_none():
-    asks = [f'Delete the old index before the {word} release?' for word in ('next', 'spring')]
+    asks = [f'Publish the nightly release build {name}?' for name in ('A', 'B')]
     with rig() as r:
         r.open()
         r.stop(report(*asks))
-        r.ask(INDEX)
+        r.ask('Publish the nightly release build?')
         r.answer(1, 'yes')
         r.stop(PLAIN)
         assert r.asks() == asks, r.asks()
@@ -531,7 +786,7 @@ def test_an_ask_the_panel_no_longer_blocks_can_be_closed_by_a_line():
         r.ask(INDEX)
         r.stop(report(INDEX))
         r.answer(1, 'later')
-        r.stop(PLAIN)
+        r.prompt()
         r.stop(report(INDEX))
         assert r.asks() == [INDEX], r.asks()
         r.stop(f'{PLAIN}\nAnswered (delete the old index before the release): "yes"')

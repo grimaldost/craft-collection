@@ -202,14 +202,15 @@ def _scan(settings: dict) -> tuple[list[tuple[Path, dict]], list[str]]:
     return sorted(found, key=lambda each: _born(each[0])), lost
 
 
-def covering(cwd: str | os.PathLike, settings: dict) -> list[dict]:
-    """The open panels that cover `cwd`, oldest first: panel.json plus `name` and `dir`."""
+def covering(cwd: str | os.PathLike, settings: dict, since: float | None = None) -> list[dict]:
+    """The open panels that cover `cwd`, oldest first: panel.json plus `name` and `dir`. With
+    `since`, an instant, also the closed ones written after it."""
     try:
         here = _key(cwd)
         return [
             {**panel, 'name': folder.name, 'dir': str(folder)}
             for folder, panel in _scan(settings)[0]
-            if not panel['closed']
+            if (not panel['closed'] or (since is not None and _written(folder) >= since))
             and any(
                 here == key or here.startswith(os.path.join(key, ''))
                 for key in map(_key, panel['folders'])
@@ -217,6 +218,10 @@ def covering(cwd: str | os.PathLike, settings: dict) -> list[dict]:
         ]
     except Exception:  # a hook asks: no answer is better than a traceback
         return []
+
+
+def _written(folder: Path) -> float:
+    return (folder / 'panel.json').stat().st_mtime
 
 
 def unreadable(settings: dict) -> list[str]:
