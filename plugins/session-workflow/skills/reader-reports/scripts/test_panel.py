@@ -1642,6 +1642,75 @@ def test_the_decided_part_is_not_missing_when_an_answer_is_listed():
         assert 'What you already decided' not in foot, foot
 
 
+SHORTER = 'Delete the index?'
+LONGER = 'Before the release, should we delete the index?'
+
+
+def waiting_in(h: Home, name: str, *questions: str) -> Path:
+    """A register with these questions in the part that waits."""
+    items = ''.join(f'- {each}\n' for each in questions)
+    return write(h.project / name, f'## Waiting for you\n\n{items}')
+
+
+def test_a_question_inside_a_longer_one_of_the_panel_is_not_moved_with_it():
+    for asked in ((SHORTER, LONGER), (LONGER, SHORTER)):
+        for there in ((SHORTER, LONGER), (LONGER, SHORTER)):
+            with home() as h:
+                h.open()
+                for name in asked:
+                    h.ask(name=name)
+                before = (h.root / 'pilot/panel.json').read_bytes()
+                register = waiting_in(h, 'r.md', LONGER)
+                err = refused(1, 'source', 'pilot', register, '--moved', '--by', 'x')
+                assert f'- {asked.index(SHORTER) + 1}. {SHORTER}\n' in err, err
+                assert LONGER not in err, err
+                assert (h.root / 'pilot/panel.json').read_bytes() == before
+                waiting_in(h, 'r.md', *there)
+                code, _, err = run('source', 'pilot', register, '--moved', '--by', 'x')
+                assert (code, err) == (0, ''), (asked, there, err)
+
+
+def test_a_question_inside_a_longer_one_the_panel_does_not_have_is_found():
+    with home() as h:
+        h.open()
+        h.ask(name=SHORTER)
+        register = waiting_in(h, 'r.md', LONGER)
+        code, _, err = run('source', 'pilot', register, '--moved', '--by', 'x')
+        assert (code, err) == (0, ''), err
+
+
+def test_a_register_is_not_left_with_a_question_inside_a_longer_one():
+    with home() as h:
+        first = waiting_in(h, 'first.md', SHORTER, LONGER)
+        h.open('pilot', '--source', str(first))
+        second = waiting_in(h, 'second.md', LONGER)
+        err = refused(1, 'source', 'pilot', second)
+        assert f'- {SHORTER}\n' in err and LONGER not in err, err
+        assert h.panel()['source'] == str(first)
+        waiting_in(h, 'second.md', LONGER, SHORTER)
+        ok('source', 'pilot', second)
+        assert h.panel()['source'] == str(second)
+
+
+def test_a_moved_question_inside_a_longer_one_of_the_next_register_is_listed():
+    with home() as h:
+        h.open()
+        h.ask(name=SHORTER)
+        h.ask(name=LONGER)
+        first = waiting_in(h, 'first.md', SHORTER, LONGER)
+        ok('source', 'pilot', first, '--moved', '--by', 'x')
+        second = waiting_in(h, 'second.md', LONGER)
+        ok('source', 'pilot', second, '--reason', 'dropped', '--by', 'x')
+        page, _ = rendered(h)
+        assert SHORTER in page, 'it is nowhere on the page'
+        withdrawn = part(page, 'What you already decided').split('Withdrawn, no need of you')[1]
+        assert_in_order(withdrawn, SHORTER, f'moved to {first}')
+        assert page.count(LONGER) == 1, page.count(LONGER)
+        waiting_in(h, 'second.md', LONGER, SHORTER)
+        page, _ = rendered(h)
+        assert page.count(SHORTER) == 1 and 'Withdrawn, no need of you' not in page
+
+
 def test_a_register_is_not_left_for_a_file_without_its_questions():
     with home() as h:
         waiting = '## Waiting for you\n\n- **Q1** Publish the release?\n- Q2 Delete it?\n'
@@ -1760,6 +1829,20 @@ def test_a_register_in_a_worktree_is_recorded_by_its_place_in_the_main_checkout(
         assert 'worktree' not in err and 'known to wait' in err, err
         assert h.panel()['source'] == str(kept)
         assert str(only) in run('open', 'b', *args[2:], '--also', '--source', only)[2]
+
+
+def test_a_refused_move_says_that_the_file_read_is_the_one_of_the_main_checkout():
+    said = 'its place in the main checkout, not in the worktree'
+    with home() as h:
+        main, linked = linked_worktree(h)
+        h.open()
+        h.ask(name='ONE?')
+        kept = write(main / 'docs/r.md', '## Now\n\nR-NOW\n')
+        copy = write(linked / 'docs/r.md', '## Waiting for you\n\n- ONE?\n')
+        err = refused(1, 'source', 'pilot', copy, '--moved', '--by', 'x')
+        assert '- 1. ONE?\n' in err and f'{kept} ({said})' in err, err
+        err = refused(1, 'source', 'pilot', kept, '--moved', '--by', 'x')
+        assert str(kept) in err and 'worktree' not in err, err
 
 
 def test_a_register_that_is_gone_names_the_command_that_points_to_its_new_place():

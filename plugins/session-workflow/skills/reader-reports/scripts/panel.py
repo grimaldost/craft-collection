@@ -942,15 +942,15 @@ def _on_page(panel: dict, source: str | None) -> list[dict]:
     """The questions of the panel without those that moved and are in the text `source` of the
     register it shows: the one they moved to, whatever their words are there now, or another
     that has them."""
+    if source is None:
+        return panel['questions']
+    moved = [q for q in panel['questions'] if q['moved'] is not None]
+    lacks = report_form.questions_missing(source, [q['question']['name'] for q in moved])
+    shown = _key(panel['source'])
     return [
         q
         for q in panel['questions']
-        if source is None
-        or q['moved'] is None
-        or not (
-            _key(q['moved']) == _key(panel['source'])
-            or report_form.has_question(source, q['question']['name'])
-        )
+        if q['moved'] is None or (_key(q['moved']) != shown and q['question']['name'] in lacks)
     ]
 
 
@@ -1658,7 +1658,7 @@ def _check_left(name: str, panel: dict, source: str | None) -> None:
     asked = [each for lines in waiting for each in _asked_in(lines)]
     if source and asked:
         there = _input(source)
-        asked = [each for each in asked if not report_form.has_question(there, each)]
+        asked = report_form.questions_missing(there, asked)
     if asked:
         raise RefusedError(
             f'{panel["source"]} still has what waits for the reader:\n'
@@ -1675,14 +1675,15 @@ def _check_left(name: str, panel: dict, source: str | None) -> None:
         )
 
 
-def _move(name: str, panel: dict, source: str, by: str) -> None:
+def _move(name: str, panel: dict, source: str, place: str, by: str) -> None:
     """Close every open question as moved to the register `source`, which has to have each."""
     text = _input(source)
     waiting = _open_questions(panel)
-    lacks = [q for q in waiting if not report_form.has_question(text, q['question']['name'])]
+    names = report_form.questions_missing(text, [q['question']['name'] for q in waiting])
+    lacks = [q for q in waiting if q['question']['name'] in names]
     if lacks:
         raise RefusedError(
-            f'{source} does not have these questions in their words:\n'
+            f'{place} does not have these questions in their words:\n'
             + ''.join(f'- {q["n"]}. {_name_of(q)}\n' for q in lacks)
             + 'write each there first; one that is no longer asked: '
             f'withdraw {name} N --reason R --by WHO'
@@ -1712,7 +1713,7 @@ def _source(args: argparse.Namespace, settings: dict) -> str:
         if args.moved:
             if not waiting:
                 raise RefusedError(f'{args.name} has no open question to move')
-            _move(args.name, panel, source, by)
+            _move(args.name, panel, source, place, by)
         elif waiting:
             raise RefusedError(
                 f'{args.name} has open questions:\n'

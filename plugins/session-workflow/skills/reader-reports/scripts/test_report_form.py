@@ -828,6 +828,27 @@ def test_two_questions_that_look_alike():
     assert not rf.same_question(both, 'Should I merge [the change](c.md)? See it.')
 
 
+def test_the_questions_a_text_lacks_when_one_is_inside_another():
+    one = 'Delete the index?'
+    two = 'Should we delete the index?'
+    three = 'Before the release, should we delete the index?'
+    for text, questions, missing in (
+        (three, [one, three, two], [one, two]),
+        (three, [two, one, three], [two, one]),
+        (f'- {three}\n- {three}\n', [one, three], [one]),
+        (f'- {three}\n- {two}\n', [one, two, three], [one]),
+        (f'- {one}\n- {three}\n', [one, two, three], [two]),
+        (f'- {one}\n- {two}\n- {three}\n', [one, two, three], []),
+        (f'- {three}\n- {two}\n- {one}\n', [one, two, three], []),
+        (three, [one], []),
+        (one, [three, one], [three]),
+        (one, [one, one.upper()], []),  # the same words are not a longer question
+        ('Nothing.', [three, one], [three, one]),
+        (three, [], []),
+    ):
+        assert rf.questions_missing(text, questions) == missing, (text, questions)
+
+
 def test_a_title_that_a_mark_opens_before_and_closes_after():
     for item, title in (
         (f'*{ASKED}*', ASKED),

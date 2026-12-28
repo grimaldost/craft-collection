@@ -14,6 +14,7 @@ A library for the hook and the panel: nothing runs on import, and nothing here w
     as_read(text)                      a text as the reader sees it
     same_question(a, b)                whether two texts put one question, word for word
     has_question(text, question)       whether a text has the words of a question
+    questions_missing(text, questions) those of a list that a text lacks
 """
 
 from __future__ import annotations
@@ -535,13 +536,34 @@ def same_question(a: str, b: str) -> bool:
 def has_question(text: str, question: str) -> bool:
     """Whether `text` has the words of `question`, all and in order, whatever the lines. Its
     question mark counts: a longer question is another."""
+    return bool(_places(text, question))
+
+
+def questions_missing(text: str, questions: list[str]) -> list[str]:
+    """Those of `questions` that `text` lacks. Words that are part of a longer one of them do
+    not count for a shorter one."""
+    taken: list[range] = []
+    missing = set()
+    for question in sorted(set(questions), key=lambda each: len(_words(each)), reverse=True):
+        places = _places(text, question)
+        if all(any(set(at) < set(other) for other in taken) for at in places):
+            missing.add(question)
+        taken += places
+    return [question for question in questions if question in missing]
+
+
+def _places(text: str, question: str) -> list[range]:
+    """Where `text` has the words of `question`, by their number in it."""
     asked = _words(question)
     said = [word for part in re.split(r'\n\s*\n', text) for word in _words(part)]
-    return bool(asked) and any(
-        _one_question(asked, found) and found[-1].asks >= asked[-1].asks
+    if not asked:
+        return []
+    return [
+        range(at, at + len(asked))
         for at in range(len(said) - len(asked) + 1)
         for found in [tuple(said[at : at + len(asked)])]
-    )
+        if _one_question(asked, found) and found[-1].asks >= asked[-1].asks
+    ]
 
 
 def numbered_decisions(text: str, settings: dict) -> list[str]:

@@ -263,11 +263,12 @@ gives the command that points to its new place, and the old page stays. A source
 recorded by its place in the main checkout when it is there too; when it is not, the command warns that the
 panel stops when the worktree goes. A panel that kept questions before the register existed moves to it with
 `source FILE --moved`: each open question is written in the register first, and the command closes them all as
-moved to that file, so no session hears that its question was withdrawn. With one missing it closes none. While
-the panel shows that register, or another that has the question, a moved one is on the page in the text of the
-register and not among the withdrawn ones; otherwise it is there, with its reason. The answers already recorded
-stay on the page. With a source, `show` and the session-start line name the file instead of a count, and `close`
-checks no question.
+moved to that file, so no session hears that its question was withdrawn. With one missing it closes none, and
+words that are part of a longer question of the same panel do not count for a shorter one. While the panel
+shows that register, or another that has the question, a moved one is on the page in the text of the register
+and not among the withdrawn ones; otherwise it is there, with its reason. The answers already recorded stay on
+the page. With a source, `show` and the session-start line name the file instead of a count, and `close` checks
+no question.
 
 **The page** shows, in order: the title and when it was rendered; the first section of `panel.md`; the open
 questions in full, those with `blocks` first, then those with `risk`, then the oldest, one that was opened again
@@ -766,58 +767,58 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:598` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:386` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:372` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:599` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:373` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
-| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:278` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:693` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:468` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:410` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:726` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:420` | yes |
+| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:279` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:694` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:469` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:411` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:727` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:421` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:410` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:368` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:411` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:615` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:349` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:451` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:616` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:350` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:452` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:414` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:711` | yes |
-| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:306` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:712` | yes |
+| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:307` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
-| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:307` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:650` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:620` | yes |
-| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:427` | yes |
-| AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:295` | yes |
-| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:408` | yes |
-| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:389` | yes |
+| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:308` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:651` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:621` | yes |
+| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:428` | yes |
+| AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:296` | yes |
+| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
+| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:390` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:609` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:615` | yes |
-| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:396` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:610` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:616` | yes |
+| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:397` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
-| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:392` | yes |
-| AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:428` | yes |
-| AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
-| AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:398` | yes |
-| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:448` | yes |
-| AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
-| AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:407` | yes |
+| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
+| AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:429` | yes |
+| AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
+| AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:399` | yes |
+| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:449` | yes |
+| AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:394` | yes |
+| AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:408` | yes |
 | AM-24 | §1 | `docs/specs/2026-12-27-reader-reports.md:176` | yes |
-| AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:417` | yes |
-| AM-26 | §4 | `docs/specs/2026-12-27-reader-reports.md:496` | yes |
-| AM-27 | §5 | `docs/specs/2026-12-27-reader-reports.md:620` | yes |
-| AM-28 | §4 | `docs/specs/2026-12-27-reader-reports.md:529` | yes |
-| AM-29 | §5 | `docs/specs/2026-12-27-reader-reports.md:637` | yes |
+| AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:418` | yes |
+| AM-26 | §4 | `docs/specs/2026-12-27-reader-reports.md:497` | yes |
+| AM-27 | §5 | `docs/specs/2026-12-27-reader-reports.md:621` | yes |
+| AM-28 | §4 | `docs/specs/2026-12-27-reader-reports.md:530` | yes |
+| AM-29 | §5 | `docs/specs/2026-12-27-reader-reports.md:638` | yes |
 | AM-30 | §2 | `docs/specs/2026-12-27-reader-reports.md:266` | yes |
