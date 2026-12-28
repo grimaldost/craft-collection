@@ -9,7 +9,7 @@
     panel.py show [NAME]
     panel.py page NAME                after an edit of panel.md
     panel.py sent NAME IDENTIFIER LINK
-    panel.py source NAME FILE|none [--reason R --by WHO]
+    panel.py source NAME FILE|none [--reason R --by WHO | --moved --by WHO]
     panel.py close NAME
     panel.py session-start            the SessionStart hook: its payload on stdin
 
@@ -22,10 +22,12 @@ When only that fails the change is recorded, the exit is 0 and the line says why
 alone fails with it and leaves no panel.
 
 A folder has to exist, and one that another open panel covers needs --also. ask refuses a
-question with the words of an open one. `source NAME none` is refused while the register has
-a question that waits; --reason and --by, together, leave it there and keep the record. A
-register in a linked worktree is recorded by its place in the main checkout, when it is
-there too.
+question with the words of an open one. `source NAME FILE --moved` closes the open questions
+of the panel as moved to that register, where each has to be written first; without --moved
+they stop it. A register with a question that waits is not left, for none or for a file that
+does not have the question; --reason and --by, together, leave it all the same. Each register
+left is kept in the record. One in a linked worktree is recorded by its place in the main
+checkout, when it is there too.
 
 Exit 0 when done, 1 when the state refuses it, 2 on a wrong call, a bad input file, or a
 file that cannot be read, parsed, locked or written. For the hooks, `covering` and
@@ -60,7 +62,8 @@ _NAME = re.compile(r'[a-z0-9-]{1,40}')
 _NOT_A_NAME = 'reports'  # <panel.root>/reports/ holds the reports that have no panel
 _REQUIRED = ('name', 'context', 'recommendation', 'if_it_waits')
 _OPTIONAL = ('deadline', 'risk', 'blocks', 'where')
-_CLOSING = ('state', 'answer', 'reason', 'closed_by', 'closed_session', 'closed_at')
+# `moved` is the register a question went to, or None; the question is then `withdrawn`.
+_CLOSING = ('state', 'answer', 'reason', 'moved', 'closed_by', 'closed_session', 'closed_at')
 _ENTRY = {'n', 'by', 'session', 'at', 'question', 'history', *_CLOSING}
 _PANEL = {
     'title',
@@ -69,7 +72,7 @@ _PANEL = {
     'source',
     'link',
     'closed',  # when, or None while it is open
-    'history',  # what was undone of the panel itself
+    'history',  # what was undone of the panel itself, and the registers it left
     'questions',
     'sent',
 }
@@ -177,7 +180,8 @@ def _check_entry(entry: object, what: str) -> None:
     _expect(entry['state'] in _STATES, f'{at}state')
     _expect(type(entry['n']) is int, f'{at}n')
     _check_strings(entry, ('at',), at)
-    _check_strings(entry, ('session', 'closed_session'), at, none=True)
+    _check_strings(entry, ('session', 'closed_session', 'moved'), at, none=True)
+    _expect(entry['moved'] is None or entry['state'] == 'withdrawn', f'{at}moved')
     if entry['state'] != 'open':
         _check_strings(entry, ('closed_at', _said(entry)), at)
     _expect(isinstance(entry['history'], list), f'{at}history')
@@ -281,20 +285,31 @@ def _scan(settings: dict) -> tuple[list[tuple[Path, dict]], list[tuple[str, str]
     return sorted(found, key=lambda each: _born(each[0])), lost
 
 
-def covering(cwd: str | os.PathLike, settings: dict, since: float | None = None) -> list[dict]:
+def covering(
+    cwd: str | os.PathLike,
+    settings: dict,
+    since: float | None = None,
+    session: str | None = None,
+) -> list[dict]:
     """The open panels that cover `cwd`, oldest first: panel.json plus `name` and `dir`. With
-    `since`, an instant, also the closed ones written after it."""
+    `since`, an instant, also the closed ones written after it. With `session`, also those of
+    other folders that hold a question of it, marked `elsewhere`."""
     try:
         here = _key(cwd)
-        return [
-            {**panel, 'name': folder.name, 'dir': str(folder)}
-            for folder, panel in _scan(settings)[0]
-            if (not panel['closed'] or (since is not None and _written(folder) >= since))
-            and any(
+        found = []
+        for folder, panel in _scan(settings)[0]:
+            if panel['closed'] and (since is None or _written(folder) < since):
+                continue
+            covers = any(
                 here == key or here.startswith(os.path.join(key, ''))
                 for key in map(_key, panel['folders'])
             )
-        ]
+            each = {**panel, 'name': folder.name, 'dir': str(folder)}
+            if covers:
+                found.append(each)
+            elif session and any(q['session'] == session for q in panel['questions']):
+                found.append({**each, 'elsewhere': True})
+        return found
     except Exception:  # a hook asks: no answer is better than a traceback
         return []
 
@@ -335,6 +350,12 @@ AGAIN = 'run the command again'
 _CLOSED = 'the panel is closed; `reopen NAME`, without a number, opens it again'
 
 
+def _read_only(path: Path) -> bool:
+    """Whether Windows refuses to replace or open `path` for the mark on it. Elsewhere the mode
+    of a file does not keep it from being replaced."""
+    return os.name == 'nt' and path.exists() and not os.access(path, os.W_OK)
+
+
 def _cannot_write(
     path: Path, error: Exception, again: str = AGAIN, replacing: bool = False
 ) -> PanelError:
@@ -344,6 +365,8 @@ def _cannot_write(
     text = f'{path} cannot be written ({error}): '
     if getattr(error, 'errno', None) in (errno.ENOSPC, getattr(errno, 'EDQUOT', None)):
         text += f'the disk is full; free space, then {again}'
+    elif isinstance(error, PermissionError) and _read_only(path):
+        text += f'the file is marked read-only; take the mark off, then {again}'
     elif replacing and isinstance(error, PermissionError):
         text += f'another program holds it open; {again}'
     elif isinstance(error, OSError) and not replacing:
@@ -400,7 +423,7 @@ def _replace(source: Path, target: Path, deadline: float) -> None:
             os.replace(source, target)
             return
         except PermissionError:
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= deadline or _read_only(target):
                 raise
             time.sleep(0.02)
 
@@ -451,11 +474,9 @@ def _changing(folder: Path, settings: dict | None = None) -> Iterator[tuple[dict
         except Exception as error:
             # The change is on the disk: whatever fails now, the command did what it was for,
             # and a failure would have it run again.
-            why = error if isinstance(error, PanelError) else repr(error)
-            lines.append(
-                f'page {folder.name}: not rendered: {why}. The change itself is recorded; '
-                f'then run: page {folder.name}'
-            )
+            why = str(error) if isinstance(error, PanelError) else repr(error)
+            line = f'page {folder.name}: not rendered: {why}. The change itself is recorded'
+            lines.append(line if 'run: ' in why else f'{line}; then run: page {folder.name}')
 
 
 # ---------------------------------------------------------------- questions
@@ -599,6 +620,7 @@ _PAGE_TEXT = {
         'blocks': 'Blocks',
         'where': 'Where to answer',
         'reason': 'Reason',
+        'moved': 'moved to {}',
     },
     'pt': {
         'sections': (
@@ -636,6 +658,7 @@ _PAGE_TEXT = {
         'blocks': 'Bloqueia',
         'where': 'Onde responder',
         'reason': 'Motivo',
+        'moved': 'passou para {}',
     },
 }
 
@@ -1178,7 +1201,13 @@ def _register(name: str, panel: dict) -> str:
 
 def _content(folder: Path, panel: dict) -> tuple[str, str | None]:
     """What the page is made of beside panel.json: panel.md, and the source if any."""
-    text = _input(folder / 'panel.md')
+    path = folder / 'panel.md'
+    if not os.path.lexists(path):
+        raise PanelError(
+            f'{path} is lost; restore it, or write it again, even empty, '
+            f'then run: page {folder.name}'
+        )
+    text = _input(path)
     return text, None if panel['source'] is None else _register(folder.name, panel)
 
 
@@ -1519,7 +1548,6 @@ def _show(args: argparse.Namespace, settings: dict) -> str:
         return '\n'.join(lines) or f'no open panel in {_root(settings)}'
     folder = _find(settings, args.name)
     panel = _load(folder)
-    content = _content(folder, panel)
     lines = [str(folder / 'index.html'), str(folder / 'panel.md'), panel['link'] or 'no link']
     if panel['closed']:
         lines.append('closed')
@@ -1528,6 +1556,11 @@ def _show(args: argparse.Namespace, settings: dict) -> str:
         lines.append(panel['source'])
     else:
         lines += [f'{q["n"]}. {q["question"]["name"]}' for q in _open_questions(panel)]
+    try:
+        content = _content(folder, panel)
+    except PanelError:
+        print('\n'.join(lines))  # what is known without the page: above all, the questions
+        raise
     lines += _not_shown(panel, content) + _empty(panel, content)
     if not panel['sent']:
         lines.append('never sent')
@@ -1563,59 +1596,108 @@ def _register_place(given: str) -> tuple[str, str]:
     return path, path
 
 
-def _check_left(name: str, panel: dict) -> None:
-    """Refuse to leave a register with a question in the part that waits for the reader."""
-    leave = f'source {name} none --reason R --by WHO'
+def _named_in(text: str, question: str) -> bool:
+    """Whether `text` has the words of `question`, all and in order, whatever the case, the bold
+    and the lines. Its question mark counts: a longer question is another."""
+    said, asked = (
+        ' '.join(' '.join(report_form._plain(line)[0] for line in each.splitlines()).split())
+        for each in (text.casefold(), question.casefold())
+    )
+    return bool(asked) and re.search(rf'(?<!\w){re.escape(asked)}(?!\w)', said) is not None
+
+
+def _check_left(name: str, panel: dict, source: str | None) -> None:
+    """Refuse to leave a register, for `source` or for none, with a question in the part that
+    waits for the reader, unless `source` has it too."""
+    leave = f'source {name} {"FILE" if source else "none"} --reason R --by WHO'
     try:
         text = _register(name, panel)
     except PanelError as error:
+        if source:  # so does a panel follow a register that moved
+            return
         raise PanelError(f'{error}, or leave it: {leave}') from None
-    sections = _split_sections(_after_title(text))[1]
+    after = _after_title(text)
+    sections = _split_sections(after)[1]
     parts = [(heading, lines, _part_of(heading, mark)) for heading, lines, mark in sections]
     waiting = [lines for _, lines, part in parts if part == 'waiting']
     asked = [each for lines in waiting for each in _asked_in(lines)]
+    if source and asked:
+        there = _input(source)
+        asked = [each for each in asked if not _named_in(there, each)]
     if asked:
         raise RefusedError(
             f'{panel["source"]} still has what waits for the reader:\n'
             + ''.join(f'- {each}\n' for each in asked)
-            + f'close each there first, or leave them there: {leave}'
+            + f'close each there first, {"write it in the new file too, " if source else ""}'
+            f'or leave them there: {leave}'
         )
-    unknown = [heading for heading, _, part in parts if part is None]
-    if unknown and not waiting:
+    if not waiting and any(map(str.strip, after)):
+        unknown = ', '.join(heading for heading, _, part in parts if part is None)
         print(
             f'panel.py: no part of {panel["source"]} is known to wait for the reader; a question '
-            f'under one of these is not on the panel: {", ".join(unknown)}',
+            f'in it{f", such as under {unknown}," if unknown else ""} is no longer on the page',
             file=sys.stderr,
         )
+
+
+def _move(panel: dict, source: str, by: str) -> None:
+    """Close every open question as moved to the register `source`."""
+    text = _input(source)
+    reason = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])['moved'].format(source)
+    for entry in _open_questions(panel):
+        if not _named_in(text, entry['question']['name']):
+            print(
+                f'panel.py: {source} does not have question {entry["n"]} in its words: '
+                f'{_name_of(entry)}',
+                file=sys.stderr,
+            )
+        entry.update(state='withdrawn', reason=reason, moved=source)
+        entry.update(closed_by=by, closed_session=_session(), closed_at=_now())
 
 
 def _source(args: argparse.Namespace, settings: dict) -> str:
     folder = _find(settings, args.name)
     leaving = args.file == 'none'
     reason = by = None
-    if args.reason is not None or args.by is not None:
-        if not leaving:
-            raise PanelError('--reason and --by go with none, not with a file')
+    if args.moved:
+        if leaving or args.reason is not None:
+            raise PanelError('--moved goes with a file and --by, not with none or --reason')
+        by = _given(args.by, '--by')
+    elif args.reason is not None or args.by is not None:
         reason, by = _given(args.reason, '--reason'), _given(args.by, '--by')
     source, place = (None, '') if leaving else _register_place(args.file)
     with _changing(folder, settings) as (panel, page):
-        if panel['closed']:
+        old = panel['source']
+        if panel['closed'] and (leaving or old is None or _can_read(old)):
             raise RefusedError(_CLOSED)
-        waiting = [str(q['n']) for q in _open_questions(panel)]
-        if waiting:
+        waiting = _open_questions(panel)
+        if args.moved:
+            if not waiting:
+                raise RefusedError(f'{args.name} has no open question to move')
+            _move(panel, source, by)
+        elif waiting:
             raise RefusedError(
-                f'{args.name} has open questions: {", ".join(waiting)}; write each in the '
-                'register and withdraw it first'
+                f'{args.name} has open questions:\n'
+                + ''.join(f'- {q["n"]}. {_name_of(q)}\n' for q in waiting)
+                + f'write each in the register, then run: source {args.name} FILE --moved --by WHO'
             )
-        if leaving and panel['source'] is not None:
+        if old is not None and (leaving or _key(source) != _key(old)):
             if reason is None:
-                _check_left(args.name, panel)
-            else:
-                left = {'source': panel['source'], 'reason': reason, 'by': by, 'at': _now()}
-                panel['history'].append(left)
+                _check_left(args.name, panel, source)
+            panel['history'].append({'source': old, 'reason': reason, 'by': by, 'at': _now()})
+        elif reason is not None:
+            raise PanelError('--reason is why a register is left, and none is')
         panel['source'] = source
     shows = f'shows {place}' if source else 'keeps its own questions again'
     return '\n'.join([f'source {args.name}: the panel {shows}', *page])
+
+
+def _can_read(path: str) -> bool:
+    try:
+        _input(path)
+    except PanelError:
+        return False
+    return True
 
 
 def _sent(args: argparse.Namespace, settings: dict) -> str:
@@ -1760,8 +1842,9 @@ def _parser() -> argparse.ArgumentParser:
     command('page', _page_again, 'render index.html after an edit of panel.md', 'NAME')
     command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
     sub = command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
-    sub.add_argument('--reason', help='with none: leave it with a question in it')
-    sub.add_argument('--by', metavar='WHO', help='with --reason')
+    sub.add_argument('--moved', action='store_true', help='the open questions are in FILE now')
+    sub.add_argument('--reason', help='leave a register with a question in it')
+    sub.add_argument('--by', metavar='WHO', help='with --moved or --reason')
     command('close', _close, 'end a panel', 'NAME')
     command('session-start', None, 'the SessionStart hook: its payload on stdin')
     return parser

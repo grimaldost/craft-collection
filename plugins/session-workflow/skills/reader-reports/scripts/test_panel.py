@@ -362,6 +362,7 @@ def test_ask_numbers_the_questions_and_keeps_each_as_given():
             'session': None,
             'closed_session': None,
             'reason': None,
+            'moved': None,
             'closed_by': None,
             'closed_at': None,
             'history': [],
@@ -933,6 +934,8 @@ def test_a_command_that_records_and_cannot_render_says_so_and_ends_well():
         lost.unlink()
         second = h.ask(name='Another?').splitlines()[1]
         assert str(lost) in second and 'page pilot' in second, second
+        assert 'is lost' in second and 'even empty' in second, second
+        assert second.count('page pilot') == 2, second
         real, panel._page = panel._page, None  # a defect in the page is no refusal either
         try:
             assert 'page pilot' in h.ask(name='A third?').splitlines()[1]
@@ -1407,13 +1410,18 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
         h.ask(name='MOVED-ONE?')
         ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'KEPT-WORDS'), '--by', 'x')
         register = write(h.project / 'register.md', '# R\n\n## Waiting\n\n- MOVED-ONE?\n')
-        refused(1, 'source', 'pilot', register)
-        ok('withdraw', 'pilot', 2, '--reason', 'MOVED-TO-THE-REGISTER', '--by', 'x')
+        err = refused(1, 'source', 'pilot', register)
+        assert '- 2. MOVED-ONE?\n' in err and '--moved --by WHO' in err, err
+        refused(1, 'source', 'pilot', 'none')
         assert str(h.tmp / 'gone.md') in refused(2, 'source', 'pilot', h.tmp / 'gone.md')
         assert h.panel()['source'] is None
-        out = ok('source', 'pilot', register)
+        out = ok('source', 'pilot', register, '--moved', '--by', 'mover')
         assert str(register) in out.splitlines()[0], out
         assert h.panel()['source'] == str(register)
+        first, second = h.panel()['questions']
+        assert first['moved'] is None and first['state'] == 'answered', first
+        assert (second['state'], second['moved']) == ('withdrawn', str(register)), second
+        assert str(register) in second['reason'] and second['closed_by'] == 'mover', second
         refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
         page, _ = rendered(h)
         assert_in_order(
@@ -1422,7 +1430,7 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
             '>What you already decided</h2>',
             'KEPT-WORDS',
             '<h3>Withdrawn, no need of you</h3>',
-            'MOVED-TO-THE-REGISTER',
+            f'moved to {register}',
         )
         assert 'What you already decided' not in not_shown(h, 'show', 'pilot')
         ok('source', 'pilot', 'none')
@@ -1432,6 +1440,138 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
         ok('withdraw', 'pilot', 3, '--reason', 'gone', '--by', 'x')
         ok('close', 'pilot')
         refused(1, 'source', 'pilot', register)
+
+
+def test_every_open_question_moves_in_one_step():
+    by = ('--moved', '--by', 'x')
+    with home() as h:
+        h.open('pilot', '--lang', 'pt')
+        h.ask(name='ONE?')
+        h.ask(name='TWO?')
+        register = write(h.project / 'r.md', '# R\n\n## Now\n\n- **one?**\n')
+        for wrong in (
+            ('none', *by),
+            (register, '--moved'),
+            (register, '--moved', '--by', ' '),
+            (register, *by, '--reason', 'r'),
+            (h.tmp / 'gone.md', *by),
+        ):
+            refused(2, 'source', 'pilot', *wrong)
+        assert [q['state'] for q in h.panel()['questions']] == ['open', 'open']
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'mover'
+        code, _, err = run('source', 'pilot', register, *by)
+        assert code == 0 and '2 in its words: TWO?' in err and 'ONE?' not in err, (code, err)
+        for entry in h.panel()['questions']:
+            assert entry['state'] == 'withdrawn' and entry['moved'] == str(register), entry
+            assert entry['closed_session'] == 'mover' and entry['closed_at'], entry
+            assert entry['reason'] == f'passou para {register}', entry
+        assert 'no open question' in refused(1, 'source', 'pilot', register, *by)
+        ok('source', 'pilot', 'none')
+        ok('reopen', 'pilot', 1, '--reason', 'r', '--by', 'x')
+        first = h.panel()['questions'][0]
+        assert first['state'] == 'open' and first['moved'] is None, first
+        assert first['history'][0]['moved'] == str(register), first
+        ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'x')
+        assert h.panel()['questions'][0]['moved'] is None
+
+
+def test_a_register_is_not_left_for_a_file_without_its_questions():
+    with home() as h:
+        waiting = '## Waiting for you\n\n- **Q1** Publish the release?\n- Q2 Delete it?\n'
+        old = write(h.project / 'old.md', waiting)
+        h.open('pilot', '--source', str(old))
+        new = write(
+            h.project / 'new.md',
+            '## Now\n\nQ1 PUBLISH\nthe release?\n\nQ2 Delete it?s Q1 Publish the release notes?\n',
+        )
+        err = refused(1, 'source', 'pilot', new)
+        assert '- Q2 Delete it?\n' in err and 'Q1' not in err and str(old) in err, err
+        assert 'source pilot FILE --reason' in err and h.panel()['history'] == [], err
+        write(new, waiting.replace('Waiting', 'WAITING'))
+        code, _, err = run('source', 'pilot', new)
+        assert (code, err) == (0, ''), err
+        (left,) = h.panel()['history']
+        assert left.pop('at').endswith('Z')
+        assert left == {'source': str(old), 'reason': None, 'by': None}, left
+        ok('source', 'pilot', new)
+        assert len(h.panel()['history']) == 1, 'the same register was not left'
+        empty = write(h.project / 'empty.md', '# R\n')
+        ok('source', 'pilot', empty, '--reason', 'dropped', '--by', 'x')
+        assert h.panel()['history'][1]['reason'] == 'dropped'
+        empty.unlink()
+        ok('source', 'pilot', old)
+        assert h.panel()['source'] == str(old) and len(h.panel()['history']) == 3
+
+
+def test_a_closed_panel_takes_only_the_new_place_of_its_register():
+    reason = ('--reason', 'r', '--by', 'x')
+    with home() as h:
+        source = write(h.project / 'r.md', '## Now\n\nx\n')
+        moved = write(h.project / 'moved.md', '## Now\n\nMOVED\n')
+        h.open('pilot', '--source', str(source))
+        ok('close', 'pilot')
+        for given in ((moved,), ('none',), ('none', *reason), (moved, *reason)):
+            assert 'reopen' in refused(1, 'source', 'pilot', *given), given
+        source.unlink()
+        for given in (('none',), ('none', *reason), (moved, '--moved', '--by', 'x')):
+            refused(1, 'source', 'pilot', *given)
+        ok('source', 'pilot', moved)
+        assert 'MOVED' in written(h) and h.panel()['closed'] and h.panel()['source'] == str(moved)
+
+
+def test_show_prints_what_it_can_when_the_page_cannot_be_made():
+    with home() as h:
+        h.open()
+        h.ask(name='FIRST?')
+        h.ask(name='SECOND?')
+        lost = h.root / 'pilot/panel.md'
+        lost.unlink()
+        code, out, err = run('show', 'pilot')
+        assert code == 2 and '1. FIRST?\n2. SECOND?' in out and 'no link' in out, (code, out)
+        assert str(lost) in err and 'is lost' in err and 'page pilot' in err, err
+        assert 'is lost' in refused(2, 'page', 'pilot')
+        write(lost, '')
+        ok('page', 'pilot')
+        ok('show', 'pilot')
+        source = write(h.project / 'r.md', 'x')
+        ok('source', 'pilot', source, '--moved', '--by', 'x')
+        source.unlink()
+        code, out, err = run('show', 'pilot')
+        assert code == 2 and str(source) in out and 'source pilot FILE' in err, (code, out, err)
+
+
+def test_a_file_marked_read_only_is_named_so():
+    if os.name != 'nt':  # elsewhere the mark does not keep a file from being replaced
+        return
+    with home() as h:
+        h.open()
+        question = h.file('q.json', QUESTION)
+        started = time.monotonic()
+        for name, code in (('panel.json', 2), ('panel.lock', 2), ('index.html', 0)):
+            path = h.root / 'pilot' / name
+            path.chmod(0o444)
+            try:
+                found, out, err = run('ask', 'pilot', '--from', question, '--by', 'x')
+            finally:
+                path.chmod(0o666)
+            said = out + err
+            assert found == code and str(path) in said and 'read-only' in said, (name, said)
+            assert 'take the mark off' in said and 'another program' not in said, said
+            assert 'panel.root' not in said, said
+        assert time.monotonic() - started < panel.WAIT_S, 'it waited for nobody'
+        assert 'page pilot' in out and 'recorded question 1' in out, out
+
+
+def test_covering_adds_the_panels_that_hold_a_question_of_the_session():
+    with home() as h:
+        h.open('far', folder=h.tmp / 'far')
+        h.open('near')
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'a'
+        h.ask('far')
+        for session, names in (('a', ['far', 'near']), ('b', ['near']), (None, ['near'])):
+            found = panel.covering(h.project, h.settings(), session=session)
+            assert [each['name'] for each in found] == names, (session, found)
+            assert [each['name'] for each in found if 'elsewhere' in each] == names[:-1], found
 
 
 def test_a_register_in_a_worktree_is_recorded_by_its_place_in_the_main_checkout():
@@ -1449,7 +1589,8 @@ def test_a_register_in_a_worktree_is_recorded_by_its_place_in_the_main_checkout(
         assert str(only) in err and 'worktree' in err, err
         assert h.panel()['source'] == str(only)
         code, out, err = run('source', 'pilot', linked / 'docs/r.md')
-        assert (code, err) == (0, '') and str(kept) in out.splitlines()[0], (code, out, err)
+        assert code == 0 and str(kept) in out.splitlines()[0], (code, out, err)
+        assert 'worktree' not in err and 'known to wait' in err, err
         assert h.panel()['source'] == str(kept)
         assert str(only) in run('open', 'b', *args[2:], '--also', '--source', only)[2]
 
@@ -1459,9 +1600,9 @@ def test_a_register_that_is_gone_names_the_command_that_points_to_its_new_place(
         source = write(h.project / 'r.md', '## Now\n\nx\n')
         h.open('pilot', '--source', str(source))
         source.unlink()
-        for args in (('page', 'pilot'), ('show', 'pilot'), ('source', 'pilot', 'none')):
-            err = refused(2, *args)
-            assert str(source) in err and 'source pilot FILE' in err, (args, err)
+        for args in (('show', 'pilot'), ('page', 'pilot'), ('source', 'pilot', 'none')):
+            code, _, err = run(*args)
+            assert code == 2 and str(source) in err and 'source pilot FILE' in err, (args, err)
         assert '--reason' in err, err
         out = ok('close', 'pilot')
         assert str(source) in out and 'source pilot FILE' in out, out
@@ -1536,6 +1677,17 @@ def test_leaving_a_register_whose_waiting_part_is_not_found_says_so():
         h.open('pilot', '--source', str(source))
         code, _, err = run('source', 'pilot', 'none')
         assert code == 0 and 'Open points' in err and 'Now' not in err, (code, err)
+        for text, said in (
+            ('# R\n\n### Ship it?\n\nShould I?\n', True),
+            ('# R\n\n- D1: ship it?\n\n## Glossary\n\n- x: y\n', True),
+            ('## Now\n\nx\n', True),
+            ('# R\n\n', False),
+            ('', False),
+            ('## Waiting for you\n\nNothing is waiting for you.\n', False),
+        ):
+            ok('source', 'pilot', write(source, text))
+            code, _, err = run('source', 'pilot', 'none')
+            assert code == 0 and ('known to wait' in err) == said, (text, err)
 
 
 def test_a_register_is_left_with_a_reason_and_the_panel_keeps_it():
@@ -1707,6 +1859,9 @@ def test_a_panel_json_with_a_wrong_value_is_refused_by_every_command():
         'closed': lambda d: d.update(closed=True),
         'panel history': lambda d: d.update(history=None),
         'session': lambda d: d['questions'][0].update(session=7),
+        'moved': lambda d: entry(d).pop('moved'),
+        'moved-type': lambda d: entry(d).update(moved=3),
+        'moved-open': lambda d: entry(d).update(moved='r.md'),
         'sent': lambda d: d.update(sent={}),
         'surrogate': lambda d: d.update(title='\ud800'),
     }
