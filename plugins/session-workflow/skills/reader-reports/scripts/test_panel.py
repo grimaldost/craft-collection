@@ -48,6 +48,9 @@ QUESTION = {
 }
 
 
+ALL_EMPTY = 'What it is, Under way, What changed, Reports and documents, Glossary'
+
+
 class Home:
     """A temporary home: `panels` is the panel root and `project` a folder to cover."""
 
@@ -70,8 +73,9 @@ class Home:
         return write(self.tmp / 'in' / name, text)
 
     def open(self, name: str = 'pilot', *more: str, folder: Path | None = None) -> None:
-        args = ['open', name, '--title', 'The pilot', '--folder', folder or self.project, *more]
-        ok(*args)
+        folder = folder or self.project
+        folder.mkdir(parents=True, exist_ok=True)
+        ok('open', name, '--title', 'The pilot', '--folder', folder, *more)
 
     def ask(self, program: str = 'pilot', **over: object) -> str:
         path = self.file('question.json', {**QUESTION, **over})
@@ -162,7 +166,7 @@ def test_open_makes_the_folder_with_five_empty_sections():
     with home() as h:
         out = ok('open', 'pilot', '--title', 'The pilot', '--folder', h.project)
         folder = h.root / 'pilot'
-        assert str(folder) in out and len(out.splitlines()) == 1, out
+        assert str(folder) in out.splitlines()[0], out
         assert (folder / 'reports').is_dir()
         assert (folder / 'panel.md').read_text(encoding='utf-8') == (
             '## What it is\n\n## Under way\n\n## What changed\n\n'
@@ -377,9 +381,15 @@ def test_show_lists_the_open_panels_and_one_of_them():
         lines = ok('show').splitlines()
         assert lines == ['pilot: The pilot (1 open)', 'next: The pilot (0 open)'], lines
         lines = ok('show', 'pilot').splitlines()
-        assert str(h.root / 'pilot/panel.md') in lines[0]
-        covers = f'covers {h.project}'
-        assert lines[1:] == ['no link', covers, '1. Should the old index go?', 'never sent'], lines
+        assert lines == [
+            str(h.root / 'pilot/index.html'),
+            str(h.root / 'pilot/panel.md'),
+            'no link',
+            f'covers {h.project}',
+            '1. Should the old index go?',
+            f'empty: {ALL_EMPTY}',
+            'never sent',
+        ], lines
         refused(2, 'show', 'nothing')
 
 
@@ -409,8 +419,44 @@ def test_a_broken_panel_json_is_left_as_it_was_and_named():
             assert path.read_bytes() == broken
         code, out, err = run('show')
         assert code == 2 and str(path) in err and 'next' in out and 'pilot:' not in out, (out, err)
+        assert 'questions[0].state' in err, err
         assert panel.unreadable(h.settings()) == [str(path)]
         assert panel.covering(h.project, h.settings()) == []
+
+
+def test_a_broken_panel_json_says_where_and_what_is_wrong():
+    with home() as h:
+        h.open()
+        path = h.root / 'pilot/panel.json'
+        for broken, wrong in (
+            ('{\n  "version": 1,\n  "title": }', 'line 3 column 12'),
+            ('{"version": 1}', 'closed is missing'),
+            ('[]', 'JSON object'),
+            (json.dumps({**h.panel(), 'version': 2}), 'version'),
+            (json.dumps({**h.panel(), 'folders': 'x'}), 'folders'),
+        ):
+            write(path, broken)
+            err = refused(2, 'page', 'pilot')
+            assert str(path) in err and wrong in err, (wrong, err)
+            assert 'no command writes it' in err and 'repair' in err and 'restore' in err, err
+
+
+def test_a_panel_json_held_by_another_program_is_not_called_broken():
+    real = Path.read_text
+
+    def held(path, *args, **kwargs):
+        if path.name == 'panel.json':
+            raise PermissionError(13, 'in use')
+        return real(path, *args, **kwargs)
+
+    with home() as h:
+        h.open()
+        Path.read_text = held
+        try:
+            err = refused(2, 'close', 'pilot')
+        finally:
+            Path.read_text = real
+        assert 'run the command again' in err and 'repair' not in err, err
 
 
 def test_a_lost_panel_json_is_named_and_not_created_again():
@@ -456,6 +502,28 @@ def replacing(fail):
         os.replace = real
 
 
+def test_a_folder_that_cannot_be_written_is_the_only_failure_that_names_the_setting():
+    def denied(*args, **kwargs):
+        raise PermissionError(13, 'Permission denied')
+
+    with home() as h:
+        h.open()
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        for module, step in ((os, 'open'), (panel, 'open')):  # the lock, the file made aside
+            real = getattr(module, step, None)
+            setattr(module, step, denied)
+            try:
+                err = refused(2, 'close', 'pilot')
+            finally:
+                if real:
+                    setattr(module, step, real)
+                else:
+                    delattr(module, step)
+            assert str(h.root / 'pilot') in err and 'panel.root' in err, err
+            assert 'stay where they are' in err and 'free space' not in err, err
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+
+
 def test_a_write_that_fails_leaves_nothing_half_made():
     def fail(target):
         raise OSError(28, 'No space left on device')
@@ -468,9 +536,10 @@ def test_a_write_that_fails_leaves_nothing_half_made():
         before = (h.root / 'pilot/panel.json').read_bytes()
         with replacing(fail):
             err = refused(2, 'close', 'pilot')
-        assert 'panel.json' in err and 'panel.root' in err, err
+        assert 'panel.json' in err and 'free space' in err and 'panel.root' not in err, err
         assert (h.root / 'pilot/panel.json').read_bytes() == before
         assert sorted(p.name for p in (h.root / 'pilot').iterdir()) == [
+            'index.html',
             'panel.json',
             'panel.lock',
             'panel.md',
@@ -634,6 +703,101 @@ def test_covering_never_raises_and_writes_nothing():
         assert not h.root.exists()
 
 
+# ---------------------------------------------------------------- the page follows the commands
+
+
+def test_every_command_that_changes_the_panel_renders_the_page():
+    with home() as h:
+        words = h.file('w.txt', 'WORDS')
+        register = write(h.project / 'r.md', '## Now\n\nFROM-THE-REGISTER\n')
+        question = h.file('q.json', QUESTION)
+        by = ('--by', 'x')
+        shown = [
+            (('open', 'pilot', '--title', 'OPENED', '--folder', h.project), 'OPENED'),
+            (('ask', 'pilot', '--from', question, *by), QUESTION['context']),
+            (('answer', 'pilot', 1, '--from', words, *by), 'WORDS'),
+            (('reopen', 'pilot', 1, '--reason', 'r', *by), QUESTION['context']),
+            (('withdraw', 'pilot', 1, '--reason', 'WHY-NOT', *by), 'WHY-NOT'),
+            (('source', 'pilot', register), 'FROM-THE-REGISTER'),
+            (('close', 'pilot'), 'FROM-THE-REGISTER'),
+        ]
+        for args, found in shown:
+            first, second, *_ = ok(*args).splitlines()
+            page = written(h)
+            assert first.startswith(f'{args[0]} pilot: ') and found in page, (args, first)
+            assert second == ok('page', 'pilot').splitlines()[0], (args, second)
+
+
+def test_a_change_says_to_send_the_page_when_the_settings_allow_it():
+    with home() as h:
+        h.configure(root=h.root, link=True)
+        out = ok('open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert 'sent pilot' in out.splitlines()[1], out
+        assert 'sent pilot' in h.ask().splitlines()[1]
+
+
+def test_a_command_that_records_and_cannot_render_says_so_and_ends_well():
+    def held(target):
+        if Path(target).name == 'index.html':
+            raise PermissionError(13, 'in use')
+
+    with home() as h:
+        h.open()
+        before = written(h)
+        wait, panel.WAIT_S = panel.WAIT_S, 0.2
+        try:
+            with replacing(held):
+                first, second, *rest = h.ask().splitlines()
+                assert 'index.html' in refused(2, 'page', 'pilot')
+        finally:
+            panel.WAIT_S = wait
+        assert 'question 1' in first and not rest, rest
+        assert 'index.html' in second and 'page pilot' in second, second
+        assert 'run the command again' not in second, second
+        assert len(h.panel()['questions']) == 1 and written(h) == before
+        lost = h.root / 'pilot/panel.md'
+        lost.unlink()
+        second = h.ask(name='Another?').splitlines()[1]
+        assert str(lost) in second and 'page pilot' in second, second
+        real, panel._page = panel._page, None  # a defect in the page is no refusal either
+        try:
+            assert 'page pilot' in h.ask(name='A third?').splitlines()[1]
+        finally:
+            panel._page = real
+        assert len(h.panel()['questions']) == 3
+
+
+def test_open_that_cannot_render_leaves_no_panel():
+    real = panel._save
+
+    def full(path, text):
+        if path.name == 'index.html':
+            raise OSError(28, 'No space left on device')
+        real(path, text)
+
+    with home() as h:
+        panel._save = full
+        try:
+            err = refused(2, 'open', 'pilot', '--title', 'T', '--folder', h.project)
+        finally:
+            panel._save = real
+        assert 'free space' in err, err
+        assert [p for p in h.root.iterdir() if p.is_dir()] == []
+
+
+def test_the_empty_sections_are_named():
+    with home() as h:
+        out = ok('open', 'pilot', '--title', 'T', '--folder', h.project)
+        assert out.splitlines()[-1] == f'empty: {ALL_EMPTY}', out
+        md(h, ('What it is', 'ABOUT'), ('Under way', ''), ('Waiting for you', ''), ('Mine', ' '))
+        for args in (('page', 'pilot'), ('show', 'pilot')):
+            lines = [line for line in ok(*args).splitlines() if line.startswith('empty: ')]
+            assert lines == ['empty: Under way, Mine'], lines
+        assert 'empty: Under way, Mine' in h.ask().splitlines()
+        md(h, ('What it is', 'ABOUT'))
+        assert 'empty' not in ok('page', 'pilot') + ok('show', 'pilot')
+
+
 # ---------------------------------------------------------------- page
 
 
@@ -643,7 +807,7 @@ def rendered(h: Home, name: str = 'pilot') -> tuple[str, str]:
     path = h.root / name / 'index.html'
     first, *rest = out.splitlines()
     assert str(path) in first and len(rest) <= 1, out
-    assert all(line.startswith('not shown: ') for line in rest), out
+    assert all(line.startswith(('not shown: ', 'empty: ')) for line in rest), out
     identifier = out.split(' id ', 1)[1].split()[0]
     assert len(identifier) == 12 and int(identifier, 16) >= 0, out
     return path.read_text(encoding='utf-8'), identifier
@@ -823,7 +987,7 @@ def test_a_source_takes_the_place_of_the_questions():
             assert str(source) in refused(2, *args), args
         sections(h, 'WHAT-IT-IS', 'UNDER-WAY', '', '', 'GLOSSARY')
         assert str(source) in ok('show') and 'open)' not in ok('show')
-        assert ok('show', 'pilot').splitlines()[3:] == [
+        assert ok('show', 'pilot').splitlines()[4:] == [
             str(source),
             'not shown: What you already decided, What changed, Reports and documents',
             'never sent',
@@ -1033,7 +1197,7 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
         assert str(h.tmp / 'gone.md') in refused(2, 'source', 'pilot', h.tmp / 'gone.md')
         assert h.panel()['source'] is None
         out = ok('source', 'pilot', register)
-        assert str(register) in out and len(out.splitlines()) == 1, out
+        assert str(register) in out.splitlines()[0], out
         assert h.panel()['source'] == str(register)
         refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
         page, _ = rendered(h)
@@ -1080,7 +1244,7 @@ def test_sent_records_the_page_and_show_says_when_it_is_behind():
         assert (recorded['link'], recorded['sent']['id']) == (link, old)
         assert recorded['sent']['link'] == link and recorded['sent']['at'].endswith('Z')
         assert state(h) == 'up to date'
-        assert ok('show', 'pilot').splitlines()[1] == link
+        assert ok('show', 'pilot').splitlines()[2] == link
         h.ask()
         assert state(h) == 'behind'
         _, new = rendered(h)
@@ -1246,7 +1410,9 @@ def test_a_replace_that_is_never_allowed_fails_and_keeps_the_old_file():
         wait, panel.WAIT_S = panel.WAIT_S, 0.2
         try:
             with replacing(fail):
-                assert 'panel.json' in refused(2, 'close', 'pilot')
+                err = refused(2, 'close', 'pilot')
+                assert 'panel.json' in err and 'run the command again' in err, err
+                assert 'panel.root' not in err and 'free space' not in err, err
         finally:
             panel.WAIT_S = wait
         assert (h.root / 'pilot/panel.json').read_bytes() == before
@@ -1322,7 +1488,7 @@ def test_closing_and_reopening_print_the_name_of_the_question():
             ('withdraw', 'pilot', 1, '--reason', 'r', '--by', 'x'),
         ):
             out = ok(*args)
-            assert QUESTION['name'] in out and len(out.splitlines()) == 1, out
+            assert QUESTION['name'] in out.splitlines()[0], out
 
 
 def test_a_file_is_on_the_disk_before_it_replaces_the_old_one():
@@ -1341,7 +1507,7 @@ def test_a_file_is_on_the_disk_before_it_replaces_the_old_one():
                 ok('close', 'pilot')
         finally:
             os.fsync = real
-        assert seen == ['fsync', 'replace'], seen
+        assert seen == ['fsync', 'replace'] * 2, seen
 
 
 def test_a_fence_opens_and_closes_as_in_the_reading_of_a_message():
