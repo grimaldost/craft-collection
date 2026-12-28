@@ -928,6 +928,55 @@ def _part_of(heading: str, mark: str | None) -> str | None:
     return next(iter(_parts_of(heading, mark) & known), None)
 
 
+def _listed(lines: list[str]) -> Iterator[str]:
+    """The first-level list items and the table rows in `lines`, by their first line, and the
+    first line of the other text, if any."""
+    fenced = _fenced(lines)
+    depth: int | None = None  # the indent of a first-level item, once there is one
+    blank = other = False
+    rows = range(0)
+    for at, line in enumerate(lines):
+        indent = len(line) - len(line.lstrip())
+        marker = None if fenced[at] else _MARKER.match(line)
+        if not line.strip():
+            blank = True
+            continue
+        if not fenced[at] and at >= rows.stop and _is_table(lines, at):
+            end = next((n for n in range(at, len(lines)) if lines[n][:1] != '|'), len(lines))
+            rows = range(at + 2, end)
+        if at in rows:
+            yield ' | '.join(_cells(line))
+        elif at < rows.stop:
+            pass  # the head of a table
+        elif marker and (depth is None or indent <= depth):
+            depth = indent
+            yield line[marker.end() :] or line
+        elif depth is not None and (indent > depth or not blank):
+            pass  # it belongs to the item above
+        elif not other and re.search(r'\w', line) and not _is_nothing(line):
+            other = True
+            yield line
+        blank = False
+
+
+def _is_nothing(line: str) -> bool:
+    return _worded(line) in [_worded(words['nothing']) for words in _PAGE_TEXT.values()]
+
+
+def _asked_in(lines: list[str]) -> list[str]:
+    """The questions in the part of a register that waits, by name: its level-3 headings, and
+    what comes before the first of them. In a doubt it is a question: one that is named for
+    nothing costs a look, one that is not named is lost with the register."""
+    fenced = _fenced(lines)
+    heads = {
+        at: found[2]
+        for at, line in enumerate(lines)
+        if not fenced[at] and (found := _HEADING.match(line))
+    }
+    names = [*_listed(lines[: min(heads, default=len(lines))]), *heads.values()]
+    return [report_form._plain(name)[0] for name in names if not _is_nothing(name)]
+
+
 def _opens(text: str, code: str) -> bool:
     """Whether an item or a heading of a register opens with `code`, whole, after a date or
     not."""
@@ -1092,10 +1141,20 @@ def _decided(entries: list[dict], words: dict, rows: dict) -> str:
     return _closed_list(entries, 'answered', words, rows) + withdrawn
 
 
+def _register(name: str, panel: dict) -> str:
+    """The register that the panel `name` shows."""
+    try:
+        return _input(panel['source'])
+    except PanelError as error:
+        raise PanelError(
+            f'the register {error}; when it is elsewhere, run: source {name} FILE'
+        ) from None
+
+
 def _content(folder: Path, panel: dict) -> tuple[str, str | None]:
     """What the page is made of beside panel.json: panel.md, and the source if any."""
     text = _input(folder / 'panel.md')
-    return text, None if panel['source'] is None else _input(panel['source'])
+    return text, None if panel['source'] is None else _register(folder.name, panel)
 
 
 def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
@@ -1265,8 +1324,7 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
     title = ' '.join(_given(args.title, '--title').split())
     if not all(map(_text, args.folder)):
         raise PanelError('--folder may not be blank')
-    if args.source is not None:
-        _input(args.source)
+    source, place = (None, '') if args.source is None else _register_place(args.source)
     root = _root(settings)
     folders = [_absolute(folder) for folder in args.folder]
     if not os.path.lexists(root / args.name):  # a name in use is said first, below
@@ -1284,7 +1342,7 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
         'title': title,
         'lang': args.lang,
         'folders': folders,
-        'source': os.path.abspath(args.source) if args.source else None,
+        'source': source,
         'link': None,
         'closed': None,
         'history': [],
@@ -1317,7 +1375,8 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
             raise _cannot_write(target, error, replacing=replacing) from None
         finally:
             shutil.rmtree(temp, ignore_errors=True)
-    return '\n'.join([f'open {args.name}: {target}', *lines])
+    line = f'open {args.name}: {target}' + (f', which shows {place}' if source else '')
+    return '\n'.join([line, *lines])
 
 
 def _folder(args: argparse.Namespace, settings: dict) -> str:
@@ -1460,12 +1519,60 @@ def _page_again(args: argparse.Namespace, settings: dict) -> str:
         return '\n'.join(_render(folder, _load(folder), settings, deadline))
 
 
+def _register_place(given: str) -> tuple[str, str]:
+    """The path to record for a register, and the same as said to who runs the command. A
+    linked worktree goes when its work is done, so the main checkout's file is preferred."""
+    _input(given)
+    path = os.path.abspath(given)
+    main = _main_checkout(path)
+    if main == path:
+        return path, path
+    if os.path.isfile(main):
+        _input(main)
+        return main, f'{main} (its place in the main checkout, not in the worktree)'
+    print(
+        f'panel.py: {path} is only in a linked worktree: the panel stops when the worktree '
+        'goes; record the register again once the main checkout has it',
+        file=sys.stderr,
+    )
+    return path, path
+
+
+def _check_left(name: str, panel: dict) -> None:
+    """Refuse to leave a register with a question in the part that waits for the reader."""
+    leave = f'source {name} none --reason R --by WHO'
+    try:
+        text = _register(name, panel)
+    except PanelError as error:
+        raise PanelError(f'{error}, or leave it: {leave}') from None
+    sections = _split_sections(_after_title(text))[1]
+    parts = [(heading, lines, _part_of(heading, mark)) for heading, lines, mark in sections]
+    waiting = [lines for _, lines, part in parts if part == 'waiting']
+    asked = [each for lines in waiting for each in _asked_in(lines)]
+    if asked:
+        raise RefusedError(
+            f'{panel["source"]} still has what waits for the reader:\n'
+            + ''.join(f'- {each}\n' for each in asked)
+            + f'close each there first, or leave them there: {leave}'
+        )
+    unknown = [heading for heading, _, part in parts if part is None]
+    if unknown and not waiting:
+        print(
+            f'panel.py: no part of {panel["source"]} is known to wait for the reader; a question '
+            f'under one of these is not on the panel: {", ".join(unknown)}',
+            file=sys.stderr,
+        )
+
+
 def _source(args: argparse.Namespace, settings: dict) -> str:
     folder = _find(settings, args.name)
-    source = None
-    if args.file != 'none':
-        _input(args.file)
-        source = os.path.abspath(args.file)
+    leaving = args.file == 'none'
+    reason = by = None
+    if args.reason is not None or args.by is not None:
+        if not leaving:
+            raise PanelError('--reason and --by go with none, not with a file')
+        reason, by = _given(args.reason, '--reason'), _given(args.by, '--by')
+    source, place = (None, '') if leaving else _register_place(args.file)
     with _changing(folder, settings) as (panel, page):
         if panel['closed']:
             raise RefusedError(_CLOSED)
@@ -1475,8 +1582,14 @@ def _source(args: argparse.Namespace, settings: dict) -> str:
                 f'{args.name} has open questions: {", ".join(waiting)}; write each in the '
                 'register and withdraw it first'
             )
+        if leaving and panel['source'] is not None:
+            if reason is None:
+                _check_left(args.name, panel)
+            else:
+                left = {'source': panel['source'], 'reason': reason, 'by': by, 'at': _now()}
+                panel['history'].append(left)
         panel['source'] = source
-    shows = f'shows {source}' if source else 'keeps its own questions again'
+    shows = f'shows {place}' if source else 'keeps its own questions again'
     return '\n'.join([f'source {args.name}: the panel {shows}', *page])
 
 
@@ -1619,7 +1732,9 @@ def _parser() -> argparse.ArgumentParser:
     command('show', _show, 'list the open panels, or one').add_argument('name', nargs='?')
     command('page', _page_again, 'render index.html', 'NAME')
     command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
-    command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
+    sub = command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
+    sub.add_argument('--reason', help='with none: leave it with a question in it')
+    sub.add_argument('--by', metavar='WHO', help='with --reason')
     command('close', _close, 'end a panel', 'NAME')
     command('session-start', None, 'the SessionStart hook: its payload on stdin')
     return parser

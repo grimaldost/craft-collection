@@ -1414,6 +1414,128 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
         refused(1, 'source', 'pilot', register)
 
 
+def test_a_register_in_a_worktree_is_recorded_by_its_place_in_the_main_checkout():
+    with home() as h:
+        main, linked = linked_worktree(h)
+        kept = write(main / 'docs/r.md', '## Now\n\nIN-MAIN\n')
+        write(linked / 'docs/r.md', '## Now\n\nIN-THE-WORKTREE\n')
+        only = write(linked / 'only.md', '## Now\n\nONLY-THERE\n')
+        args = ('open', 'pilot', '--title', 'T', '--folder', linked)
+        code, out, err = run(*args, '--source', linked / 'docs/r.md')
+        assert (code, err) == (0, '') and str(kept) in out.splitlines()[0], (code, out, err)
+        assert h.panel()['source'] == str(kept) and 'IN-MAIN' in written(h)
+        code, out, err = run('source', 'pilot', only)
+        assert code == 0 and str(only) in out.splitlines()[0], (code, out, err)
+        assert str(only) in err and 'worktree' in err, err
+        assert h.panel()['source'] == str(only)
+        code, out, err = run('source', 'pilot', linked / 'docs/r.md')
+        assert (code, err) == (0, '') and str(kept) in out.splitlines()[0], (code, out, err)
+        assert h.panel()['source'] == str(kept)
+        assert str(only) in run('open', 'b', *args[2:], '--also', '--source', only)[2]
+
+
+def test_a_register_that_is_gone_names_the_command_that_points_to_its_new_place():
+    with home() as h:
+        source = write(h.project / 'r.md', '## Now\n\nx\n')
+        h.open('pilot', '--source', str(source))
+        source.unlink()
+        for args in (('page', 'pilot'), ('show', 'pilot'), ('source', 'pilot', 'none')):
+            err = refused(2, *args)
+            assert str(source) in err and 'source pilot FILE' in err, (args, err)
+        assert '--reason' in err, err
+        out = ok('close', 'pilot')
+        assert str(source) in out and 'source pilot FILE' in out, out
+        source.write_bytes(b'\xff\xfe')
+        assert 'source pilot FILE' in refused(2, 'page', 'pilot')
+        ok('reopen', 'pilot', '--reason', 'r', '--by', 'x')
+        ok('source', 'pilot', write(h.project / 'moved.md', '## Now\n\nMOVED\n'))
+        assert 'MOVED' in written(h)
+
+
+def leaving(h: Home, waiting: str) -> list[str]:
+    """What `source NAME none` names of a register with this in the part that waits."""
+    register = (
+        f'# R\n\n## Now\n\n- running\n\n<!-- k:section waiting -->\n## En attente\n\n{waiting}'
+    )
+    source = write(h.project / 'r.md', f'{register}\n\n## Glossary\n\n### word\n')
+    ok('source', 'pilot', source)
+    code, _, err = run('source', 'pilot', 'none')
+    assert h.panel()['source'] == (None if code == 0 else str(source))
+    assert code in (0, 1) and (code == 0 or str(source) in err), (code, err)
+    return [line.removeprefix('- ') for line in err.splitlines() if line.startswith('- ')]
+
+
+def test_a_register_with_a_question_in_the_part_that_waits_is_not_left():
+    with home() as h:
+        h.open()
+        for waiting, named in (
+            (
+                '### A-D1: one?\n\ntext\n\n- a\n\n#### x\n\n### A-D2: **two**?\n',
+                ['A-D1: one?', 'A-D2: two?'],
+            ),
+            (
+                '- **Q7** One?\n  - inner\n    more\n\n  - inner b\n- Q8\n  goes on\n',
+                ['Q7 One?', 'Q8'],
+            ),
+            ('1. One?\n   - a\n2. Two?\n', ['One?', 'Two?']),
+            (
+                '| Code | Ask |\n|---|---|\n| Q1 | One? |\n| Q2 | Two? |\n',
+                ['Q1 | One?', 'Q2 | Two?'],
+            ),
+            ('Shall we go on?\nIt matters.\n\nMore of it.\n', ['Shall we go on?']),
+            ('Also this.\n\n- Q7\n\nAnd that.\n', ['Also this.', 'Q7']),
+            ('- before\n\n### Q1\n\n- a\n', ['before', 'Q1']),
+            ('```\n### not a heading\n```\n', ['### not a heading']),
+            ('- Q7\n\n---\n', ['Q7']),
+            ('Nada espera por voc\u00ea.\n\n---\n', []),
+            ('#### Deep?\n', ['#### Deep?']),
+            ('Nothing is waiting for you.\n\nBut this?\n', ['But this?']),
+            ('Nothing is waiting for you.\n', []),
+            ('*Nada espera por voc\u00ea.*\n', []),
+            ('- Nothing is waiting for you.\n', []),
+            ('| Code | Ask |\n|---|---|\n', []),
+            ('', []),
+        ):
+            assert leaving(h, waiting) == named, waiting
+
+
+def test_every_part_that_waits_is_read_and_one_known_by_its_title_too():
+    with home() as h:
+        text = (
+            '## Esperam por voc\u00ea (2)\n\n- Q1\n\n## Now\n\n- x\n\n## Waiting for you\n\n- Q2\n'
+        )
+        source = write(h.project / 'r.md', text)
+        h.open('pilot', '--source', str(source))
+        err = refused(1, 'source', 'pilot', 'none')
+        assert '- Q1\n- Q2\n' in err and '- x' not in err, err
+
+
+def test_leaving_a_register_whose_waiting_part_is_not_found_says_so():
+    with home() as h:
+        source = write(h.project / 'r.md', '## Open points\n\n- Q1\n\n## Now\n\nx\n')
+        h.open('pilot', '--source', str(source))
+        code, _, err = run('source', 'pilot', 'none')
+        assert code == 0 and 'Open points' in err and 'Now' not in err, (code, err)
+
+
+def test_a_register_is_left_with_a_reason_and_the_panel_keeps_it():
+    with home() as h:
+        source = write(h.project / 'r.md', '## Waiting for you\n\n- Q1\n')
+        h.open('pilot', '--source', str(source))
+        by = ('--by', 'x')
+        refused(2, 'source', 'pilot', 'none', '--reason', 'r')
+        refused(2, 'source', 'pilot', 'none', *by)
+        refused(2, 'source', 'pilot', 'none', '--reason', ' ', *by)
+        refused(2, 'source', 'pilot', source, '--reason', 'r', *by)
+        assert h.panel()['source'] == str(source) and h.panel()['history'] == []
+        source.unlink()
+        ok('source', 'pilot', 'none', '--reason', 'the register was dropped', *by)
+        found = h.panel()
+        (left,) = found['history']
+        assert found['source'] is None and left.pop('at').endswith('Z')
+        assert left == {'source': str(source), 'reason': 'the register was dropped', 'by': 'x'}
+
+
 def test_the_identifier_is_of_the_content_and_not_of_the_time():
     with home() as h:
         h.open()
