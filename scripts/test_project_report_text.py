@@ -223,6 +223,8 @@ def test_the_skill_says_what_may_leave():
         'asked',
         'With `panel.link` true (off by default) and a tool for private links',
         'Never share it: only the reader opens it to others.',
+        # `--moved` closes every open question of the panel: one the register lacks would be nowhere.
+        '`source FILE --moved` once it has each open one',
     )
 
 

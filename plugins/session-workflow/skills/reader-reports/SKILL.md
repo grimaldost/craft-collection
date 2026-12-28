@@ -63,8 +63,8 @@ omit `options`.
   "context": "Nothing reads it.",
   "options": [{"label": "delete", "text": "remove it and its job"},
               {"label": "keep", "text": "keep a month"}],
-  "recommendation": {"option": "delete", "reason": "The job is a third of the night."},
-  "if_it_waits": "The nightly run stays slow."
+  "recommendation": {"option": "delete", "reason": "The job is slow."},
+  "if_it_waits": "Nights stay slow."
 }
 ```
 
@@ -92,8 +92,8 @@ others. Without a link, end the message with the panel's path.
 - A session's anchor holds the panel's path, not its questions; "Under way" is one line per
   piece of work, never a session's cursor.
 - A register's questions (as keel's) stay there: `open --source FILE`, or
-  `source FILE --moved`. `panel.md` then holds only what the register's page lacks, such as parts
-  listed as `not shown`.
+  `source FILE --moved` once it has each open one. `panel.md` then holds only what the register's
+  page lacks, such as parts listed as `not shown`.
 
 ## When it cannot be written
 
