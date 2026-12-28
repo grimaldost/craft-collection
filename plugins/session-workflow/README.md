@@ -18,7 +18,7 @@ tool-dogfooding feedback loop (capture + triage).
     the program state, asked for or due after more than a day without you (1,200), all in
     the four fields and with the decisions left out of the limit; then the closing report,
     a document of its own, and the hand-back between agents. A direct answer, a clarifying
-    question and a trivial step have no fields unless a decision is open.
+    question and a trivial step have no fields unless a numbered decision is open.
   - **Decisions:** a numbered list, or `None`. A new one is explained once, in up to 700
     characters: the question, its context, the options, the recommendation and what happens
     if it waits. Every later message gives it one line,
@@ -26,9 +26,9 @@ tool-dogfooding feedback loop (capture + triage).
     `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
     closes it. **Ask** then names one of them, `Decision 1: ...?`, also when the host shows
     the question in a next-step box.
-  - **With a panel** (the `reader-reports` skill, below), a message explains at most three
-    new decisions, the panel holds the full text of the others, and each message ends with
-    the panel's link or path. Without one, all are explained in the message.
+  - **With a panel** (the `reader-reports` skill, below), a message explains the first
+    three new decisions, the panel holds the full text of the others, and each message ends
+    with the panel's link or path. Without one, all are explained in the message.
   - **The check of the fields:** a hook reads each closing message and keeps what it finds
     wrong: a label missing, repeated or out of order, an `Ask` missing beside a new decision,
     or a panel's link that earlier messages carried and this one does not. It says so once,
