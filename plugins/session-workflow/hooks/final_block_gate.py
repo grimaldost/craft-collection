@@ -190,6 +190,9 @@ _NO_DECISION = re.compile(
     rf'(?!{_ASKING_SENTENCE})',
     re.I | re.M,
 )
+# The parts of that first sentence, and one that says again that there is none.
+_PART = re.compile(r'[,;:(\u2013\u2014]|\s-\s|\b(?:and|but|e|mas)\b', re.I)
+_NOTHING = re.compile(r'\s*(?:none|nothing|no|nenhuma?|nada)\b', re.I)
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
 # A sentence that names numbered decisions, one or several, as `Decisions 1, 2 and 3`.
@@ -516,8 +519,11 @@ def _is_ask(sentence: str) -> bool:
 
 
 def _says_none(body: str) -> bool:
-    """Whether a second field opens by saying that no decision waits, and asks nothing there."""
-    return bool(_NO_DECISION.match(body)) and not _is_ask(_SENTENCE.split(body, maxsplit=1)[0])
+    """Whether a second field opens by saying that no decision waits, and asks nothing there:
+    `None from CI, one from me: tell me which` asks, and `None waiting for your ok` does not."""
+    parts = _PART.split(_SENTENCE.split(body, maxsplit=1)[0])
+    asks = any(_IMPERATIVE.search(part) for part in parts if not _NOTHING.match(part))
+    return bool(_NO_DECISION.match(body)) and not asks
 
 
 def _unnumbered(text: str) -> str:

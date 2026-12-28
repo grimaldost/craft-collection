@@ -1854,6 +1854,8 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
             ('None from CI, one from me: tell me which index stays.', 'None'),
             ('Nenhuma do CI, e preciso do seu sim para apagar o cache.', 'Nenhuma'),
             ('Nothing new, but I need your ok on the index.', 'Nothing'),
+            ('Nenhuma do CI, uma minha: me diga qual \u00edndice fica.', 'Nenhuma'),
+            ('None from CI and one from me; pick one: old or new.', 'None'),
         )
     ]
     none = [
@@ -1873,8 +1875,17 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
             'Nenhuma decis\u00e3o nova.',
             'Nada desta sess\u00e3o.',
             'Nada a decidir aqui.',
-            'Nenhuma aberta: nada espera por voc\u00ea.',
+            'None.',
+            'None open.',
             'None open; nothing waits for you.',
+            'None: I kept the old index, since both work.',
+            'None waiting for your answer.',
+            'None new, none awaiting your approval.',
+            'Nenhuma aberta.',
+            'Nenhuma aberta: nada espera por voc\u00ea.',
+            'Nenhuma. O merge j\u00e1 foi feito.',
+            'Nenhuma decis\u00e3o esperando voc\u00ea.',
+            'Nenhuma nova e nenhuma aguardando o seu sim.',
             '**None here.**',
         )
         for body in (f'{said} In session B: {MERGE}', f'{said}\n{line}')
