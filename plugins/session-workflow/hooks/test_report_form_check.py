@@ -464,6 +464,65 @@ def test_the_last_field_repeats_only_a_new_decision_of_its_message():
             assert len(kept) == 1, (body, ask, r.asks())
 
 
+def test_a_second_ask_in_the_sentence_that_repeats_a_decision_is_kept():
+    merge = (
+        '1. **Merge the lock change?** It is tested.\n   - **Options:** now, or later on Friday.'
+    )
+    trava = '1. **Juntar a trava?** Ela foi testada.'
+    for body, ask in (
+        (merge, 'Decision 1: should I merge it and delete the backup?'),
+        (merge, 'Decision 1: shall I merge, or pay for the larger plan?'),
+        (merge, 'Decision 1: do you want it merged, the backup deleted and the token rotated?'),
+        (merge, 'Decision 1 (merge) and the new server at 40 dollars: do you approve?'),
+        (merge, 'Decision 1: do you approve it, and the log?'),
+        (f'{merge} It closes 10241.', 'Decision 1: should I merge it and 10242?'),
+        (f'{merge}\n2. Delete the backup?', 'Decisions 1 and 2: do you approve, and the backlog?'),
+        (trava, 'Decis\u00e3o 1: posso juntar e apagar o backup?'),
+        (trava, 'Decis\u00e3o 1: junto a trava, e publico o pacote tamb\u00e9m, ok?'),
+    ):
+        with rig() as r:
+            r.stop(form(body, ask=ask))
+            assert ask in r.asks(), (ask, r.asks())
+
+
+def test_a_sentence_that_repeats_several_decisions_adds_no_ask():
+    body = f'1. {STAGING}\n2. {NAME}\n3. {INDEX}'
+    asks = [STAGING, NAME, INDEX]
+    for ask in (
+        'Decisions 1 and 2: do you approve both?',
+        'Decis\u00f5es 1 e 2: posso fazer as duas?',
+        'Decisions 1, 2 and 3: do you agree with all?',
+        'Decisions 1, 2, and 3: shall I go ahead?',
+        'Decision 1 and Decision 2: do you agree?',
+        'Decisions 1-3: do you agree?',
+    ):
+        with rig() as r:
+            r.stop(form(body, ask=ask))
+            assert r.asks() == asks, (ask, r.asks())
+    for ask in ('Decisions 1 and 4: do you approve both?', 'Decisions 1-4: do you agree?'):
+        with rig() as r:
+            r.stop(form(body, ask=ask))
+            assert r.asks() == [*asks, ask], (ask, r.asks())
+
+
+def test_an_exact_line_inside_an_item_closes_its_ask():
+    lock = 'Should I merge the lock change now?'
+    for line in (
+        '   - Answered (merge the lock change now): "yes"',
+        '   1. Answered (merge the lock change now): "yes"',
+        '   - **Withdrawn** (merge the lock change now): it is gone',
+        '   Answered (merge the lock change now): "yes"',
+    ):
+        with rig() as r:
+            r.stop(lock)
+            r.stop(form(f'1. {NAME}\n   Nothing uses it.\n{line}\n2. {STAGING}'))
+            assert r.asks() == [NAME, STAGING], (line, r.asks())
+    with rig() as r:
+        r.stop(lock)
+        r.stop(form(f'1. {NAME} Answered (merge the lock change now): "yes"'))
+        assert r.asks() == [lock, NAME], r.asks()
+
+
 def test_a_short_question_on_a_number_that_is_no_new_decision_is_kept():
     with rig() as r:
         r.stop(form(f'1. {NAME}', ask='Decision 2: do you agree?'))
@@ -489,13 +548,19 @@ def test_the_last_field_that_repeats_a_decision_adds_no_ask():
         'Decision 1.',
         'Decision 1: should I delete it?',
         'Decision 1: do you agree?',
+        'Decision 1: should I delete it tonight?',
         'Decision 1: do you confirm the recommendation?',
         'Decision 1, should I delete the staging database today?',
         'Decision 1 (staging database): do you want it?',
+        'Decision 1: now or later?',
+        'Decision 1: should I delete it, or wait until Friday?',
+        'Decision 1: shall I go ahead and proceed as I recommend?',
         STAGING,
     ):
         with rig() as r:
-            r.stop(form(f'1. {STAGING}\n   - **Recommendation:** yes.', ask=ask))
+            r.stop(
+                form(f'1. {STAGING}\n   - **Recommendation:** yes; or wait until Friday.', ask=ask)
+            )
             assert r.asks() == [STAGING], (ask, r.asks())
 
 
@@ -610,6 +675,8 @@ def test_each_closing_is_told_once_though_others_follow():
         told = r.prompt()
         assert NAME in told and INDEX not in told, told
         assert r.prompt() == '', 'an older closing was told again'
+        r.stop(form(f'1. {INDEX}'))
+        assert len(r.state()['asks']) == 2, 'each ask is kept once, at its first time'
 
 
 def test_a_question_moved_to_a_register_keeps_its_ask():
@@ -629,8 +696,15 @@ def test_a_question_moved_to_a_register_keeps_its_ask():
         assert r.asks() == [], 'a line still closes it'
 
 
-def test_a_question_that_is_wider_or_narrower_than_the_ask_says_nothing_of_it():
-    for ask, question in ((INDEX, BACKUP), (BACKUP, INDEX)):
+def test_a_question_one_word_apart_says_nothing_of_the_ask():
+    pairs = [
+        (INDEX, BACKUP),
+        ('Release the new build to the US servers?', 'Release the new build to the EU servers?'),
+        ('Publish the notes before the release?', 'Publish the notes after the release?'),
+        ('Should I delete the old index?', 'Should I not delete the old index?'),
+        ('Move the old index to the new disk?', 'Move the new index to the old disk?'),
+    ]
+    for ask, question in [*pairs, *((b, a) for a, b in pairs)]:
         with rig() as r:
             r.open()
             r.ask(question)
@@ -642,6 +716,15 @@ def test_a_question_that_is_wider_or_narrower_than_the_ask_says_nothing_of_it():
             assert r.asks() == [ask], (question, r.asks())
 
 
+def test_case_bold_and_the_punctuation_around_a_question_do_not_count():
+    with rig() as r:
+        r.open()
+        r.ask(f'**{INDEX.upper()}**')
+        r.stop(report(INDEX))
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
+
+
 def test_a_closing_is_told_for_an_ask_without_a_number():
     for message in (f'{PLAIN} {STAGING}', form('None', ask=STAGING)):
         with rig() as r:
@@ -651,17 +734,6 @@ def test_a_closing_is_told_for_an_ask_without_a_number():
             r.answer(1, 'not yet')
             told = r.prompt()
             assert STAGING in told and '"not yet"' in told, told
-
-
-def test_an_ask_put_in_two_wordings_is_told_once():
-    with rig() as r:
-        r.open()
-        r.ask('Now delete the old index before the release?')
-        r.stop(report(INDEX))
-        r.stop(f'{PLAIN} Should I delete the old index before the release?')
-        r.answer(1, 'yes')
-        told = r.prompt()
-        assert told.count('"yes"') == 1, told
 
 
 def test_what_is_told_is_one_line_and_a_long_answer_is_cut():
@@ -756,28 +828,20 @@ def test_the_panel_closes_only_the_ask_it_holds():
             assert r.asks() == [BACKUP], r.asks()
 
 
-def test_an_ask_that_left_keeps_its_question_from_one_with_the_same_words():
-    # The letter of a build is too short to be one of the words that name an ask.
-    first, second = (f'Publish the nightly release build {name}?' for name in ('A', 'B'))
+def test_two_asks_one_word_apart_in_one_turn_are_two():
+    first, second = (f'Release the new build to the {name} servers?' for name in ('EU', 'US'))
     with rig() as r:
         r.open()
         r.ask(first)
-        r.stop(report(first, second))
+        r.stop(report(first))
         r.answer(1, 'yes')
-        for _ in range(3):
-            r.stop(PLAIN)
-            assert r.asks() == [second], r.asks()
-
-
-def test_a_question_that_may_be_either_of_two_asks_closes_none():
-    asks = [f'Publish the nightly release build {name}?' for name in ('A', 'B')]
-    with rig() as r:
-        r.open()
-        r.stop(report(*asks))
-        r.ask('Publish the nightly release build?')
-        r.answer(1, 'yes')
+        r.stop(report(second))
         r.stop(PLAIN)
-        assert r.asks() == asks, r.asks()
+        assert r.asks() == [second], r.asks()
+        r.ask(second)
+        r.answer(2, 'not yet')
+        told = r.prompt()
+        assert '"yes"' in told and '"not yet"' in told, told
 
 
 def test_an_ask_the_panel_no_longer_blocks_can_be_closed_by_a_line():

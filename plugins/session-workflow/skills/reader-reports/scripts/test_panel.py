@@ -1545,6 +1545,28 @@ def test_a_number_names_an_answer_recorded_before_the_register():
         assert '1: INSTALLED' not in page
 
 
+def test_a_number_alone_is_never_that_of_a_line_of_the_register():
+    register = (
+        '## Decided\n\n- 1 machine was bought\n- 2 machines were rented\n\n### 2 machines\n\nR\n'
+    )
+    with home() as h:
+        two_questions(h)
+        ok('withdraw', 'pilot', 2, '--reason', 'moved', '--by', 'x')
+        ok(
+            'source',
+            'pilot',
+            write(h.project / 'r.md', '<!-- keel:section decided -->\n' + register),
+        )
+        md(h, ('What you already decided', '- 1: INSTALLED\n- 2: MOVED\n- 3: NO-SUCH'))
+        page, _ = rendered(h)
+        decided = part(page, 'Decided')
+        assert '<li>1 machine was bought</li>' in decided, decided
+        assert '<li>2 machines were rented</li>' in decided, decided
+        assert_in_order(decided, 'FIRST?', '<li>INSTALLED</li>')
+        assert_in_order(decided, 'SECOND?', '<li>MOVED</li>')
+        assert '<li>3: NO-SUCH</li>' in decided, decided
+
+
 def test_an_unknown_mark_joins_nothing():
     with home() as h:
         source = write(h.project / 'r.md', '<!-- keel:section later -->\n## Theirs\n\nR-LATER\n')

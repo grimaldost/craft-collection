@@ -878,7 +878,8 @@ def _place(
             kept += chunk
             continue
         note = _note(said)
-        if _put_in_source(code, note, sections, inside, ahead):
+        # A number alone is of a question the panel recorded, whatever a line of the source opens with.
+        if not code.isdigit() and _put_in_source(code, note, sections, inside, ahead):
             continue
         if code in numbers:
             rows[numbers[code]] += note

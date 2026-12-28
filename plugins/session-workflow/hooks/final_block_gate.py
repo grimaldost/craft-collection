@@ -25,18 +25,17 @@ read, in English or Portuguese, and are never asks themselves:
   doubt a sentence is an ask: a false one costs a line, a lost one costs a decision. When the
   reader chose the style and the message has its form, each numbered new decision of the
   second field is one ask too, whatever its words, with the lines that explain it; and a
-  sentence of the last field that only puts one of them again, by `Decision N` or its words,
-  is none. Every other line is read as said above.
+  sentence of the last field that only puts one or more of them again, by `Decision N` or
+  word for word, is none. Every other line is read as said above.
 - How it leaves. By an `Answered` or `Withdrawn` line, when a longer text of the same ask
   takes its place, or, the oldest first, past the cap of 40. A line that fits two asks
   equally, or none, closes nothing. The quotation is not checked: that would mean storing
   the prompts.
-- What a panel says. An ask that a panel of the session's folder also holds, in the same
-  words, is open or closed as the panel says: closed there, it leaves the list if it was
+- What a panel says. An ask that a panel of the session's folder also holds, word for
+  word, is open or closed as the panel says: closed there, it leaves the list if it was
   recorded before, and is not listed again in the same round; open there, no line takes it
   off; opened again, it returns. A panel closed since still says what it closed. A question
-  withdrawn from a panel that now shows a register is not closed: it lives in that file. A
-  question that fits two asks equally says nothing of either.
+  withdrawn from a panel that now shows a register is not closed: it lives in that file.
 - When it is owed. An ask is carried by the same question put again, by a `Still open` line,
   or, in the round that raised it, by two of its words in the rest of the text. At a stop
   with nothing in flight (`background_tasks` empty or absent), the asks nothing carried are
@@ -154,9 +153,13 @@ _NONE = re.compile(
 )
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
-# A sentence that names a numbered decision, and what follows when the name is all it was for.
-_NAMED = re.compile('Decis(?:ion|[a\u00e3]o) (\\d{1,2}|[A-Z])\\b', re.I)  # ascii-ok
-_ITS_QUESTION = re.compile('\\s*(?:[-:.?(\u2013\u2014]|$)')  # ascii-ok
+# A sentence that names numbered decisions, one or several, as `Decisions 1, 2 and 3`.
+_NUMBER = r'(?:\d{1,2}|[A-HJ-Z])\b'
+_NAMED = re.compile(
+    '(?i:Decis(?:ions?|[a\u00e3]o|[o\u00f5]es)) '  # ascii-ok
+    rf'({_NUMBER}(?:(?:\s*,\s*(?:(?i:and|e)\s+)?|\s+(?i:and|e|or|ou)\s+|\s*[-\u2013/]\s*(?=\d))'
+    rf'(?:(?i:Decis\w+) )?{_NUMBER})*)'
+)
 # Each label of the three exact lines, its kind, and what has to follow its colon.
 _CLOSING = {  # the mark that closes each quotation mark
     '"': '"',
@@ -177,6 +180,13 @@ _LABELS = {
 }
 _LINE = re.compile(rf'({"|".join(_LABELS)})\s*\((.*?)\)\s*:(.*)$')
 _TOKEN = re.compile(r'[a-zà-ü0-9]+')  # ascii-ok
+# Words that ask for a decision and name no matter.
+_OF_ANY = frozenset(
+    _TOKEN.findall(
+        'shall approve agree confirm prefer proceed ahead yes both all option options recommendation '
+        'aprova concorda confirma prefere seguir sim fazer dois duas ambos ambas todos todas'
+    )
+)
 _STOPWORDS = frozenset(
     [
         'para',
@@ -460,22 +470,22 @@ def _is_ask(sentence: str) -> bool:
 
 
 def _repeats(said: str, decisions: list) -> bool:
-    """Whether a sentence of the last field only puts one of the message's `decisions` again.
-    One that names a decision holds another ask when a part of it asks something in words the
-    item lacks: any word, or, after `Decision N:`, no word of the item and two or more."""
-    name = _NAMED.match(said)
-    if name is None:
-        return any(_fit(said, decision.title) for decision in decisions)
-    item = [f'{d.title} {d.said}' for d in decisions if d.number == name[1].upper()]
-    said = said[name.end() :]
-    its_question = _ITS_QUESTION.match(said)
-    known = {word[:4] for word in _words(' '.join(item))}
-    for part in re.split(r'[,;:]|\b(?:and|e)\b', said):
-        words = {word[:4] for word in _words(part)}
-        other = len(words) > 1 and not words & known if its_question else words - known
-        if other and _is_ask(part.strip(' .?!') + '?'):
-            return False
-    return bool(item)
+    """Whether a sentence of the last field only puts the message's `decisions` again, one or
+    several, by number or word for word. In a doubt it holds another ask: one word that the
+    items lack is enough after "and", two elsewhere."""
+    named = _NAMED.match(said)
+    if named is None:
+        return _key(said) in [_key(decision.title) for decision in decisions]
+    numbers = set(re.findall(rf'\b{_NUMBER}', named[1]))
+    if not numbers <= {decision.number for decision in decisions}:
+        return False
+    items = [f'{d.title} {d.said}' for d in decisions if d.number in numbers]
+    known = _words(' '.join(items))
+    first, *others = (
+        [word for word in _words(part) - _OF_ANY if not any(_one_word(word, k) for k in known)]
+        for part in re.split(r'(?i:\b(?:and|e)\b)', said[named.end() :])
+    )
+    return len(first) < 2 and not any(others)
 
 
 def read_message(text: str, settings: dict | None = None) -> Message:
@@ -557,11 +567,17 @@ def _has_digit(word: str) -> bool:
     return any(c.isdigit() for c in word)
 
 
-@functools.cache  # a panel's questions are each compared with every ask
 def _words(text: str, least: int = 3) -> set[str]:
     """The words that name an ask: what holds a digit, and content words of `least` letters."""
     found = _TOKEN.findall((text or '').lower())
     return {w for w in found if _has_digit(w) or (len(w) >= least and w not in _STOPWORDS)}
+
+
+def _one_word(a: str, b: str) -> bool:
+    """Whether `a` and `b` are forms of one word: "merged" and "merging", not "backup" and
+    "backlog"."""
+    shared = len(os.path.commonprefix([a, b]))
+    return a == b or (not _has_digit(a + b) and shared >= max(4, min(len(a), len(b)) - 1))
 
 
 def _stems(text: str) -> set[str]:
@@ -571,7 +587,7 @@ def _stems(text: str) -> set[str]:
     return {w if _has_digit(w) else w[:4] for w in words}
 
 
-@functools.cache
+@functools.cache  # a panel's questions are each compared with every ask
 def _key(text: str) -> str:
     return ' '.join(_plain(text).lower().split()).strip(' .,:;!?"\'')
 
@@ -593,14 +609,6 @@ def restated(ask: str, text: str) -> bool:
     if shared >= min(2, len(ask_words)):
         return True
     return shared / len(ask_words | text_words) >= 0.5
-
-
-def _fit(ask: str, name: str) -> int:
-    """2 for the same text, 1 for the same words when they are three or more, 0 for no. A
-    question that only holds the words of an ask may be a wider or a narrower one."""
-    if _key(ask) == _key(name):
-        return 2
-    return int(len(_words(ask)) >= 3 and _words(ask) == _words(name))
 
 
 def _named_by(asks: list[dict], name: str) -> dict | None:
@@ -658,27 +666,18 @@ def _questions(panels: list[dict]) -> list[dict]:
 
 
 def _on_panel(asks: list[dict], questions: list[dict]) -> list[tuple[dict, list[dict]]]:
-    """Each ask that a panel also holds, with its questions: more than one when the same
-    question was recorded again. A closing before the ask was put is not of this ask. A
-    question that fits two asks, or an ask that fits two questions, is left out when none of
-    the two fits better: in a doubt the panel says nothing."""
-    fits = []
-    for ask in asks:
-        put = _instant(ask.get('ts')) or float('inf')
-        for question in questions:
-            fit = _fit(ask['text'], question['text'])
-            if fit and (question['closed'] is None or put < question['closed']):
-                fits.append((fit, ask, question))
+    """Each ask that a panel also holds, word for word, with its questions: more than one when
+    it was recorded again. A closing before the ask was put is not of this ask."""
     pairs = []
     for ask in asks:
-        best = max((fit for fit, each, _ in fits if each is ask), default=0)
-        found = [question for fit, each, question in fits if each is ask and fit == best]
-        rivals = {
-            _key(each['text'])
-            for fit, each, question in fits
-            if fit >= best and any(question is one for one in found)
-        }
-        if len(rivals) == 1 and len({_key(question['text']) for question in found}) == 1:
+        put = _instant(ask.get('ts')) or float('inf')
+        found = [
+            question
+            for question in questions
+            if _key(question['text']) == _key(ask['text'])
+            and (question['closed'] is None or put < question['closed'])
+        ]
+        if found:
             pairs.append((ask, found))
     return pairs
 
@@ -695,16 +694,7 @@ def _follow_panels(ledger: dict, panels: list[dict]) -> None:
             ledger['asks'].append({**ask, 'advised': False, 'restated': False})
     for ask in ledger['asks']:
         ask.pop('held', None)
-    # What left the list still claims its question, which would otherwise pass to the ask most
-    # like it. A `joined` text stands in the longer one, which is listed.
-    gone = [
-        {'text': entry['text'], 'ts': entry.get('asked', entry['ts'])}
-        for entry in ledger['left']
-        if entry['kind'] != 'joined'
-    ]
-    for ask, found in _on_panel([*ledger['asks'], *gone], questions):
-        if any(ask is entry for entry in gone):
-            continue
+    for ask, found in _on_panel(ledger['asks'], questions):
         held = next((question for question in found if question['closed'] is None), None)
         if held:
             ask['held'] = held['number']
@@ -782,7 +772,7 @@ def _closed_this_round(ledger: dict, sentence: str) -> bool:
     return any(
         entry.get('panel')
         and (_instant(entry['ts']) or 0) >= (ledger['owner_at'] or 0)
-        and _fit(sentence, entry['text'])
+        and _key(sentence) == _key(entry['text'])
         for entry in ledger['left']
     )
 
@@ -865,9 +855,9 @@ def _check_message(payload: dict, settings: dict, panels: list[dict], message: M
     owed = [panel for panel in panels if panel['name'] in state['shown']]
     if form and owed and not shown:
         faults.append(['panel', owed[0]['link'] or _page(owed[0])])
-    for ask in message.asks:
-        if not any(_fit(ask, put['text']) for put in state['asks']):
-            state['asks'].append({'text': ask, 'ts': _stamp()})
+    put = {_key(ask['text']) for ask in state['asks']}
+    new = [ask for ask in message.asks if _key(ask) not in put]
+    state['asks'] += [{'text': ask, 'ts': _stamp()} for ask in new]
     record = {'ts': _stamp(), 'chars': len(text), 'without_decisions': len(text) - decisions}
     state['messages'].append({**record, 'form': form, 'faults': faults})
     state.update(
