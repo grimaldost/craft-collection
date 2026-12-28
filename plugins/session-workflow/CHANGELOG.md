@@ -6,12 +6,12 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
-## [Unreleased]
+## [0.35.0] - 2026-12-27
 
 ### Added
 
-- **The settings of the reader reports, and a reading of the four fields.** This is a
-  library, `skills/reader-reports/scripts/report_form.py`, that no hook calls yet. It reads
+- **The settings of the reader reports, and a reading of the four fields.** The
+  module `skills/reader-reports/scripts/report_form.py` reads
   `$READER_REPORTS_FILE`, else `reader-reports.json` in the harness's
   configuration folder: a JSON file, where every key has a default and a wrong one is
   named and keeps it. `SESSION_WORKFLOW_REPORT_FORM` (`on`, `observe` or `0`) wins over
@@ -91,6 +91,14 @@ tagged.
   next-step box as the only place of the final question, which Ask now repeats; a closing
   report only when asked, which now comes with each series; and the program state when a
   series closes, which that report replaces.
+
+### Compatibility
+
+- The hooks digest changes. On opencode, 0.35.0 runs only under a toolframe bridge whose list
+  names this version. The form of the messages and the closing report reach it; the check of
+  the fields and the session-start line do not, unless the bridge carries them.
+- Sessions of 0.34.0 and 0.35.0 can run side by side: each reads the list of open asks that
+  the other wrote.
 
 ## [0.34.0] - 2026-12-26
 
