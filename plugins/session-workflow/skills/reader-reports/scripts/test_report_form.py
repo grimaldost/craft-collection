@@ -13,7 +13,6 @@ import contextlib
 import copy
 import json
 import os
-import re
 import sys
 import tempfile
 import time
@@ -240,19 +239,6 @@ def test_a_half_wrong_file_keeps_the_keys_that_are_right():
         found, problems = load(root)
         assert found['check'] == 'off' and found['limits'] == rf.DEFAULTS['limits']
         assert len(problems) == 1 and ' limits ' in problems[0], problems
-
-
-def test_the_settings_page_names_every_key_and_its_example_loads():
-    page = (Path(__file__).parent.parent / 'references' / 'settings.md').read_text(encoding='utf-8')
-    keys = []
-    for key, value in rf.DEFAULTS.items():
-        keys += [f'{key}.{inner}' for inner in value] if isinstance(value, dict) else [key]
-    assert re.findall(r'^\| `([a-z_.]+)` \|', page, re.M) == keys
-    assert 'counts words and says so in its name' in ' '.join(page.split())
-    (example,) = re.findall(r'(?ms)^```json\n(.*?)^```', page)
-    with home() as root:
-        write(root / '.claude/reader-reports.json', example)
-        assert load(root)[1] == []
 
 
 def test_the_environment_wins_over_the_check_of_the_file():

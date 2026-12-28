@@ -75,6 +75,8 @@ def test_the_parts_are_there_in_order_with_their_limits():
         'takes up to 1,800 words (`limits.project_report_words`), and 200 more in the first '
         'report on a new design',
     )
+    settings = (SKILL.parent / 'references' / 'settings.md').read_text(encoding='utf-8')
+    _holds(_flat(settings), 'counts words and says so in its name')
 
 
 def test_each_part_says_what_goes_there_and_what_does_not():
