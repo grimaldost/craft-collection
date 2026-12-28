@@ -46,27 +46,26 @@ tagged.
   unmeasured. Nothing was taken out.
 - **The project report has a template: `reader-reports`, `references/project-report.md`.** It is a
   document for a reader who comes back after days, and places them: what the project is, where it
-  stands, how it works, what the cycle did and what to decide. It is due when a series ends, a
-  study is delivered, a line of work stops or changes direction, or it is asked for, and only when
-  asked for with `project_report` set to `"asked"`. Its parts, in order, each with a ceiling: a
-  header of three lines; In short; The project; Where the project stands, with a table of all the
-  phases; How it works, with one real case; This cycle of work; What you need to decide; Risks and
-  what is not known; What comes next; Terms and names; and annexes. The whole, without Terms and
-  names and the annexes, takes up to 1,800 words (`limits.project_report_words`), and 200 more in
-  the first report on a new design. It is without the four fields, which stay in the message that
-  gives its link or path. Before it reaches the reader, a fresh agent that has only its text
-  answers nine questions on it, a second looks for what the reader asked for and it does not do, a
-  third checks each number, date, status and rule against the sources, and the session that
-  coordinates the work, when there is one, reads it; where the harness has no agents, the session
-  does the three readings itself and says so. A report on a project that goes on brings that
-  project's panel. It is a private document when the harness can make one and `panel.link` is true,
-  and a Markdown file in the panel's `reports/` folder, or in one beside the panels, otherwise;
-  never a file of the repository. The `reader-reports` skill says when it is due and its
-  description names it; the effect of the new description on when the skill is called was not
-  measured. In `context-handoff`, the phase briefs now ask a design that takes away or moves
-  something its reader sees to list it apart before approval, and the closing block's artifacts
-  name the project report and the panel. Nothing was taken out; sentences of the `reader-reports`
-  skill were shortened without losing a rule.
+  stands, how it works, what the cycle did and what to decide. It is due when a series ends, a study
+  is delivered, a line of work stops or changes direction, or it is asked for, and only when asked
+  for with `project_report` set to `"asked"`. Its parts, in order, each with a ceiling: a header of
+  three lines; In short; The project; Where the project stands, with a table of all the phases; How
+  it works, with one real case; This cycle of work; What you need to decide; Risks and what is not
+  known; What comes next; Terms and names; and annexes. The whole, without Terms and names and the
+  annexes, takes up to 1,800 words (`limits.project_report_words`), and 200 more in the first report
+  on a new design. It is without the four fields, which stay in the message that gives its link or
+  path. Before it reaches the reader, a fresh agent that has only its text answers nine questions on
+  it, a second looks for what the reader asked for and it does not do, a third checks each number,
+  date, status and rule against the sources, and the session that coordinates the work, when there
+  is one, reads it; where the harness has no agents, the session does the three readings itself and
+  says so. A report on a project that goes on brings that project's panel. It is a private document
+  when the harness can make one and `panel.link` is true, and a Markdown file in the panel's
+  `reports/` folder, or in one beside the panels, otherwise; never a file of the repository. A study
+  that ends there is read for its answer, with its findings in place of the phases. The
+  `reader-reports` skill says when it is due and its description names it. On the project's trigger
+  cases the description was not measured. In `context-handoff`, the phase briefs now ask a design
+  that takes away or moves something its reader sees to list it apart before approval, and the
+  closing block's artifacts name the project report and the panel.
 - **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a stop
   it stores what a closing message got wrong (a field missing, repeated or out of order, or the
   panel's page left out after an earlier message gave it) and prints nothing; the next prompt tells
@@ -96,28 +95,29 @@ tagged.
 
 ### Changed
 
-- **`step-digest` has the four labelled fields again.** Every closing message has the four fields,
-  Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in English
-  and all else in the reader's language. Outcome says what was tested, what failed and what is not
-  done or not verified. The forms are a turn reply (900 characters), a notice (400), an
-  explanation, which is any answer of more than 400 characters (2,000), the program state (1,200),
-  the project report (a document of its own, without the fields, up to 1,800 words, 2,000 in the
-  first on a new design), the panel and the hand-back; the limits of a message leave the decisions
-  out. Decisions is a numbered list. A new one is explained once, with two to four sentences of
-  context, and later takes one line of up to 200 characters, which was about 160; with a panel a
-  message explains the first three, and the others are written in full on the panel first. A number
-  holds only in its message, and an answer by number alone is read by the last one the reader
-  received. A numbered decision brings Ask, which puts the choice in a few words and says how many
-  others wait, and gives fields to an answer of any length. A decision that waits in another
-  session takes an unnumbered line, after `None here.` when there is no other, only from the
-  session that coordinates that one. A decision whose yes installs, publishes, deletes, takes away
-  or moves something says so, in its one line too. `I chose ...` is one unnumbered line that the
-  reader may veto, never used for money, privacy, a public act, a deletion, a standing rule or
-  anything against what the reader had decided. What passes a limit goes to a document, given by
-  its path, or by a link when the settings allow one. The settings of `reader-reports` replace the
-  names and the numbers. The description changed with the style, which has 995 words, 675 before:
-  6155 characters without the file's header, 4124 before. The description of the new skill adds 615
-  to what a session reads at its start.
+- **`step-digest` has the four labelled fields again.** A closing message has the four fields,
+  Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in English and
+  all else in the reader's language, but for an answer of up to 400 characters while no decision is
+  open; Ask is written only while a numbered decision is open. Outcome says what was tested, what
+  failed and what is not done or not verified. The forms are a turn reply (900 characters), a notice
+  (400), an explanation, which is any answer of more than 400 characters (2,000), the program state
+  (1,200), the project report (a document of its own, without the fields, up to 1,800 words, 2,000
+  in the first on a new design), the panel and the hand-back; the limits of a message leave the
+  decisions out. Decisions is a numbered list. A new one is explained once, with two to four
+  sentences of context, and later takes one line of up to 200 characters, which was about 160; with
+  a panel a message explains the first three, and the others are written in full on the panel first.
+  A number holds only in its message, and an answer by number alone is read by the last one the
+  reader received. A numbered decision brings Ask, which puts the choice in a few words and says how
+  many others wait, and gives fields to an answer of any length. A decision that waits in another
+  session takes an unnumbered line, after `None here.` when there is no other, only from the session
+  that coordinates that one. A decision whose yes installs, publishes, deletes, takes away or moves
+  something says so, in its one line too. `I chose ...` is one unnumbered line that the reader may
+  veto, never used for money, privacy, a public act, a deletion, a standing rule or anything against
+  what the reader had decided. What passes a limit goes to a document, given by its path, or by a
+  link when the settings allow one. The settings of `reader-reports` replace the names and the
+  numbers. The description changed with the style, which has 994 words, 675 before: 6148 characters
+  without the file's header, 4122 before. The description of the new skill adds 615 to what a
+  session reads at its start.
 
   Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
   900, and the 900 of a decision, now 700; every open decision in full after a day away, now at

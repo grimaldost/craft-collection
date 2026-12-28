@@ -10,7 +10,7 @@ saw nothing of the work, in their language.
 - A series ends: two or more pull requests planned together, where the project has no word for it.
 - A study is delivered.
 - A line of work stops or changes direction.
-- The reader asks for a report.
+- The reader asks for a report on the project.
 
 With `project_report` set to `"asked"`, only the last one counts. Smaller news is a message.
 
@@ -24,16 +24,21 @@ delivered and ends there opens none, and its header leaves that link out.
 
 ## The parts
 
-In this order, each with a heading in the reader's language and no number. A limit is a ceiling,
-not a target. All of it, without Terms and names and the annexes, takes up to 1,800 words
-(`limits.project_report_words`), and 200 more in the first report on a new design. Explain each name in
-a few words where the text first uses it.
+In this order, each with a heading in the reader's language and no number. A limit is a ceiling, not
+a target. All of it, without Terms and names and the annexes, takes up to 1,800 words
+(`limits.project_report_words`), and 200 more in the first report on a new design. Explain each name
+in a few words where the text first uses it.
+
+A study that is delivered and ends there has neither phases nor a cycle, and is read for its
+answer: In short opens with it. The project gives the question, who asked it, and what the study
+does not answer. Where the project stands gives each finding, how sure it is and what it rests on,
+in place of the phases. How it works tells how it was done. Leave out This cycle of work.
 
 ### Header: three lines, no heading of its own
 
 1. `<Project>: project report`, as the title.
 2. The date and time of the snapshot, and the period it covers.
-3. Links to the panel, the full design and the previous report.
+3. Links to the panel, the full design and the previous report, if there is one.
 
 ### In short: up to 100 words
 
@@ -55,8 +60,8 @@ a few words where the text first uses it.
   stopped. What was spent, if the reader set a limit.
 - Does not: a table without the phases that ended or have not begun.
 
-The phases come from the project's plan. If it has none, set them, write them on the panel, and
-say in the report that they were set now.
+The phases come from the project's plan. If it has none, set them, write them on the panel under
+What it is, and say in the report that they were set now.
 
 ### How it works: up to 350 words, 600 in the first report on a new design
 
@@ -69,9 +74,10 @@ say in the report that they were set now.
 
 ### This cycle of work: up to 250 words
 
-- Goes: its goal, in one sentence. Each piece of work by its full name, with its status
-  (delivered, under way, stopped, postponed, not delivered) and what changes for the reader. What
-  was promised and did not come, said in those words. A change of direction, and who decided it.
+- Goes: its goal, in one sentence. Each piece of work by its full name, with its status (delivered,
+  ready and not in use, under way, stopped, postponed, not delivered) and what changes for the
+  reader. What was promised and did not come, said in those words. A change of direction, and who
+  decided it.
 - Does not: commits, lists of files, counts of work.
 
 ### What you need to decide: up to 180 words for each decision
@@ -82,7 +88,8 @@ say in the report that they were set now.
   annex. With nothing to decide, one sentence says so.
 - Does not: a question whose answer needs something that is only in another place.
 
-Each decision is on the panel too, with the same question.
+Each decision waits in one place, with the same question: on this project's panel, or in the
+register that it shows. Withdraw one that stood on a wider program's panel, with that reason.
 
 ### Risks and what is not known: up to 150 words
 
@@ -104,18 +111,20 @@ Each decision is on the panel too, with the same question.
 
 ### Annexes: other pages, or the end
 
-- Goes: how it was checked; what went wrong, and what prevents it from happening again; the
-  choices made without the reader, and how to undo each; findings about other projects; texts
-  ready for the reader to use.
+- Goes: how it was checked; what went wrong, and what prevents it from happening again; the choices
+  made without the reader, with the reason, the alternative and how to undo each; findings about
+  other projects; texts ready for the reader to use.
 - Does not: something the reader needs in order to decide, only here.
 
 ## Before it reaches the reader
 
-1. Give a fresh agent the text of the report and nothing else. It answers in its own words:
+1. Give a fresh agent the text of the report and nothing else. It answers these nine
+   questions in its own words, and lists each sentence that it had to read twice:
    1. What problem does the project solve, why did it begin, and what does it not promise?
-   2. Which phase is it in, which have ended and which are ahead?
+   2. Which phase is it in, which have ended and which are ahead? In a study that ended: what was
+      found, and how sure is it?
    3. What is in use, what is ready and stopped, and what does not exist yet?
-   4. What does this cycle do, what came out, and what was promised and did not?
+   4. What does this cycle do, what did it deliver, and what was promised and did not come?
    5. In a real case, how does it get to its result, by what rule, and who judges?
    6. Who creates and who changes each part, and what other tool does it need?
    7. For each decision: what does each option bring and cost, which one is recommended, and what
@@ -135,12 +144,12 @@ annex on how it was checked that nobody else read it.
 
 ## Where it lives
 
-Where the harness has a tool that makes private documents and `panel.link` is true, the report
-is a document there: one that only the reader's account opens. Otherwise it is a Markdown file,
-`<date>-<slug>.md`, in the panel's `reports/` folder, or in `<panel.root>/reports/` when there is
-no panel. It never goes in the project's repository: it is written for one reader. What a message
-still needs past its limit, once it was cut, goes to the same place. The keys are in
-[`settings.md`](settings.md).
+Where the harness has a tool that makes private documents and `panel.link` is true, the report is a
+document there: one that only the reader's account opens. The session never shares it. Otherwise it
+is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or in
+`<panel.root>/reports/` when there is no panel. It never goes in the project's repository: it is
+written for one reader. What a message still needs past its limit, once it was cut, goes to the same
+place. The keys are in [`settings.md`](settings.md).
 
 A panel lists it: add a line under Reports and documents in `panel.md`, linking
 `reports/<date>-<slug>.md` or the document, and run `page`. A corrected report keeps its place and

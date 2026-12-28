@@ -5,9 +5,10 @@ description: Write the project report a reader needs after days away, or keep a 
 
 # Reader reports
 
-A panel shows a reader what waits for them and what the words mean, one per program (long
-work, in one or several repositories). Two fixed rules: a question leaves the panel only with
-the reader's words or the reason it is no longer asked, and the page is rendered, never edited.
+A panel shows a reader what waits for them and what the words mean, one per program (a long
+piece of work, in one or several repositories). Two fixed rules: a question leaves the panel
+only with the reader's words or the reason it is no longer asked, and the page is rendered,
+never edited.
 
 ## When a panel is due
 
@@ -15,10 +16,11 @@ the reader's words or the reason it is no longer asked, and the page is rendered
   program, and the reader chose the `step-digest` style.
 - The reader asks for one, whatever the style.
 - A project report is due on a project that goes on and has no panel of its own, whatever the
-  style, also under a wider program's (`--also`). Not for a study delivered once.
+  style; if a wider program's panel covers the folder, add `--also`. Not for a study delivered
+  once.
 
-Otherwise open none. A panel covering the folder is the program's: `open` names it and refuses.
-Other work leaves it alone.
+Otherwise open none: if `open` names a panel that covers the folder, use that one. A session on
+other work leaves it alone.
 
 ## The project report
 
@@ -47,19 +49,20 @@ show [NAME]    page NAME    close NAME    sent NAME IDENTIFIER LINK
 
 `--help` explains each. WHO: the session's name as the reader knows it. FILE for `answer`: the
 reader's words as said. `show NAME` gives N, for commands only. Close the panel at the program's
-end. Exit 1: the state refuses; 2: bad call or unusable file.
+end.
 
 A question file is JSON, fields plain text, for a reader who may have forgotten the work.
 `name` repeats the message's question. Only the session that runs `ask` is told the answer.
-Optional: `deadline`, `risk`, `blocks` (what waits), `where` (to answer). No recommendation:
-`"option": "none"` and why; an act only the reader can do is the same and may omit `options`.
+Optional: `deadline`, `risk`, `blocks` (what waits), `where` (to answer). With no
+recommendation, or for an act only the reader can do, `"option": "none"` and why; the act may
+omit `options`.
 
 ```json
 {
   "name": "Should the old index be deleted?",
-  "context": "Nothing reads it; it is rebuilt every night.",
+  "context": "Nothing reads it.",
   "options": [{"label": "delete", "text": "remove it and its job"},
-              {"label": "keep", "text": "leave it for a month"}],
+              {"label": "keep", "text": "keep a month"}],
   "recommendation": {"option": "delete", "reason": "The job is a third of the night."},
   "if_it_waits": "The nightly run stays slow."
 }
@@ -69,9 +72,9 @@ Optional: `deadline`, `risk`, `blocks` (what waits), `where` (to answer). No rec
 
 In the same turn as the fact. Commands change questions and render the page; sections by
 editing `panel.md`, then one `page` at turn's end. Fill What it is and Under way at opening,
-Glossary at a message's first unfamiliar word. The file takes paragraphs, lists with one inner
-level, tables, and links only to `https:` or files in the panel's `reports/`. The coordinating
-session keeps the sections, else the working one.
+Glossary when a message first uses a word the reader may not know. The file takes paragraphs,
+lists with one inner level, tables, and links only to `https:` or files in the panel's
+`reports/`. The session that coordinates keeps the sections, else the one that works.
 
 What followed a question: an item of `panel.md` under `Waiting for you` or
 `What you already decided`, opening with its number or code, shown beside it:
@@ -81,19 +84,20 @@ What followed a question: an item of `panel.md` under `Waiting for you` or
 
 The session that changed it. With `panel.link` true (off by default) and a tool for private
 links (only the reader's account opens one), send `index.html` to the same link, then run
-`sent`; a report needs its own link. Otherwise end the message with the panel's path.
+`sent`; a report needs its own link. Never share it: opening it to anyone else is the reader's
+act. Otherwise end the message with the panel's path.
 
 ## What stays elsewhere
 
 - A session's anchor holds the panel's path, not its questions; "Under way" is one line per
   piece of work, never a session's cursor.
-- A register's questions (as keel's) stay there: `open --source FILE`, or `source FILE --moved`
-  once it has each open one. `panel.md` then holds only what its page lacks, such as parts
+- A register's questions (as keel's) stay there: `open --source FILE`, or
+  `source FILE --moved`. `panel.md` then holds only what the register's page lacks, such as parts
   listed as `not shown`.
 
 ## When it cannot be written
 
-Do what the message says (in a sandbox, `panel.root` moves the folder), else go on without a
-panel and say so. `panel.md` without `panel.json` is a loss to report, not a panel to recreate.
+Do what the message says, else go on without a panel and say so. `panel.md` without
+`panel.json` is a loss to report, not a panel to recreate.
 
 Settings: [`references/settings.md`](references/settings.md).

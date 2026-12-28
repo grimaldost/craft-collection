@@ -4,10 +4,14 @@
 
 - the eleven parts, in order, each with its limit, what goes there and what does not, and no
   number in a heading;
+- what a decision brings and its one place, the table of all the phases, the one real case and
+  the study that ends there;
 - when a report is due, and when it brings a panel;
 - that the four fields of a message are not in it;
 - the five steps before it reaches the reader, the first with its nine questions;
-- the two places it may live;
+- the two places it may live, and that the session never shares a document;
+- the skill's two rules on what leaves: a question only with the reader's words or the reason,
+  a page only to a private link while `panel.link` is true, never shared;
 - the skill's body says when it is due and names the template, within its 700 words, and the
   description names the report within 640 characters;
 - no text of the plugin still names a closing report as current.
@@ -61,6 +65,13 @@ def _section(title: str) -> str:
     return _flat(found[0])
 
 
+def _part(title: str) -> str:
+    blocks = re.split(r'^### ', _template(), flags=re.M)[1:]
+    found = [b for b in blocks if b.split('\n', 1)[0] == title]
+    assert len(found) == 1, f'{len(found)} parts named {title!r}'
+    return _flat(found[0].split('\n## ', 1)[0])
+
+
 def _holds(text: str, *phrases: str) -> None:
     for phrase in phrases:
         assert phrase in text, f'missing {phrase!r}'
@@ -88,13 +99,38 @@ def test_each_part_says_what_goes_there_and_what_does_not():
         assert bullets == ['Goes', 'Does not'], (block.split('\n', 1)[0], bullets)
 
 
+def test_a_decision_brings_its_options_and_waits_in_one_place():
+    _holds(
+        _part(PARTS[6]),
+        'the options, with what each brings and costs',
+        'the recommendation, with its reason',
+        'what happens if it waits',
+        'Each decision waits in one place, with the same question',
+    )
+
+
+def test_all_the_phases_and_one_whole_case():
+    _holds(_part(PARTS[3]), 'A table of all the phases, in order')
+    _holds(_part(PARTS[4]), 'one real case, from beginning to end')
+
+
+def test_a_study_that_ends_there_is_read_for_its_answer():
+    _holds(
+        _section('The parts'),
+        'A study that is delivered and ends there has neither phases nor a cycle, and is read '
+        'for its answer',
+        'in place of the phases',
+        'Leave out This cycle of work.',
+    )
+
+
 def test_when_a_report_is_due_and_when_it_brings_a_panel():
     _holds(
         _section('When it is due'),
         'A series ends: two or more pull requests planned together',
         'A study is delivered.',
         'A line of work stops or changes direction.',
-        'The reader asks for a report.',
+        'The reader asks for a report on the project.',
         'With `project_report` set to `"asked"`, only the last one counts.',
         'Smaller news is a message.',
         'open one first if it has none, whatever the style',
@@ -130,7 +166,13 @@ def test_the_five_steps_before_it_reaches_the_reader():
         strict=True,
     ):
         assert phrase in step, f'missing {phrase!r} in {step[:60]!r}'
-    _holds(_flat(section), 'Where the harness has no agents, do the three readings yourself')
+    _holds(
+        _flat(section),
+        'It answers these nine questions',
+        'Another report is not evidence of a number.',
+        'Where the harness has no agents, do the three readings yourself',
+        'say in the annex on how it was checked that nobody else read it',
+    )
 
 
 def test_the_two_places_a_report_may_live():
@@ -142,6 +184,7 @@ def test_the_two_places_a_report_may_live():
         'or in `<panel.root>/reports/` when there is no panel',
         "It never goes in the project's repository",
         'A panel lists it',
+        "one that only the reader's account opens. The session never shares it.",
     )
 
 
@@ -163,12 +206,23 @@ def test_the_skill_says_when_a_report_is_due_and_names_the_template():
     _holds(
         body,
         'has no panel of its own, whatever the style',
-        "also under a wider program's (`--also`)",
+        "if a wider program's panel covers the folder, add `--also`",
         'Not for a study delivered once.',
         '## The project report',
         'a series ends, a study is delivered, work stops or changes direction, or on request',
         'A document without the four fields',
         'A fresh agent reads it before the reader does.',
+    )
+
+
+def test_the_skill_says_what_may_leave():
+    body = _flat(SKILL.read_text(encoding='utf-8'))
+    _holds(
+        body,
+        "a question leaves the panel only with the reader's words or the reason it is no longer "
+        'asked',
+        'With `panel.link` true (off by default) and a tool for private links',
+        "Never share it: opening it to anyone else is the reader's act.",
     )
 
 

@@ -42,17 +42,18 @@ tool-dogfooding feedback loop (capture + triage).
 ## Skills
 
 - **reader-reports** — the project report and a panel per program. The project report is a
-  document that places a reader who comes back after days (what the project is, where it stands,
-  how it works, what the cycle did, what to decide) when a series ends, a study is delivered, a
-  line of work stops or changes direction, or you ask for one (only then with `project_report`
-  set to `"asked"`). The panel is for a program (a long piece of work, in one repository or
-  several): one page with its open questions, what is under way, documents and a glossary,
-  rendered by `scripts/panel.py` from `panel.json` and `panel.md` after every command. A question
-  closes only with the reader's words or a reason, the session that put it is the one told, and
-  nothing is sent anywhere unless `panel.link` is on. A panel is due when a series is planned or
-  a second session joins the program, for a reader who chose the `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your user or project
-  settings), when asked for, or when a project report is due on a project that goes on and has
-  no panel of its own. Settings in `references/settings.md`.
+  document that places a reader who comes back after days (what the project is, where it
+  stands, how it works, what the cycle did, what to decide) when a series ends, a study is
+  delivered, a line of work stops or changes direction, or you ask for one (only then with
+  `project_report` set to `"asked"`). The panel is for a program (a long piece of work, in
+  one repository or several): one page with its open questions, what is under way, documents
+  and a glossary, rendered by `scripts/panel.py` from `panel.json` and `panel.md` after
+  every command. A question closes only with the reader's words or a reason, the session
+  that put it is the one told, and nothing is sent anywhere unless `panel.link` is on. A
+  panel is due when a series is planned or a second session joins the program, for a reader
+  who chose the `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your
+  user or project settings), when asked for, or when a project report is due on a project
+  that goes on and has no panel of its own. Settings in `references/settings.md`.
 - **journaling-sessions** — capture a work or reference-reading session into
   structured, separable, retrieval-ready entries for a long-term memory store.
   Runs an automatic internal multi-pass (capture → coverage self-check → fill
@@ -248,79 +249,86 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   plugin-MCP call so this nudge had something to read; the transcript already
   carried that, so the nudge reads it directly and the second write path is
   gone.
-- **SessionStart (startup/resume/clear/compact)** — the reader reports: a problem in their settings
-  file, with what the key takes, for the session to tell you; the settings that differ from the
-  defaults, the labels first; each panel whose `panel.json` is lost or cannot be read; and each open
-  panel that covers the session's folder, with its title, page, link and number of open questions,
-  for a session that works on that program and no other. It stops at 600 characters and names what
-  it left out. With nothing to say it prints nothing. The switch of the field check, set to `0`,
-  turns it off too.
-- **UserPromptSubmit / Stop** — the field check, in the two entries of the pending-asks gate. At a
-  stop it stores what the message got wrong in its four fields (one missing, repeated or out of
-  order), in place of what the message before did, and prints nothing. A message that leaves out the
-  panel's page or link, after an earlier message gave it, is a fault too, and so is, with the style,
-  a message of more than `limits.turn` characters, fenced code apart, that does not have the form.
-  At the next prompt, whoever wrote it, the session is told once, when you chose the `step-digest`
-  style: the faults and, when you typed after more than `away_hours`, to answer you first and then
-  give the program state. Without the style nothing is said about fields; a fault is recorded when a
-  message carries three of the labels. With or without it, the session is told once of each question
-  it had put on a panel that was closed since, with your words or the reason, even if the panel
-  itself was closed right after, and of each that moved to a register. A question is of the session
-  whose identifier the panel kept with it (`CLAUDE_CODE_SESSION_ID`, which Claude Code gives to
-  every command). One that was closed and then opened again by another session is told too, so that
-  nothing is done on the earlier answer. Another session whose messages had the same words is told
-  only that the question was closed, by whom it was put and where, and what follows from it: a line
-  that only repeated that question goes, and a question about some other thing in the same words is
-  still open. A session whose own closing line gave the same answer to the same question after the
-  closing, for the first time, is not told again. Without the style and without a panel over the
-  folder, no text of an ask is kept. The length of each message is recorded and never named. State
-  in `CLAUDE_PLUGIN_DATA/report-form/`, or where `SESSION_WORKFLOW_REPORT_FORM_DIR` says. On by
-  default: `SESSION_WORKFLOW_REPORT_FORM=observe` records the faults and does not tell them, and
-  `SESSION_WORKFLOW_REPORT_FORM=0` turns the check off; both win over the `check` of the settings
-  file.
-- **UserPromptSubmit / Stop** — pending-asks gate: an open ask is owed a line once a round, until a
-  line closes it. At every stop the hook reads `last_assistant_message` (never the transcript, which
-  may lag) and records the sentences that ask the operator for a decision, approval, answer or
-  action in a per-session ledger under `CLAUDE_PLUGIN_DATA/final-block-gate/`. The list outlives the
-  turn. An owner-typed prompt starts a new round, in which each ask is owed a line again; a task
-  notification, a subagent hand-back or a peer message does not, because it wakes the session inside
-  the same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask put again,
-  by a `Still open (since <date>): <the ask>?` line, or, in the turn that raised it, by two of its
-  words. Only `Answered (<the ask>): "<words>"` and `Withdrawn (<the ask>): <reason>` take an ask
-  off; one that fits two asks equally, even one already closed, or none, closes nothing, and the ask
-  is owed again in the next round. The labels are also read in Portuguese (`Em aberto`,
-  `Respondida`, `Retirada`). A list heading above its items and a courtesy ("let me know if you want
-  ...") are not asks; "let me know if we should ..." is one. When you chose the `step-digest` style
-  and the message carries its fields, each numbered new decision of the second field is one ask too,
-  whatever its words, with the lines that explain it, and a sentence of the last field that only
-  repeats one, new or still open, by `Decision N` or by its words, puts the choice between its
-  options or only asks for a yes, adds none. When that field has a numbered item or opens by saying
-  that there is none, its lines without a number put no ask: that is where a question that waits in
-  another session is named. Every other line, and every message without the style, is read as before
-  0.35.0, but for the differences its changelog names. An ask that this session also put on a panel,
-  word for word, is open or closed as the panel says: `panel.py answer` or `withdraw` takes it off,
-  no closing line does while the panel holds it, and `reopen` returns it; another session's question
-  with the same words changes nothing. A panel is followed after it is closed too; a question moved
-  to a register (`source FILE --moved`) stays on the list. Elsewhere the detector guesses, and in a
-  doubt it keeps the sentence, since a lost request costs more than a line. So one that asks nothing
-  can enter the list: a `Withdrawn` line takes it off, as it does any ask. After `away_hours` (24 by
-  default) without an owner-typed prompt, each ask is owed a line again. At a stop with nothing in
-  flight (`background_tasks` empty or absent), the asks the message left out are recorded, once per
-  ask and round, as an `observed` event; with `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also
-  returned as `additionalContext` (UTF-8, whatever the console codepage) with the lines that carry
-  or close each, and an ask counts as advised only once that advice was written; it never blocks.
-  Measured cause (2026-10-25, 499 turns): 36% of the asks first raised before the final block were
-  absent from it. **Observe by default** since 0.29.0 (it records and prints nothing): the ask
+- **SessionStart (startup/resume/clear/compact)** — the reader reports: a problem in their
+  settings file, with what the key takes, for the session to tell you; the settings that
+  differ from the defaults, the labels first; each panel whose `panel.json` is lost or
+  cannot be read; and each open panel that covers the session's folder, with its title,
+  page, link and number of open questions, for a session that works on that program and no
+  other. It stops at 600 characters and names what it left out. With nothing to say it
+  prints nothing. The switch of the field check, set to `0`, turns it off too.
+- **UserPromptSubmit / Stop** — the field check, in the two entries of the pending-asks
+  gate. At a stop it stores what the message got wrong in its four fields (one missing,
+  repeated or out of order), in place of what the message before did, and prints nothing. A
+  message that leaves out the panel's page or link, after an earlier message gave it, is a
+  fault too, and so is, with the style, a message of more than `limits.turn` characters,
+  fenced code apart, that does not have the form. At the next prompt, whoever wrote it, the
+  session is told once, when you chose the `step-digest` style: the faults and, when you
+  typed after more than `away_hours`, to answer you first and then give the program state.
+  Without the style nothing is said about fields; a fault is recorded when a message carries
+  three of the labels. With or without it, the session is told once of each question it had
+  put on a panel that was closed since, with your words or the reason, even if the panel
+  itself was closed right after, and of each that moved to a register. A question is of the
+  session whose identifier the panel kept with it (`CLAUDE_CODE_SESSION_ID`, which Claude
+  Code gives to every command). One that was closed and then opened again by another session
+  is told too, so that nothing is done on the earlier answer. Another session whose messages
+  had the same words is told only that the question was closed, by whom it was put and
+  where, and what follows from it: a line that only repeated that question goes, and a
+  question about some other thing in the same words is still open. A session whose own
+  closing line gave the same answer to the same question after the closing, for the first
+  time, is not told again. Without the style and without a panel over the folder, no text of
+  an ask is kept. The length of each message is recorded and never named. State in
+  `CLAUDE_PLUGIN_DATA/report-form/`, or where `SESSION_WORKFLOW_REPORT_FORM_DIR` says. On by
+  default: `SESSION_WORKFLOW_REPORT_FORM=observe` records the faults and does not tell them,
+  and `SESSION_WORKFLOW_REPORT_FORM=0` turns the check off; both win over the `check` of the
+  settings file.
+- **UserPromptSubmit / Stop** — pending-asks gate: an open ask is owed a line once a round,
+  until a line closes it. At every stop the hook reads `last_assistant_message` (never the
+  transcript, which may lag) and records the sentences that ask the operator for a decision,
+  approval, answer or action in a per-session ledger under
+  `CLAUDE_PLUGIN_DATA/final-block-gate/`. The list outlives the turn. An owner-typed prompt
+  starts a new round, in which each ask is owed a line again; a task notification, a
+  subagent hand-back or a peer message does not, because it wakes the session inside the
+  same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask put
+  again, by a `Still open (since <date>): <the ask>?` line, or, in the turn that raised it,
+  by two of its words. Only `Answered (<the ask>): "<words>"` and `Withdrawn (<the ask>):
+  <reason>` take an ask off; one that fits two asks equally, even one already closed, or
+  none, closes nothing, and the ask is owed again in the next round. The labels are also
+  read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading above its items
+  and a courtesy ("let me know if you want ...") are not asks; "let me know if we should
+  ..." is one. When you chose the `step-digest` style and the message carries its fields,
+  each numbered new decision of the second field is one ask too, whatever its words, with
+  the lines that explain it, and a sentence of the last field that only repeats one, new or
+  still open, by `Decision N` or by its words, puts the choice between its options or only
+  asks for a yes, adds none. When that field has a numbered item or opens by saying that
+  there is none, its lines without a number put no ask: that is where a question that waits
+  in another session is named. Every other line, and every message without the style, is
+  read as before 0.35.0, but for the differences its changelog names. An ask that this
+  session also put on a panel, word for word, is open or closed as the panel says: `panel.py
+  answer` or `withdraw` takes it off, no closing line does while the panel holds it, and
+  `reopen` returns it; another session's question with the same words changes nothing. A
+  panel is followed after it is closed too; a question moved to a register (`source FILE
+  --moved`) stays on the list. Elsewhere the detector guesses, and in a doubt it keeps the
+  sentence, since a lost request costs more than a line. So one that asks nothing can enter
+  the list: a `Withdrawn` line takes it off, as it does any ask. After `away_hours` (24 by
+  default) without an owner-typed prompt, each ask is owed a line again. At a stop with
+  nothing in flight (`background_tasks` empty or absent), the asks the message left out are
+  recorded, once per ask and round, as an `observed` event; with
+  `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as `additionalContext`
+  (UTF-8, whatever the console codepage) with the lines that carry or close each, and an ask
+  counts as advised only once that advice was written; it never blocks. Measured cause
+  (2026-10-25, 499 turns): 36% of the asks first raised before the final block were absent
+  from it. **Observe by default** since 0.29.0 (it records and prints nothing): the ask
   detector is a heuristic, and a heuristic trigger ships in observe mode.
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` turns the advice on and
-  `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off; `python hooks/final_block_gate.py
-  --health` prints the counts and each ask that left the list, with why: answered or withdrawn, by a
-  line or on the panel, joined to a longer text of the same ask, or cut by the cap of 40. The
-  quotation and the reason of a closing line are not stored; a line that lacks them is no closing
-  line, and is read, and may be stored, as any other sentence. Since 0.29.0 there is no hook on the
-  desktop next-step box (`mcp__ccd_turn__wrap_up`): the collection hooks none of the desktop app's
-  own tools, so a question shown only in the box does not count as carried, and the style keeps it
-  in the message.
+  `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off; `python
+  hooks/final_block_gate.py --health` prints the counts and each ask that left the list,
+  with why: answered or withdrawn, by a line or on the panel, joined to a longer text of the
+  same ask, or cut by the cap of 40. The quotation and the reason of a closing line are not
+  stored; a line that lacks them is no closing line, and is read, and may be stored, as any
+  other sentence. Since 0.29.0 there is no hook on the desktop next-step box
+  (`mcp__ccd_turn__wrap_up`): the collection hooks none of the desktop app's own tools, so a
+  question shown only in the box does not count as carried, and the style keeps it in the
+  message.
 - **PostToolUse / PreToolUse (Bash/PowerShell)** — series guard: the owner's rule that a
   series of two or more PR-sized changes goes through keel's Definition of Ready and runs
   with convoy's gate as the judge of each change, enforced at the moment a session turns

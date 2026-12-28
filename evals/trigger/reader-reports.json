@@ -10,6 +10,7 @@
   { "query": "All four pull requests are merged. Catch me up properly: I have not looked at this in two weeks and I need to know what I am signing off on.", "should_trigger": true, "note": "a series ends; a project report, never named" },
   { "query": "We're giving up on the sync engine and moving to a queue. Before you start, put on paper how far the old approach got and why we're leaving it.", "should_trigger": true, "note": "a line of work changes direction" },
   { "query": "You've finished comparing the three storage options. Send it to me as a document I can follow without having watched any of it.", "should_trigger": true, "note": "a study is delivered" },
+  { "query": "Can you put together a write-up of where the whole project is right now?", "should_trigger": true, "note": "a plain request for a report on the project" },
 
   { "query": "Keep your working state somewhere so a compaction doesn't lose it.", "should_trigger": false, "note": "near-miss: compaction-survival, a session's own state" },
   { "query": "Write a self-contained brief so a fresh session can continue the migration.", "should_trigger": false, "note": "near-miss: context-handoff" },

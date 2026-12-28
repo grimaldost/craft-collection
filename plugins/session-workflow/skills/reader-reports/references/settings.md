@@ -20,7 +20,7 @@ inside `panel`.
 | `project_report` | `"due"` | `"due"`: a project report when a series ends, a study is delivered, a line of work stops or changes direction, or it is asked for; `"asked"`: only when asked for |
 | `check` | `"on"` | the check of the four fields: `"on"`, which tells the faults of a message to a session whose reader chose the style; `"observe"`, which records them and says nothing; or `"off"` |
 | `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels, as an absolute path; `~` is your home folder |
-| `panel.link` | `false` | whether a session may send a panel's page to a private link: one that only the reader's account opens |
+| `panel.link` | `false` | whether a session may send a panel's page, or a project report, to a private link: one that only the reader's account opens; the session sends there and never shares it further |
 
 `limits.project_report_words` counts words and says so in its name: every other key of
 `limits` counts characters.
@@ -52,7 +52,8 @@ from the harness settings and not from this file: `outputStyle` is `step-digest`
 
 ## Example
 
-Portuguese labels, a panel folder inside the home folder, and leave to send a panel's page:
+Portuguese labels, a panel folder inside the home folder, and leave to send a panel's page, or a
+project report, to a private link that the session never shares further:
 
 ```json
 {
