@@ -1137,7 +1137,7 @@ def test_what_the_line_of_a_session_named_is_not_told():
             r.stop(report(INDEX))
             for act in (lambda: r.stop(line), lambda: r.answer(1, 'yes'))[:: 1 if before else -1]:
                 act()
-            assert r.prompt() == '', before
+            assert ('"yes"' in r.prompt()) == before, 'a line before the closing says nothing of it'
             r.panel('reopen', 'pilot', 1, '--reason', 'a slip', '--by', 'b')
             r.answer(1, 'no, keep it')
             assert 'no, keep it' in r.prompt(), 'the line was of the closing before'
@@ -1174,7 +1174,8 @@ def test_a_line_silences_only_the_closing_it_names_whole():
         (f'Answered ({whole}): "yes"', ('answer', 'no'), False),
         (f'Answered ({whole}): "yes"', ('answer', 'yes, but keep a copy'), False),
         (f'Answered ({whole}): "yes"', ('withdraw', 'yes'), False),
-        (f'Withdrawn ({whole}): the index is gone', ('withdraw', 'nothing reads it'), True),
+        (f'Withdrawn ({whole}): The index is gone.', ('withdraw', 'the index is gone'), True),
+        (f'Withdrawn ({whole}): the index is gone', ('withdraw', 'nothing reads it'), False),
         (f'Withdrawn ({whole}): the index is gone', ('answer', 'the index is gone'), False),
         ('Answered (delete the old index): "yes"', ('answer', 'yes'), False),
     ):
@@ -1183,9 +1184,9 @@ def test_a_line_silences_only_the_closing_it_names_whole():
                 r.open()
                 r.ask(INDEX)
                 r.stop(report(INDEX))
-                r.stop(f'{PLAIN}\n{line}')
-                assert 'today' not in json.dumps(r.state()['lines']), r.state()['lines']
                 getattr(r, close[0])(1, close[1])
+                r.stop(f'{PLAIN}\n{line}')
+                assert 'today' not in json.dumps(r.state()), 'the words of a line are not kept'
                 told = r.prompt()
                 assert (told == '') == silent, (line, close, told)
                 assert r.prompt() == '' and r.asks() == [], (line, r.asks())
@@ -1215,12 +1216,70 @@ def test_a_line_does_not_silence_a_question_that_is_put_again():
         r.stop(f'{PLAIN}\n{line}')
         r.answer(2, 'yes')
         assert '"yes"' in r.prompt(), 'the line was of the first'
+        r.ask(INDEX)
+        r.answer(3, 'yes')
+        r.stop(f'{PLAIN}\n{line}')
+        assert '"yes"' in r.prompt(), 'put more than once, the line may be of an earlier one'
     with rig() as r:  # put in the message that repeats the old line
         r.open()
         r.ask(INDEX)
         r.stop(form(f'{line}\n\n1. {INDEX}'))
         r.answer(1, 'yes')
         assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
+    for style in (True, False):
+        for again in (STAGING, f'Still open (since May): {STAGING} Yes.'):
+            with rig(style=style) as r:  # the answer came while that message was written
+                r.open()
+                r.ask(STAGING)
+                r.stop(form(f'1. {STAGING}'))
+                r.prompt()
+                r.answer(1, 'yes')
+                r.stop(form(f'Answered ({STAGING}): "yes"\n\n1. {again}'))
+                assert '"yes"' in r.prompt() and r.asks() == [], (style, again, r.asks())
+
+
+def test_an_old_line_says_nothing_of_a_later_closing():
+    for close, line in (
+        (lambda r: r.answer(1, 'yes'), f'Answered ({INDEX}): "yes"'),
+        (lambda r: r.withdraw(1, 'gone'), f'Withdrawn ({INDEX}): gone'),
+    ):
+        for style in (True, False):
+            with rig(style=style) as r:
+                r.open()
+                r.stop(form(f'1. {INDEX}'))
+                r.prompt('yes')
+                r.stop(f'{PLAIN}\n{line}')
+                r.prompt('and next week?')
+                r.ask(INDEX)
+                r.stop(f'{PLAIN}\n{line}')
+                close(r)
+                assert INDEX in r.prompt() and r.prompt() == '', (style, line)
+
+
+def test_a_closing_line_is_of_the_question_that_only_the_panel_has():
+    pairs = (
+        (
+            'Should I delete the old index backups, which cannot be rebuilt?',
+            'Delete the old index?',
+        ),
+        (f'{STAGING[:-1]}, before the tests?', STAGING),
+    )
+    for listed, question in pairs:
+        for style in (True, False):
+            for answered in ('before the line', 'and told', ''):
+                with rig(style=style) as r:
+                    r.open()
+                    r.stop(form(f'1. {listed}'))
+                    r.prompt()
+                    r.ask(question)
+                    if answered:
+                        r.answer(1, 'yes')
+                    if answered == 'and told':
+                        assert '"yes"' in r.prompt(NOTICE)
+                    r.stop(f'{PLAIN}\nAnswered ({question}): "yes"')
+                    assert r.asks() == [listed], (style, answered, r.asks())
+                    kept = [ask['text'] for ask in r.state()['asks']]
+                    assert kept == [listed], (style, answered, kept)
 
 
 def test_a_question_is_of_the_session_that_asked_from_any_folder():
@@ -1418,6 +1477,69 @@ def test_case_bold_and_the_punctuation_around_a_question_do_not_count():
         assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
 
 
+def test_the_same_words_as_the_reader_sees_them():
+    plain = "Should I delete the old-cache folder of the client's PR 12 today?"
+    for written in (
+        "Should I delete the `old-cache` folder of the client's PR 12 today?",
+        "Should I delete the old-cache folder of the client's [PR 12](https://a.example/12) today?",
+        "Should I delete the *old-cache* folder of the client's PR 12 today?",
+        "Should I delete the _old-cache_ folder of the client's PR 12 today?",
+        'Should I delete the old-cache folder of the client\u2019s PR 12 today?',
+        "Should I delete the [`old-cache`](docs/a_b.md) folder of the client's **PR 12** today?",
+    ):
+        for style in (True, False):
+            for message, question in ((written, plain), (plain, written)):
+                with rig(style=style) as r:
+                    r.open()
+                    r.ask(question)
+                    r.stop(form(f'1. {message}'))
+                    r.stop(f'{PLAIN}\n\n{message}')
+                    assert len(r.asks()) == 1, (style, r.asks())
+                    r.answer(1, 'no, keep it')
+                    assert 'no, keep it' in r.prompt() and r.asks() == [], (message, r.asks())
+            with rig(style=style) as r:
+                r.stop(form(f'1. {plain}'))
+                r.stop(form(f'Answered ({written}): "yes"', ask='nothing.'))
+                assert r.asks() == [], (written, r.asks())
+    quoted = '\u201cShould I delete the old folder today?\u201d'
+    with rig() as r:
+        r.open()
+        r.ask(quoted[1:-1])
+        r.stop(form(f'1. {quoted}'))
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
+
+
+def test_one_question_written_in_two_ways_in_a_message_is_one_ask():
+    one, two = 'Should I delete the `old` index today?', 'Should I delete the old index today?'
+    message = f'{PLAIN}\n\n{one} Nothing reads it.\n\n{two}'
+    assert gate.read_message(message).asks == [one, two], 'without the style it reads as before'
+    for style in (True, False):
+        with rig(style=style) as r:
+            r.open()
+            for _ in range(2):
+                r.stop(message)
+                assert len(r.asks()) == 1 == len(r.state()['asks']), (style, r.asks())
+            r.stop(f'{PLAIN}\nAnswered ({two}): "yes"')
+            assert r.asks() == [] == r.state()['asks'], (style, r.asks())
+
+
+def test_a_mark_inside_a_word_is_text():
+    for one, other in (
+        ('Should I delete old_cache today?', 'Should I delete oldcache today?'),
+        ('Should I delete the old_cache_dir today?', 'Should I delete the oldcachedir today?'),
+        ('Should I run 2*3*4 of them today?', 'Should I run 234 of them today?'),
+        ('Should I delete the `old` one?', 'Should I delete the `new` one?'),
+    ):
+        for ask, question in ((one, other), (other, one)):
+            with rig() as r:
+                r.open()
+                r.ask(question)
+                r.stop(form(f'1. {ask}'))
+                r.answer(1, 'yes')
+                assert '"yes"' in r.prompt() and len(r.asks()) == 1, (ask, r.asks())
+
+
 def test_a_closing_is_told_for_an_ask_without_a_number():
     for message in (f'{PLAIN} {STAGING}', form('None', ask=STAGING)):
         with rig() as r:
@@ -1455,12 +1577,51 @@ def test_a_question_put_again_in_the_turn_that_closed_it_is_closed():
         r.answer(1, 'yes')
         r.stop(report(INDEX))
         assert r.asks() == [], r.asks()
-        assert INDEX in r.prompt(NOTICE), 'the first time it was put is before the closing'
         r.stop(report(INDEX))
         assert r.stop(PLAIN) == '' and r.asks() == [], 'the same turn'
-        r.prompt()
+        assert INDEX in r.prompt(NOTICE), 'the first time it was put is before the closing'
         r.stop(report(INDEX))
-        assert r.asks() == [INDEX], 'in a later turn it is a new ask'
+        assert r.asks() == [INDEX], 'once told, it is a new ask'
+
+
+def test_a_question_asked_again_where_nobody_types_is_listed():
+    for style in (True, False):
+        for first in ('ask it every day', NOTICE):
+            with rig(style=style) as r:
+                r.open()
+                r.prompt(first)
+                r.ask(STAGING)
+                r.stop(form(f'1. {STAGING}'))
+                r.answer(1, 'not today, ask me on Friday')
+                assert 'Friday' in r.prompt(NOTICE)
+                r.stop(PLAIN)
+                assert r.asks() == [], r.asks()
+                r.pass_hours(50)
+                r.prompt(NOTICE)
+                r.stop(form(f'1. {STAGING}'))
+                assert r.asks() == [STAGING], (style, first, r.asks())
+                r.prompt(NOTICE)
+                assert _named(r.stop(PLAIN)) == [STAGING], 'left out in silence'
+
+
+def test_a_question_closed_before_it_was_listed_returns_when_opened_again():
+    for style in (True, False):
+        for message in (form(f'1. {STAGING}'), f'{PLAIN}\n\n{STAGING}'):
+            with rig(style=style) as r:
+                r.open()
+                r.prompt()
+                r.ask(STAGING)
+                r.answer(1, 'yes')
+                r.stop(message)
+                r.stop(message)
+                assert r.asks() == [], (style, r.asks())
+                assert '"yes"' in r.prompt()
+                r.panel('reopen', 'pilot', 1, '--reason', 'it was for another', '--by', 'b')
+                r.prompt()
+                assert _named(r.stop(PLAIN)) == [STAGING], (style, r.asks())
+                assert 'on the panel' not in gate.health(), 'listed and reported as gone'
+                r.answer(1, 'no')
+                assert '"no"' in r.prompt() and r.asks() == [], (style, r.asks())
 
 
 def test_a_closing_is_taken_off_at_the_prompt_and_an_ask_after_it_is_new():
@@ -1683,7 +1844,7 @@ def test_a_state_of_an_earlier_version_is_read_as_it_is():
         r.stop(form(f'1. {INDEX}\n2. {STAGING}'))
         path = r.data / 'report-form' / 'a.json'
         state = r.state()
-        del state['lines']  # what the hook did not write before
+        del state['prompt_at']  # what the hook did not write before
         state['asks'][1]['text'] = f'Decision 2: {STAGING}'
         path.write_text(json.dumps(state), encoding='utf-8')
         r.answer(1, 'yes')

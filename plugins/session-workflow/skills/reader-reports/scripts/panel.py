@@ -550,7 +550,7 @@ def _read_question(path: str) -> dict:
 
 def _worded(name: str) -> str:
     """What two questions with the same words, in the same order, have in common."""
-    plain, _ = report_form._plain(report_form.unnumbered(name))
+    plain = report_form.as_read(report_form.unnumbered(name))
     return ' '.join(plain.casefold().split()).strip(_AROUND)
 
 
@@ -702,6 +702,13 @@ _NAMED = re.compile(
 )
 _WRAP = r'[*_`\[]*'
 _DATE = r'(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)(?:[ T]\d{1,2}:\d{2})?'
+# What may stand before the code that an item or a heading opens with.
+_DATED = rf'{_WRAP}(?:{_DATE}[*_`\])]*\s*(?:[-\u2013\u2014:,|\u00b7]\s*)?{_WRAP})?'
+# A code, as `PARSE-D5`, or `Q7` when it ends the line or a mark follows it.
+_CODED = re.compile(
+    rf'{_DATED}(?:[A-Z][A-Z0-9]*(?:-[A-Z]*\d+)+(?!\w)|'
+    rf'[A-Z]{{1,4}}\d+(?=[*_`\])]*\s*(?:[-\u2013\u2014:.|]|$)))'
+)
 _MARKER = re.compile(r'\s*(?:[-*+]|\d+[.)])\s')
 # What a register puts before a heading to say which part of the page it opens.
 _SECTION_MARK = re.compile(r'<!--\s*[\w-]+:section\s+([\w-]+)\s*-->')
@@ -976,12 +983,12 @@ def _part_of(heading: str, mark: str | None) -> str | None:
     return next(iter(_parts_of(heading, mark) & known), None)
 
 
-def _listed(lines: list[str]) -> Iterator[str]:
-    """The first-level list items and the table rows in `lines`, by their first line, and the
-    first line of the other text, if any."""
+def _listed(lines: list[str]) -> Iterator[tuple[bool, str]]:
+    """The first-level list items, the table rows and the paragraphs in `lines`, each by its
+    first line, with whether it is a paragraph."""
     fenced = _fenced(lines)
     depth: int | None = None  # the indent of a first-level item, once there is one
-    blank = other = False
+    blank, text = False, False  # `text`: the line before is of a paragraph
     rows = range(0)
     for at, line in enumerate(lines):
         indent = len(line) - len(line.lstrip())
@@ -993,17 +1000,17 @@ def _listed(lines: list[str]) -> Iterator[str]:
             end = next((n for n in range(at, len(lines)) if lines[n][:1] != '|'), len(lines))
             rows = range(at + 2, end)
         if at in rows:
-            yield ' | '.join(_cells(line))
+            yield False, ' | '.join(_cells(line))
         elif at < rows.stop:
             pass  # the head of a table
         elif marker and (depth is None or indent <= depth):
-            depth = indent
-            yield line[marker.end() :] or line
-        elif depth is not None and (indent > depth or not blank):
+            depth, text = indent, False
+            yield False, line[marker.end() :] or line
+        elif depth is not None and (indent > depth or not (blank or text)):
             pass  # it belongs to the item above
-        elif not other and re.search(r'\w', line) and not _is_nothing(line):
-            other = True
-            yield line
+        elif (blank or not text) and re.search(r'\w', line):
+            text = True
+            yield True, line
         blank = False
 
 
@@ -1011,26 +1018,47 @@ def _is_nothing(line: str) -> bool:
     return _worded(line) in [_worded(words['nothing']) for words in _PAGE_TEXT.values()]
 
 
+def _ends_asking(line: str) -> bool:
+    return re.search(r'\?[\W_]*$', report_form.as_read(line)) is not None
+
+
 def _asked_in(lines: list[str]) -> list[str]:
-    """The questions in the part of a register that waits, by name: its level-3 headings, and
-    what comes before the first of them. In a doubt it is a question: one that is named for
-    nothing costs a look, one that is not named is lost with the register."""
+    """The questions in the part of a register that waits, by name: its level-3 headings, what
+    comes before the first of them, and each paragraph that ends its first line asking. A
+    heading with no code and no question mark, over items that have one, only groups them, and
+    they are the questions. In a doubt it is a question: one that is named for nothing costs a
+    look, one that is not named is lost with the register."""
     fenced = _fenced(lines)
     heads = {
         at: found[2]
         for at, line in enumerate(lines)
         if not fenced[at] and (found := _HEADING.match(line))
     }
-    names = [*_listed(lines[: min(heads, default=len(lines))]), *heads.values()]
+    names = []
+    for start, end in zip([-1, *heads], [*heads, len(lines)], strict=True):
+        head = heads.get(start)
+        found = [each for each in _listed(lines[start + 1 : end]) if not _is_nothing(each[1])]
+        texts = [line for is_text, line in found if is_text]
+        items = [line for is_text, line in found if not is_text]
+        asking = [line for line in texts if _ends_asking(line)]
+        sure = [line for line in items if _CODED.match(line) or _ends_asking(line)]
+        if head is None:
+            # Under a question of the text the other items are its details.
+            asked = [*(asking or texts[:1]), *(sure if asking else items)]
+            names += [line for _, line in found if line in asked]
+        elif _CODED.match(head) or '?' in head:
+            names += [head, *asking]
+        else:
+            likely = [line for line in items if line in sure or '?' in line]
+            names += [*([] if sure else [head]), *likely, *asking]
     return [report_form._plain(name)[0] for name in names if not _is_nothing(name)]
 
 
 def _opens(text: str, code: str) -> bool:
     """Whether an item or a heading of a register opens with `code`, whole, after a date or
     not."""
-    date = rf'{_DATE}[*_`\])]*\s*(?:[-\u2013\u2014:,|\u00b7]\s*)?{_WRAP}'
     whole = r'(?![^\W_]|-\w|\.\w|/\d|_[^\W_])'
-    return re.match(rf'{_WRAP}(?:{date})?{re.escape(code)}{whole}', text) is not None
+    return re.match(rf'{_DATED}{re.escape(code)}{whole}', text) is not None
 
 
 def _chunks(lines: list[str]) -> Iterator[tuple[str | None, list[str], list[str]]]:
@@ -1597,12 +1625,13 @@ def _register_place(given: str) -> tuple[str, str]:
 
 
 def _named_in(text: str, question: str) -> bool:
-    """Whether `text` has the words of `question`, all and in order, whatever the case, the bold
-    and the lines. Its question mark counts: a longer question is another."""
+    """Whether `text` has the words of `question`, all and in order, as the reader sees them,
+    whatever the case and the lines. Its question mark counts: a longer question is another."""
     said, asked = (
-        ' '.join(' '.join(report_form._plain(line)[0] for line in each.splitlines()).split())
+        ' '.join(' '.join(map(report_form.as_read, each.splitlines())).split())
         for each in (text.casefold(), question.casefold())
     )
+    asked = asked.strip("' ")
     return bool(asked) and re.search(rf'(?<!\w){re.escape(asked)}(?!\w)', said) is not None
 
 

@@ -11,6 +11,7 @@ A library for the hook and the panel: nothing runs on import, and nothing here w
     open_decisions(text, settings)     its numbered items that open with `Still open`
     open_items(text, settings)         their numbers and asks
     unnumbered(text)                   a question without its `Decision N:`
+    as_read(text)                      a text as the reader sees it, to compare words
 """
 
 from __future__ import annotations
@@ -50,6 +51,10 @@ _NUMBERED = re.compile(
 _BLOCK = re.compile(r'\s*(?:[-*+]|#{1,6})\s')
 _CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
 _MARK = re.compile(r'\*\*|__|\*')
+# To compare words: a title keeps the emphasis of one underscore, as it always did.
+_ANY_MARK = re.compile(r'\*\*|__|\*|_')
+_LINK = re.compile(r'\[([^\[\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)')
+_QUOTES = dict.fromkeys(map(ord, '"\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019'), "'")  # ascii-ok
 # A question mark that ends something: not the one of `page?id=2`.
 _QUESTION = re.compile(r'\?(?=$|[\s"\')\]\u2013\u2014\u201d])')
 _SENTENCE_END = re.compile(r'(?<=[.!])\s+|\n')
@@ -291,13 +296,13 @@ def faults(text: str, settings: dict) -> list[tuple[str, str]]:
     )
 
 
-def _plain(text: str) -> tuple[str, str]:
-    """`text` without its emphasis marks, and the same with its inline code blanked out. A mark
+def _plain(text: str, marks: re.Pattern = _MARK) -> tuple[str, str]:
+    """`text` without its emphasis `marks`, and the same with its inline code blanked out. A mark
     with no partner, inside a word or inside code is text, and stays."""
     masked = _CODE.sub(lambda code: '\0' * len(code[0]), text)
-    opened: dict[str, list] = {'*': [], '**': [], '__': []}
+    opened: dict[str, list] = {'*': [], '**': [], '_': [], '__': []}
     drop: set[int] = set()
-    for mark in _MARK.finditer(masked):
+    for mark in marks.finditer(masked):
         start, end = mark.span()
         before, after = masked[start - 1 : start], masked[end : end + 1]
         if opened[mark[0]] and before.strip() and not after.isalnum():
@@ -432,6 +437,13 @@ def unnumbered(text: str) -> str:
     rest = text[match.end() :]
     # `**Decision 1: go on?**` closes its bold after the text.
     return rest.replace(match[1], '', 1) if match[1] and not match[2] else rest
+
+
+def as_read(text: str) -> str:
+    """`text` as the reader sees it: without emphasis, the marks of inline code and the address of
+    a link, and with one form of quotation mark."""
+    plain, _ = _plain(_LINK.sub(r'\1', text), _ANY_MARK)
+    return _CODE.sub(lambda code: code[0].strip('`'), plain).translate(_QUOTES)
 
 
 def numbered_decisions(text: str, settings: dict) -> list[str]:
