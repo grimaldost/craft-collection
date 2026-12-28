@@ -40,8 +40,9 @@ sent NAME IDENTIFIER LINK    source NAME FILE|none
 when the program ends. Exit 1: the state refuses; 2: a bad call or an unusable file.
 
 A question file is JSON, written for a reader who may not remember the work. Also optional:
-`deadline`, `risk`, `blocks` (what waits for it), `where` (where to answer). An act only the
-reader can do may leave out `options`, with `"option": "none"`.
+`deadline`, `risk`, `blocks` (what waits for it), `where` (where to answer). With no
+recommendation, `"option": "none"` and the reason; an act only the reader can do has it too,
+and may leave out `options`.
 
 ```json
 {
@@ -86,3 +87,4 @@ moves it. Go on without a panel and say so. A `panel.md` with no `panel.json` is
 tell the reader about, not a panel to create again.
 
 Settings and their defaults: [`references/settings.md`](references/settings.md).
+Closing report: [`references/closing-report.md`](references/closing-report.md).
