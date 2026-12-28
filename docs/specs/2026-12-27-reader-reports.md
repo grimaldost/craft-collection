@@ -20,9 +20,10 @@ is closed only by an answer or a reason.
 
 Three measurements on the maintainer's sessions, 2026-12-20 to 2026-12-27, stand behind it:
 
-- Of 1,738 closing messages with at least one of the four labels, 1,593 hold Outcome, Decisions and Next,
-  each once and in order. The check of §1 names 143 of the other 145. They were read by shape: 71 notices
-  without Outcome, 72 with the second label twice. Each breaks the form.
+- Of 1,721 closing messages with at least one of the four labels, the module of §1 names 143 for a label
+  missing or repeated. They were read by shape: 71 notices without Outcome, 72 with the second label twice.
+  Each breaks the form. It names 278 more for a new decision without Ask, which the old block left to the
+  next-step box of the host.
 - 546 closing messages without any field are longer than 400 characters. Some are direct answers and some
   are reports that lost their form, and no exact rule tells them apart.
 - Writing the first panel by hand took 14,288 characters.
@@ -186,7 +187,7 @@ normalisation, without case where the system ignores it.
 | File | Who writes it | What it holds |
 |---|---|---|
 | `panel.json` | only the commands, under a lock | title, language, the folders it covers, the link, the questions, which page was sent |
-| `panel.md` | the sessions, with their own edit tool | the sections: what it is; what is under way; documents and reports; glossary |
+| `panel.md` | the sessions, with their own edit tool | the sections: what it is; under way; what changed; reports and documents; glossary |
 | `index.html` | only `panel.py page` | the page |
 
 The two kinds of writing never meet in one file. A command holds the operating system's lock on a file
@@ -200,7 +201,7 @@ the plugin's other scripts. Each prints one line that says what it did and where
 
 | Command | What it does |
 |---|---|
-| `open NAME --title T --folder DIR ... [--lang en\|pt] [--source FILE]` | creates the panel, with a `panel.md` that has the four sections, empty. When an open panel already covers one of the folders it names that panel and exits 1; `--also` creates it anyway. A name in use, by an open or a closed panel, is refused with exit 1, with `--also` too |
+| `open NAME --title T --folder DIR ... [--lang en\|pt] [--source FILE]` | creates the panel, with a `panel.md` that has the five sections, empty. When an open panel already covers one of the folders it names that panel and exits 1; `--also` creates it anyway. A name in use, by an open or a closed panel, is refused with exit 1, with `--also` too |
 | `ask NAME --from FILE --by WHO` | records a question and prints its number |
 | `answer NAME N --from FILE --by WHO` | closes a question with the reader's words, which may not be blank |
 | `withdraw NAME N --reason R --by WHO` | closes a question that is no longer asked; the reason may not be blank |
@@ -208,6 +209,7 @@ the plugin's other scripts. Each prints one line that says what it did and where
 | `show [NAME]` | without a name, the open panels; with one, its paths, link, open questions with their numbers, and whether the page sent is behind the content |
 | `page NAME` | renders `index.html` and prints its path and its identifier, a digest of what it shows without the time of rendering; when `panel.link` is true it also says that the page has to be sent, and to which link |
 | `sent NAME IDENTIFIER LINK` | records which page was sent, and where |
+| `source NAME FILE` | from now on the panel shows that register page; `none` in place of the file takes it off. Refused while the panel has an open question of its own |
 | `close NAME` | ends the panel; refused while a question is open |
 | `session-start` | the arm of §3 |
 
@@ -223,22 +225,45 @@ leave out `options`.
 **One home for a question.** A program may already keep its questions in a register, as keel's does, which
 writes a Markdown page of them. A panel opened with `--source FILE` shows that page and keeps no questions
 of its own: `ask`, `answer`, `withdraw` and `reopen` exit 2 and name the file. `page` copies all of it after
-its title line, in its order and under its own headings, and gives no part a meaning, because a register
-leaves out its empty parts and may rename the others. A word that the register already defines is not
-written again in `panel.md`. A source that is missing stops `page` with exit 2, and the old page stays. With
-a source, `show` and the session-start line name the file instead of a count, and `close` checks no
-question.
+its title line, in its order and under its own headings. A register leaves out its empty parts and may
+rename the others, so nothing is read into its text but which part is which, as said below. A word that the
+register already defines is not written again in `panel.md`. A source that is missing stops `page` with exit
+2, and the old page stays. A panel that kept questions before the register existed moves to it with
+`source`: each open question is written in the register and withdrawn from the panel with that reason, and
+the answers already recorded stay on the page. With a source, `show` and the session-start line name the
+file instead of a count, and `close` checks no question.
 
 **The page** shows, in order: the title and when it was rendered; the first section of `panel.md`; the open
 questions in full, those with `blocks` first, then those with `risk`, then the oldest; the second section,
 what is under way; the answered questions, newest first, with the reader's words and the date, and the
-withdrawn ones with their reason; the other sections. With a source, its text takes the place of the
-questions. From `panel.md` and from a source it reads headings of level 2 and 3, paragraphs, flat lists,
-pipe tables, bold, inline code and links; anything else is shown as the text it is. All text is escaped;
-only `https:` links and relative links into `reports/` are links. A short script in the page compares the
-time of rendering with the reader's clock and, past 24 hours, says beside the date how old the page is and
-that it may be behind. The fixed strings exist in English and Portuguese. The page needs no network, fits a
-375-pixel screen without sideways scrolling, and follows the light or dark scheme.
+withdrawn ones with their reason; the other sections. With a source, its text takes the place of the open
+questions. From `panel.md` and from a source it reads headings of level 2 and 3, paragraphs, lists with one
+level of items inside an item, pipe tables, bold, inline code and links; anything else is shown as the text
+it is. All text is escaped; only `https:` links and relative links into `reports/` are links. A short script
+in the page compares the time of rendering with the reader's clock and, past 24 hours, says beside the date
+how old the page is and that it may be behind. The fixed strings exist in English and Portuguese. The page
+needs no network, fits a 375-pixel screen without sideways scrolling, and follows the light or dark scheme.
+
+**Where each part comes from.** Without a register nothing here depends on one.
+
+| Part of the page | Without a source | With a source |
+|---|---|---|
+| waiting for the reader | `panel.json` | the source |
+| what was already decided | `panel.json` | the source, and the answers `panel.json` recorded before it |
+| what it is; under way; what changed | `panel.md` | the source, and `panel.md` where it has text |
+| reports and documents; glossary | `panel.md` | `panel.md`, and the source where it has them |
+
+With a source no part goes missing in silence. The page looks for each part but the first in `panel.md`, in
+`panel.json` and among the level-2 headings of the source. A register says which part a heading opens with a
+comment on the line before it, `<!-- keel:section now -->`, whatever the language of the heading: the word
+before the colon is the register's own name, and the parts are `what`, `now`, `waiting`, `decided`,
+`changed`, `reports` and `legend`, the glossary. A heading with such a mark is never read by its title, and
+the marks are not shown. A heading without one is found by the name the page gives the part in either
+language, and `Now` or `Agora` for what is under way, without case and whatever follows the name. The parts
+found nowhere are named in one line at the end of the page, which says that neither the source nor
+`panel.md` shows them; `page` and `show` print the same names. A register without marks that uses other
+names gets a line too many, never a part too few. Without a source an empty section says that nothing is
+written yet.
 
 **The skill** `reader-reports` (`plugins/session-workflow/skills/reader-reports/SKILL.md`) says:
 
@@ -250,6 +275,8 @@ that it may be behind. The fixed strings exist in English and Portuguese. The pa
   a page to a private link, it sends `index.html` to the same link and runs `sent`; otherwise it gives the
   path;
 - who keeps the sections: the session that coordinates, and when none does, the session that works;
+- with a register: the sections of `panel.md` that its page already has stay empty, and the ones it lacks
+  are written there;
 - what stays elsewhere: with a panel, a session's anchor holds the panel's path and not its questions, and
   "under way" is one line per piece of work, never a session's cursor.
 
@@ -267,8 +294,10 @@ generated, never edited.
 which §3 builds and tests; a name such as `../x`, a worktree beside a covered folder, a question answered by
 a session that did not ask it, two processes that write at once twenty times while a third keeps reading,
 with no entry lost and no error, a broken `panel.json` left as it was, a root that cannot be written, a
-panel with a source that has no level-2 heading and one with markup in its text, HTML in every field shown
-as text, a page sent after a newer one was rendered reported as behind, and the age line;
+panel with a source that has no level-2 heading, one with markup in its text and one with items inside
+items, a part that neither the source nor `panel.md` has, a source with marks and headings in another
+language and one without marks, a panel that moves to a source and keeps its answers, HTML in every field
+shown as text, a page sent after a newer one was rendered reported as behind, and the age line;
 `validate_plugins.py` accepts the skill with its word budget entry.
 
 ### §3 The checks around a message
@@ -384,11 +413,12 @@ the reader. It holds this table, word for word:
 
 **Rules of the style.** Those marked (kept) are in 0.34.0 and stay.
 
-- The fields are bold labels, always in this order: **Outcome**, **Decisions**, **Next**, **Ask**. The
-  labels stay in English; the text is in the reader's language (kept).
-- **Outcome** says first what changed for the reader, then in one sentence whether it was tested and what is
-  not done. Counts, pull request numbers and reviewers go to the pull request or the report; without either,
-  into that sentence.
+- The fields are bold labels, always in this order: **Outcome**, **Decisions**, **Next**, **Ask**. These
+  four labels stay in English; the rest, the names of the parts of a decision included, is in the reader's
+  language (kept).
+- **Outcome** says first what changed for the reader, then in one sentence what was tested, what failed and
+  what is not done. Counts, pull request numbers and reviewers go to the pull request or the report; without
+  either, into that sentence.
 - **Decisions** is a numbered list, or `None`: what holds work now, then what leaves a risk open, then the
   oldest (kept). A new decision is explained once: the question in bold, two to four sentences of context,
   then options, recommendation with its reason and what happens if it waits, in up to 700 characters. It
@@ -397,31 +427,38 @@ the reader. It holds this table, word for word:
 - Later messages give it one line, `Still open (since <date>): <the ask>? <recommendation>`, up to 200
   characters, with any deadline, and a place only if it is a document or a link (kept). No count replaces a
   line (kept). It is closed once, in the ask's own words, by `Answered (<the ask>): "<the reader's words>"`
-  or `Withdrawn (<the ask>): <reason>`, in the same field (kept); in a reply without fields the closing line
-  stands alone. The Portuguese labels stay, and other languages use the English ones (kept). Each ask and
-  each of the three lines stands on its own line, outside tables, quotations and code blocks (kept).
-- With a panel, at most three new decisions are explained in one message: those that hold work or leave a
-  risk open. Each other one takes a line with its recommendation, and its full text is on the panel. Without
-  a panel all of them are explained.
-- A decision that waits in another session takes one line, without a number: the ask, the recommendation,
-  any deadline and where to answer. `None` is not written while one waits.
-- A decision whose yes takes away or moves something the reader sees says so in the decision itself.
-- A technical choice that is hard to undo or visible to the reader takes one line, `I chose ...`, once, when
-  it is made (kept). It is never used for money, privacy, a public act, a deletion, a standing rule of the
-  reader, or anything against what they had decided: these are decisions.
-- **Next** says what happens now. **Ask** appears only when a decision is open and puts one question that
-  names it: `Decision 1: ...?`, never the number alone (kept). It appears even when a next-step box shows
-  the question.
+  or `Withdrawn (<the ask>): <reason>`, in the same field (kept), a clarifying question like any other; in a
+  reply without fields the closing line stands alone. The Portuguese labels stay, and other languages use
+  the English ones (kept). Each ask and each of the three lines stands on its own line, outside tables,
+  quotations and code blocks (kept).
+- With a panel, at most three new decisions are explained in one message, the first three in the order
+  above. Each other one is written in full on the panel first, and then takes a line with its
+  recommendation. Without a panel all of them are explained.
+- A decision that waits in another session which this one coordinates takes one line, without a number: the
+  ask, the recommendation, any deadline and where to answer. `None` is not written while one waits.
+- A decision whose yes takes away or moves something the reader sees says so in the decision itself, in its
+  one line too.
+- A technical choice that is hard to undo or visible to the reader takes one line without a number, `I chose
+  ...`, once, when it is made (kept), and the reader may veto it. It is never used for money, privacy, a
+  public act, a deletion, a standing rule of the reader, or anything against what they had decided: these
+  are decisions.
+- **Next** says what happens now. **Ask** appears only when a numbered decision is open and puts one
+  question that names it: `Decision 1: ...?`, never the number alone (kept). It appears even when a
+  next-step box shows the question.
 - A direct answer of up to about 400 characters, a clarifying question or a trivial step has no fields
-  unless a decision is open. A longer answer to what, why or how is an explanation.
-- What passes the limit goes to a document, and the message says what is there. What a later step will
-  reuse, such as a function body or an exact value, stays in the message, outside the limit (kept).
+  unless a numbered decision is open. A longer answer to what, why or how is an explanation, as the table
+  says.
+- What passes the limit goes to a document, and the message gives its path, or its link when the settings
+  allow one, and says what is there. What a later step will reuse, such as a function body or an exact
+  value, stays in the message, outside the limit (kept).
 - With a panel, the message ends with its link, or its path when it has none. A code or label coined in the
   session never stands alone, with a panel or without (kept); without one, a word the reader may not know is
   explained where it is used.
 - After more than a day, by the clock, since the reader's last message, not counting the one just received,
   the next message is the program state, read from the branches, pull requests and runs, and from the panel
-  or, without one, the session's anchor, the file that keeps its state (kept).
+  or, without one, the session's anchor, the file that keeps its state (kept). It says what each piece of
+  work is, and explains the open decisions again as if they were new, their questions unchanged, so at most
+  three of them when a panel holds the others.
 - When the host wants its next-step tool first, the message is written once, after it (kept).
 - Settings given at session start replace these names and numbers.
 
@@ -429,12 +466,12 @@ Two examples close the style: a turn reply with one new decision, and a notice i
 
 **What it takes away from 0.34.0,** listed in the CHANGELOG in these words: replies without labels; the
 700-character limit of a turn reply, now 900, and the 900 of a decision, now 700; every open decision in
-full after a day away; the numbers and names of a check in the message when a pull request or a report holds
-them; the fixed question forms (`Should I ...?`); a next-step box as the only place of the final question,
-which Ask now repeats; a closing report only when asked, which now comes with each series; and the program
-state when a series closes, which that report replaces. A reviewer who did not write the style compares it
-with the 0.34.0 text sentence by sentence, and any other sentence that lost its rule is either put back or
-added to this list and to the maintainer's.
+full after a day away, now at most three when a panel holds the others; the numbers and names of a check in
+the message when a pull request or a report holds them; the fixed question forms (`Should I ...?`); a
+next-step box as the only place of the final question, which Ask now repeats; a closing report only when
+asked, which now comes with each series; and the program state when a series closes, which that report
+replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence, and
+any other sentence that lost its rule is either put back or added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
 paragraph and "Optional output style"), the plugin README ("Output style", placed before the list of
@@ -511,35 +548,54 @@ that finding and no other.
   design had already told the maintainer are named in §5
 - **Failure modes considered & folded in:** FM-1 to FM-16 (round 1), FM-17 to FM-28 (round 2)
 
+### Series review
+
+- **Series reviewer:** pre-mortem-review@0.28.0, two subagents that wrote neither the spec nor the series, one for each round
+- **Series verdict:** CONDITIONAL-CERTIFY
+- **Operator:** the build session of this series, which applied the three conditions before the tasks they concern started
+- **Series artifact:** `docs/specs/2026-12-27-reader-reports.series-premortem-r2.md`; the first round is saved beside it
+- **Base gate run:** docs/specs/2026-12-27-reader-reports.base-gate.md
+
+### Amendment after the certification
+
+2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed.
+
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:226` | yes |
-| FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:161` | yes |
-| FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:157` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:297` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:285` | yes |
-| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:182` | yes |
-| FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:113` | yes |
-| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:194` | yes |
-| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:236` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:462` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
-| FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:24` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:280` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:298` | yes |
-| FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:155` | yes |
-| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:174` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:398` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:266` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:319` | yes |
-| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:203` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
-| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:209` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:480` | yes |
+| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:228` | yes |
+| FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:162` | yes |
+| FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:414` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:326` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:314` | yes |
+| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:183` | yes |
+| FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
+| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
+| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:240` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:499` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:359` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:528` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:338` | yes |
+| FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:327` | yes |
+| FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:156` | yes |
+| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:175` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:428` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:348` | yes |
+| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:204` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:333` | yes |
+| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:210` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:517` | yes |
+| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:256` | yes |
+| AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:231` | yes |
+| AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
+| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:257` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:460` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:434` | yes |

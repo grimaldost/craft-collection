@@ -64,13 +64,17 @@ class Rig:
     def __init__(self, root: Path, mode: str | None = 'on', real: bool = False):
         self.real = real  # start a process for each call, as the harness does
         self.state = root / 'ledger'
-        drop = {'PYTHONUTF8', 'CLAUDE_PLUGIN_DATA'}
+        drop = {'PYTHONUTF8', 'CLAUDE_PLUGIN_DATA', 'READER_REPORTS_FILE'}
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
         self.env.update(
             {
                 'PYTHONIOENCODING': 'cp1252',
                 'PYTHONDONTWRITEBYTECODE': '1',
                 STATE_DIR: str(self.state),
+                # The field check off, with no settings and no panels of the machine.
+                'SESSION_WORKFLOW_REPORT_FORM': '0',
+                'CLAUDE_CONFIG_DIR': str(root),
+                'XDG_DATA_HOME': str(root),
             }
         )
         self.env.pop(GATE, None)
@@ -723,17 +727,17 @@ def test_what_left_the_list_outlives_the_cap_on_events():
         assert ASK in r.health(), r.health()
 
 
-def test_after_a_day_without_the_owner_the_line_is_not_enough():
+def test_after_a_day_without_the_owner_every_ask_is_owed_a_line():
     for ended_by in ('notice', 'owner'):
         with rig() as r:
             r.owner('start')
             r.stop(ASK)
+            assert r.stop(SHORT) == ''
             r.pass_hours(25)
             getattr(r, ended_by)()
-            advice = r.stop(SHORT)
+            advice = r.stop(PLAIN_END)
             assert _asks_named(advice) == [ASK], ended_by
-            assert 'Still open (' not in advice, 'the advice offers the form it refused'
-            assert 'Answered (' in advice and 'Withdrawn (' in advice, advice
+            assert all(f'{label} (' in advice for label in ('Still open', 'Answered', 'Withdrawn'))
 
 
 def test_after_a_gap_progress_about_the_subject_is_not_the_full_text():
@@ -788,15 +792,15 @@ def test_a_gap_is_carried_once_and_the_lines_are_enough_again():
         r.stop(ASK)
         r.pass_hours(25)
         r.notice()
-        assert r.stop(FULL) == ''
+        assert r.stop(SHORT) == '', 'the ask was owed in full'
         r.pass_hours(6)
         r.notice()
-        assert r.stop(SHORT) == ''
+        assert r.stop(PLAIN_END) == '', 'one gap owed the line twice'
         r.owner()
-        assert r.stop(SHORT) == '', 'the return asked for the full text again'
+        assert r.stop(SHORT) == '', 'the return asked for the full text'
         r.pass_hours(25)
-        r.owner()
-        assert _asks_named(r.stop(SHORT)) == [ASK], 'the next gap is a new one'
+        r.notice()
+        assert _asks_named(r.stop(PLAIN_END)) == [ASK], 'the next gap is a new one'
 
 
 def test_messages_after_notices_do_not_hide_a_day_without_the_owner():
@@ -807,19 +811,20 @@ def test_messages_after_notices_do_not_hide_a_day_without_the_owner():
         r.notice()
         assert r.stop(SHORT) == ''
         r.pass_hours(15)
-        r.owner()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
+        r.notice()
+        assert _asks_named(r.stop(PLAIN_END)) == [ASK]
 
 
 def test_a_gap_is_still_owed_when_work_was_in_flight():
     with rig() as r:
         r.owner('start')
         r.stop(ASK)
+        assert r.stop(SHORT) == ''
         r.pass_hours(25)
         r.notice()
-        assert r.stop(SHORT, tasks=(TASK,)) == '', 'no advice while a task runs'
+        assert r.stop(PLAIN_END, tasks=(TASK,)) == '', 'no advice while a task runs'
         r.notice()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
+        assert _asks_named(r.stop(PLAIN_END)) == [ASK]
 
 
 def test_within_a_day_the_line_is_enough():
@@ -1133,22 +1138,22 @@ def test_an_adapter_prompt_is_not_the_owners_last_prompt():
     with rig() as r:
         r.owner('start')
         r.stop(ASK)
+        assert r.stop(SHORT) == ''
         r.pass_hours(15)
         _adapter(r)
         r.pass_hours(15)
         r.notice()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
+        assert _asks_named(r.stop(PLAIN_END)) == [ASK]
 
 
-def test_the_full_text_is_asked_for_only_in_the_round_after_the_gap():
+def test_no_full_text_is_asked_for_in_the_rounds_after_the_gap():
     with rig() as r:
         r.owner('start')
         r.stop(ASK)
         r.pass_hours(25)
-        r.owner()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
-        r.owner()
-        assert r.stop(SHORT) == ''
+        for _ in range(2):
+            r.owner()
+            assert r.stop(SHORT) == ''
 
 
 def test_a_day_owes_again_what_a_line_carried_in_the_same_turn():
@@ -1160,10 +1165,10 @@ def test_a_day_owes_again_what_a_line_carried_in_the_same_turn():
         assert r.stop(SHORT) == ''
         r.pass_hours(20)
         r.notice()
-        assert _asks_named(r.stop(SHORT)) == [ASK]
+        assert _asks_named(r.stop(PLAIN_END)) == [ASK]
 
 
-def test_an_ask_raised_after_the_gap_takes_a_line_and_the_advice_says_which():
+def test_an_ask_raised_after_the_gap_takes_a_line_like_the_others():
     with rig() as r:
         r.owner('start')
         r.stop(ASK)
@@ -1172,9 +1177,8 @@ def test_an_ask_raised_after_the_gap_takes_a_line_and_the_advice_says_which():
         r.stop(OTHER, tasks=(TASK,))
         r.notice()
         advice = r.stop('Pull request 198 passed its checks.')
-        line, full = advice.split('more than a day', 1)
-        assert _asks_named(line) == [OTHER] and _asks_named(full) == [ASK], advice
-        assert 'Still open (' in line and 'Still open (' not in full, advice
+        assert _asks_named(advice) == [ASK, OTHER], advice
+        assert advice.count('Still open (') == 1, advice
 
 
 def test_a_heading_that_says_none_is_not_an_ask():
@@ -1494,7 +1498,7 @@ if __name__ == '__main__':
     test_an_ask_the_cap_pushes_out_is_shown()
     test_a_message_with_more_than_ten_asks_keeps_them_all()
     test_what_left_the_list_outlives_the_cap_on_events()
-    test_after_a_day_without_the_owner_the_line_is_not_enough()
+    test_after_a_day_without_the_owner_every_ask_is_owed_a_line()
     test_one_question_carries_one_ask()
     test_a_new_question_does_not_carry_an_old_ask()
     test_after_a_day_without_the_owner_the_full_text_is_enough()
@@ -1525,9 +1529,9 @@ if __name__ == '__main__':
     test_a_ledger_of_the_old_gate_loads_and_loses_no_ask()
     test_an_adapter_prompt_does_not_start_a_new_round()
     test_an_adapter_prompt_is_not_the_owners_last_prompt()
-    test_the_full_text_is_asked_for_only_in_the_round_after_the_gap()
+    test_no_full_text_is_asked_for_in_the_rounds_after_the_gap()
     test_a_day_owes_again_what_a_line_carried_in_the_same_turn()
-    test_an_ask_raised_after_the_gap_takes_a_line_and_the_advice_says_which()
+    test_an_ask_raised_after_the_gap_takes_a_line_like_the_others()
     test_a_heading_that_says_none_is_not_an_ask()
     test_a_parenthesis_inside_the_ask_does_not_end_its_name()
     test_a_label_without_its_proof_is_read_as_text()

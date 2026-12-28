@@ -241,6 +241,26 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   plugin-MCP call so this nudge had something to read; the transcript already
   carried that, so the nudge reads it directly and the second write path is
   gone.
+- **SessionStart (startup/resume/clear/compact)** — the reader reports: a problem in their
+  settings file; the settings that differ from the defaults, the labels first; each panel
+  whose `panel.json` is lost or cannot be read; and each open panel that covers the
+  session's folder, with its title, page, link and number of open questions. It stops at 600
+  characters and names what it left out. With nothing to say it prints nothing. The switch
+  of the field check, set to `0`, turns it off too.
+- **UserPromptSubmit / Stop** — the field check, in the two entries of the pending-asks gate.
+  At a stop it stores what the message got wrong in its four fields (one missing, repeated or
+  out of order), in place of what the message before did, and prints nothing. A report that
+  leaves out the panel's page or link, after an earlier message gave it, is a fault too. At
+  the next prompt, whoever wrote it, the session is told once: the faults; each numbered
+  decision it had put that a panel closed since, with the reader's words or the reason; and,
+  when you chose the `step-digest` style and typed after more than `away_hours`, that the
+  next message is the program state. A message is judged only when it carries three of the
+  labels, or two with the style chosen. The length of each message is recorded and never
+  named. State in `CLAUDE_PLUGIN_DATA/report-form/`, or where
+  `SESSION_WORKFLOW_REPORT_FORM_DIR` says. On by default:
+  `SESSION_WORKFLOW_REPORT_FORM=observe` records the faults and does not tell them, and
+  `SESSION_WORKFLOW_REPORT_FORM=0` turns the check off; both win over the `check` of the
+  settings file.
 - **UserPromptSubmit / Stop** — pending-asks gate: an open ask is owed a line once a round,
   until a line closes it. At every stop the hook reads `last_assistant_message` (never the
   transcript, which may lag) and records the sentences that ask the operator for a decision,
@@ -255,10 +275,14 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   none, closes nothing, and the ask is owed again in the next round. The labels are also
   read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading above its items
   and a courtesy ("let me know if you want ...") are not asks; "let me know if we should ..."
-  is one. The detector guesses, and in a doubt it keeps the sentence, since a lost request
+  is one. When the second field of a report has a numbered new decision, those decisions are
+  the asks of that field, whatever their words, and a sentence of the last field that starts
+  with `Decision N` repeats that item. An ask that an open panel of the folder also holds is
+  open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no closing
+  line does, and `reopen` returns it. Elsewhere the detector guesses, and in a doubt it keeps the sentence, since a lost request
   costs more than a line. So one that asks nothing can enter the list: a `Withdrawn` line
-  takes it off, as it does any ask. More than a day after the last owner-typed prompt, each
-  ask is owed in full, once. At a stop with nothing in flight (`background_tasks` empty or
+  takes it off, as it does any ask. After `away_hours` (24 by default) without an owner-typed
+  prompt, each ask is owed a line again. At a stop with nothing in flight (`background_tasks` empty or
   absent), the asks the message left out are recorded, once per ask and round, as an
   `observed` event; with `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as
   `additionalContext` (UTF-8, whatever the console codepage) with the lines that carry or
@@ -269,8 +293,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   mode. `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` turns the advice on and
   `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off;
   `python hooks/final_block_gate.py --health` prints the counts and each ask that left the
-  list, with why: answered, withdrawn, joined to a longer text of the same ask, or cut by
-  the cap of 40. The quotation and the reason of a closing line are not stored; a line that
+  list, with why: answered or withdrawn, by a line or on the panel, joined to a longer text of
+  the same ask, or cut by the cap of 40. The quotation and the reason of a closing line are not stored; a line that
   lacks them is no closing line, and is read, and may be stored, as any other sentence.
   Since 0.29.0 there is no hook on the desktop next-step box (`mcp__ccd_turn__wrap_up`): the
   collection hooks none of the desktop app's own tools, so a question shown only in the box

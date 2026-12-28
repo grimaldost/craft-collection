@@ -152,8 +152,9 @@ def load_settings(folder: str | os.PathLike | None = None) -> tuple[dict, list[s
     return settings, problems
 
 
-def _shown(lines: list[str]) -> Iterator[str]:
-    """Each line, emptied when it is fenced code or a quotation."""
+def fence_lines(lines: list[str]) -> Iterator[str | None]:
+    """For each line, None outside a fenced block. In one, its two fences included, what
+    stays of the line: a list marker before the opening fence, else nothing."""
     fence = ''
     for line in lines:
         if fence:
@@ -165,7 +166,16 @@ def _shown(lines: list[str]) -> Iterator[str]:
         mark = _OPENER.match(line)
         if mark and not (mark[1][0] == '`' and '`' in line[mark.end() :]):
             fence = mark[1]
-            yield line[: mark.start(1)]  # a list marker stays: the line may be an item
+            yield line[: mark.start(1)]  # the marker stays: the line may be an item
+        else:
+            yield None
+
+
+def _shown(lines: list[str]) -> Iterator[str]:
+    """Each line, emptied when it is fenced code or a quotation."""
+    for line, kept in zip(lines, fence_lines(lines), strict=True):
+        if kept is not None:
+            yield kept
         else:
             yield '' if line.lstrip().startswith('>') else line
 
