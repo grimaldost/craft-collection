@@ -485,7 +485,7 @@ keep no details and open the page after days on something else. The report place
 informs before it asks. It is written for someone who saw nothing of the work, in their language.
 
 **When.** It is due when a series ends, a study is delivered, a line of work stops or changes direction, or the
-reader asks for a report; with `project_report` set to `"asked"`, only when they ask. Smaller news is a message. A
+reader asks for a report on the project; with `project_report` set to `"asked"`, only when they ask. Smaller news is a message. A
 series, where the project has no word for it, is two or more pull requests planned together.
 
 **What it is not.** The four fields of a message are never in it: they stay in the message that gives its link or
@@ -498,25 +498,31 @@ words where the text first uses it.
 
 | Part | Up to | Goes there | Does not |
 |---|---|---|---|
-| Header, without a heading | three lines | `<Project>: project report`; date and time of the snapshot, and the period covered; links to the panel, the full design and the previous report | |
+| Header, without a heading | three lines | `<Project>: project report`; date and time of the snapshot, and the period covered; links to the panel, the full design and the previous report, when there is one | |
 | In short | 100 words | in prose: what the project is, in one sentence; its phase; what changed since the last report; what is stopped, and why; how many decisions wait for the reader, and what each is about. When the report answers a question of theirs, the answer is the first sentence | counts of tests, times of day, versions, a name without its explanation |
 | The project | 200 words | the problem, with one or two numbers; what the reader asked for, and when; what they will have at the end; what the project does not promise. Every report repeats it | a pointer to an earlier report in its place |
 | Where the project stands | 300 words | the current phase, in the first sentence; a table of all the phases, in order, with what each delivers, its status and the date; then what is in use, what is ready and not in use, and what is stopped; what was spent, when the reader set a limit | a phase left out because it ended or has not begun |
 | How it works | 350 words, 600 in the first report on a new design | one real case from beginning to end; the rule that decides, and who judges; the parts: what each does, where it is, who creates it and how it is changed; the other tools it needs, or that it needs none; what exists and what is only planned, apart; whether the design had an independent review and followed the project's method, also when it did not; a simple drawing, when it shows more than words | the real case or the parts only behind the link to the full design |
-| This cycle of work | 250 words | its goal, in one sentence; each piece of work by its full name, with its status (delivered, under way, stopped, postponed, not delivered) and what changes for the reader; what was promised and did not come, said in those words; a change of direction, and who decided it | commits, lists of files, counts of work |
+| This cycle of work | 250 words | its goal, in one sentence; each piece of work by its full name, with its status (delivered, ready and not in use, under way, stopped, postponed, not delivered) and what changes for the reader; what was promised and did not come, said in those words; a change of direction, and who decided it | commits, lists of files, counts of work |
 | What you need to decide | 180 words each | the most urgent first: the question as a heading; why it came up; the options, with what each brings and costs; the recommendation, with its reason; what happens if it waits. Then one line for each choice made without the reader that they may want to undo, with a link to its annex. With no decision, one sentence says so | something the answer needs that is only in another place |
 | Risks and what is not known | 150 words | only what threatens the goal, the cost, the reader's data or a decision: what it is, its effect, what is being done; and what nobody checked that could change a decision | a risk that would change nothing |
 | What comes next | 100 words | the steps in order and what each waits for; what closes the current phase; when the next report comes | |
 | Terms and names | 15 lines | the names and codes that the text uses, one line each, and the link to the panel's glossary | common technical terms |
-| Annexes, other pages or the end | | how it was checked; what went wrong, and what prevents it from happening again; the choices made without the reader, and how to undo each; findings about other projects; texts ready for the reader to use | what the reader needs in order to decide, only here |
+| Annexes, other pages or the end | | how it was checked; what went wrong, and what prevents it from happening again; the choices made without the reader, with the reason, the alternative and how to undo each; findings about other projects; texts ready for the reader to use | what the reader needs in order to decide, only here |
 
-The phases come from the project's plan. When it has none, the session sets them, writes them on the panel and says
-in the report that they were set now.
+The phases come from the project's plan. When it has none, the session sets them, writes them on the panel, under
+What it is, and says in the report that they were set now.
+
+**A study that ends there** has neither phases nor a cycle, and is read for its answer. In short opens with it. The
+project gives the question, who asked it and what the study does not answer. Where the project stands gives each
+finding, how sure it is and what it rests on, in place of the phases. How it works tells how it was done. This cycle of
+work is left out, and the second question below asks what was found, and how sure it is.
 
 **The panel comes with it,** when the report is on a project that goes on, one with phases, a cycle and a next step.
 The header links the project's own panel, so one without it gets it first, whatever the style, also when the panel of a
-wider program covers its folder (`open --also`); where a panel cannot be written, the header says so. A decision of the
-report is on the panel too, with the same question. A study that a session delivers and that ends there opens none, and
+wider program covers its folder (`open --also`); where a panel cannot be written, the header says so. Each decision waits in one place, with the same
+question: on this panel, or in the register that it shows; one that stood on the wider program's panel is withdrawn
+there, with that reason. A study that a session delivers and that ends there opens none, and
 its header leaves that link out.
 
 **Before it reaches the reader.** The template asks for these, in this order:
@@ -524,10 +530,11 @@ its header leaves that link out.
 1. A fresh agent gets the text of the report and nothing else, and answers nine questions in its own words: what
    problem the project solves, why it began and what it does not promise; its phase, the phases that ended and
    those ahead; what is in use, what is ready and stopped, and what does not exist yet; what this cycle does, what
-   came out and what was promised and did not; in a real case, how it gets to its result, by what rule, and who
+   it delivered and what was promised and did not come; in a real case, how it gets to its result, by what rule, and who
    judges; who creates and who changes each part, and what other tool it needs; for each decision, what each option
    brings and costs, which is recommended, what happens if it waits, and what was missing to decide; what can go
-   wrong, and what nobody checked; and what three names of the text, of its choice, mean.
+   wrong, and what nobody checked; and what three names of the text, of its choice, mean. It also lists each sentence that it had to
+   read twice.
 2. The session compares the answers with the facts. A wrong answer, a vague one or "the text does not say" is a
    defect of the text: it is corrected, and another fresh agent answers.
 3. A second agent gets the report and the reader's own words, and looks for what they asked for and the report does
@@ -573,7 +580,7 @@ the reader. It holds this table, word for word:
 | notice | something ended and nothing changes for the reader | the four fields, one sentence in Outcome | 400 characters |
 | explanation | any answer of more than 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
 | program state | asked for; the reader is back after more than a day | the four fields, one line per piece of work | 1,200 characters |
-| project report | a series ends; a study is delivered; work stops or changes direction; a report is asked for | its own document, by `reader-reports`, without the four fields | 1,800 words; 2,000 in the first on a new design |
+| project report | a series ends; a study is delivered; work stops or changes direction; asked for | its own document, by `reader-reports`, without the four fields | 1,800 words in all; 2,000 in the first on a new design |
 | panel | a series is planned; a second session joins the program; asked for | its own page, by `reader-reports` | as there |
 | hand-back | between agents | `context-handoff` | as there |
 
@@ -748,17 +755,17 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:580` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:587` | yes |
 | FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
 | FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:368` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:675` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:682` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:464` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:406` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:708` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:715` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:416` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:363` | yes |
@@ -766,27 +773,27 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:383` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:597` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:604` | yes |
 | FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:345` | yes |
 | FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:447` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:410` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:693` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:700` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:632` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:602` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:639` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:609` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:423` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
 | AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:404` | yes |
 | AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:591` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:597` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:598` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:604` | yes |
 | AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:392` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
 | AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
