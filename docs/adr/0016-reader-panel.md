@@ -15,15 +15,15 @@ machine. Three choices about that outlive the change that builds it.
 ## Decision
 
 1. **A question has one home, and a register wins over the panel.** A program that keeps its
-   questions in a register, as keel does, opens its panel with `--source` pointing at the page
-   the register writes. That panel shows the page as it is and keeps no questions of its own:
-   the commands that record or close a question refuse and name the file. Without a register
-   the panel is the home, and a question leaves it only with the reader's words or with the
-   reason it is no longer asked. It belongs to the session that put it: only that session is told
-   the words and that they are to be acted on, because two sessions can put the same words about
-   two different things. A panel can move to a register that arrives later, and keeps
-   the answers it recorded; the register's marks, or else its headings, say which parts of the
-   page it has, and a part found nowhere is named, never dropped.
+   questions in a register, as keel does, opens its panel with `--source` pointing at the page the
+   register writes. That panel shows the page as it is and keeps no questions of its own: the
+   commands that record or close a question refuse and name the file. Without a register the panel
+   is the home, and a question leaves it only with the reader's words or with the reason it is no
+   longer asked. It belongs to the session that put it: only that session is told the words and that
+   they are to be acted on, because two sessions can put the same words about two different things.
+   A panel can move to a register that arrives later, its open questions with it, and keeps the
+   answers it recorded; the register's marks, or else its headings, say which parts of the page it
+   has, and a part found nowhere is named, never dropped.
 2. **Nothing leaves the machine unless the settings say so.** A panel is local files, in a
    folder of the user's (`panel.root`). `panel.link` is off by default, whatever tools a
    harness has; when it is on, a session may send the page to a link that only the reader's
@@ -41,7 +41,8 @@ machine. Three choices about that outlive the change that builds it.
   characters to write, two sessions editing it overwrite each other, and a question can be
   dropped from it without a trace.
 - **Match an answer to a question by its words alone.** Rejected: a yes given to one session
-  reached another that had asked the same words about something else.
+  reached another that had asked the same words about something else, and a line about one
+  question hid the answer to another that held its words.
 - **Send the page whenever a tool to send it exists.** Rejected: what a session may publish
   would then depend on which tools happen to be installed, not on a choice of the user's.
 

@@ -23,28 +23,28 @@ tagged.
   read in sessions that used the labels, all 50 were reports that should have had them. Two
   labels are a report only when one of them is in bold or a heading. Nothing was taken out.
 - **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder under
-  `panel.root` with the open questions of a long piece of work (`panel.json`, written only by
-  the commands), its sections (`panel.md`: what it is, under way, what changed, reports and
-  documents, glossary) and one page rendered from the two (`index.html`). The commands are
-  `open`, `ask`, `answer`, `withdraw`, `reopen`, `folder`, `show`, `page`, `sent`, `source` and
-  `close`. Every one that changes the panel renders the page, and says which sections are still
-  empty; `page` is for after an edit of `panel.md`. A question is closed only with the reader's
-  words or a reason, is refused while one with the same words is open, and keeps the session that
-  put it. `reopen` brings back a question, whose card then shows the earlier answer, or a panel
-  that had been closed. A panel covers its folders and what is below them, a linked git worktree
-  counting as its main checkout; `folder` adds and takes off one. A program that keeps
-  its questions in a register opens the panel with `--source`, or moves it there later with
-  `source`: the panel then keeps no questions of its own, shows the register's page and the
-  answers it had recorded, and names at the end each part that neither has. A panel does not
-  leave a register where a question waits, unless a reason is given. The register says
-  which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by
-  the heading's words. What followed a question, written in `panel.md` as an item that opens
-  with its number or code (`- PARSE-D3: carried out at 18:06`), is shown beside that question,
-  and each part of the page has one heading. Nothing is sent anywhere: `panel.link` is off by
-  default, and a session sends the page with its own tool. `references/settings.md` lists every
-  setting; `docs/adr/0016-reader-panel.md` records the choices behind the panel. The new
-  `reader-reports` skill says when a panel is due, who changes it and who sends it; its trigger
-  dataset ships unmeasured. Nothing was taken out.
+  `panel.root` with the open questions of a long piece of work (`panel.json`, written only by the
+  commands), its sections (`panel.md`: what it is, under way, what changed, reports and documents,
+  glossary) and one page rendered from the two (`index.html`). The commands are `open`, `ask`,
+  `answer`, `withdraw`, `reopen`, `folder`, `show`, `page`, `sent`, `source` and `close`. Every one
+  that changes the panel renders the page, and says which sections are still empty; `page` is for
+  after an edit of `panel.md`. A question is closed only with the reader's words or a reason, is
+  refused while one with the same words is open, and keeps the session that put it. `reopen` brings
+  back a question, whose card then shows the earlier answer, or a panel that had been closed. A
+  panel covers its folders and what is below them, a linked git worktree counting as its main
+  checkout; `folder` adds and takes off one. A program that keeps its questions in a register opens
+  the panel with `--source`, or moves it there later with `source FILE --moved`: the panel then
+  keeps no questions of its own, shows the register's page and the answers it had recorded, and
+  names at the end each part that neither has. A panel does not leave a register where a question
+  waits, for its own list or for another file that lacks it, unless a reason is given. The register
+  says which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by
+  the heading's words. What followed a question, written in `panel.md` as an item that opens with
+  its number or code (`- PARSE-D3: carried out at 18:06`), is shown beside that question, and each
+  part of the page has one heading. Nothing is sent anywhere: `panel.link` is off by default, and a
+  session sends the page with its own tool. `references/settings.md` lists every setting;
+  `docs/adr/0016-reader-panel.md` records the choices behind the panel. The new `reader-reports`
+  skill says when a panel is due, who changes it and who sends it; its trigger dataset ships
+  unmeasured. Nothing was taken out.
 - **The closing report has a template: `reader-reports`, `references/closing-report.md`.** It
   is due when a series ends, a study is delivered or it is asked for, and only when asked for
   with `closing_report` set to `"asked"`. It opens with the four fields, then says what was
@@ -72,8 +72,8 @@ tagged.
   it off. In the pending-asks gate, which still only observes by default, a message without the
   style is read as in 0.34.0. With it, each numbered new decision of the second field is an ask
   whatever its words, and the asks around the list are kept. The last field repeats a decision of
-  the same message, new or still open, and adds none. An ask that the session also put on a panel
-  of the folder, word for word, is open or closed as the panel says, and a panel is still followed
+  the same message, new or still open, and adds none. An ask that the session also put on a panel,
+  word for word, is open or closed as the panel says, and a panel is still followed
   when it is closed. Taken out: after more than a day without the reader the gate no longer asks
   for every open decision in full. Each is owed a line again, and the hours are the setting
   `away_hours`.
@@ -109,6 +109,13 @@ tagged.
   question, which Ask now repeats; the closing report of a series only when asked, which now
   comes with each series; the closing report when a program closes, due now by its series, its
   study or a request; and the program state when a series closes, which that report replaces.
+
+### Fixed
+
+- **Two ways an open ask left the list of the pending-asks gate**, with the style or without it. An
+  ask that a message carried word for word was replaced by a longer sentence of the same message
+  that held its words. A closing line repeated in a later message closed another ask that held its
+  words. Neither happens now.
 
 ### Compatibility
 

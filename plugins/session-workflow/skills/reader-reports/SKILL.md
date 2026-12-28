@@ -33,7 +33,7 @@ answer NAME N --from FILE --by WHO
 withdraw NAME N --reason R --by WHO
 reopen NAME [N] --reason R --by WHO
 folder NAME add|remove DIR [--also]
-source NAME FILE|none [--reason R --by WHO]
+source NAME FILE|none [--moved | --reason R] [--by WHO]
 show [NAME]    page NAME    close NAME    sent NAME IDENTIFIER LINK
 ```
 
@@ -82,8 +82,8 @@ Otherwise the message ends with the panel's path.
 
 - A session's anchor holds the panel's path, not its questions; "Under way" is one line per
   piece of work, never a session's cursor.
-- Questions kept in a register (as keel's) stay there: `open --source FILE`, or `source` once
-  each open one is written there and withdrawn for that reason. `panel.md` then holds only what
+- Questions kept in a register (as keel's) stay there: `open --source FILE`, or `source FILE --moved`
+  once each open one is written there. `panel.md` then holds only what
   its page lacks, such as the parts listed as `not shown`.
 
 ## When it cannot be written
