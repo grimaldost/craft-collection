@@ -64,21 +64,24 @@ under the panel's `reports/`. Then, if anything changed, run `page` once at the 
 turn. The session that coordinates the program keeps the sections; when none does, the one
 that works.
 
+What followed a question (where to answer, carried out or not) goes in `panel.md` under
+`Waiting for you` or `What you already decided`, as an item opening with its number or code,
+and is shown beside it: `- PARSE-D3: carried out at 18:06`.
+
 ## Who sends it
 
 The session that changed it. When `panel.link` is true (off by default) and the harness has a
 tool that sends a page to a private link, one only the reader's account opens, send
-`index.html` to the same link as before and run `sent`. A page sent alone cannot open
-`reports/`, so a report there needs its own link. Without such a tool or setting, end the
-message with the panel's path.
+`index.html` to the same link and run `sent`. A page sent alone cannot open
+`reports/`, so a report there needs its own link. Otherwise end the message with the panel's path.
 
 ## What stays elsewhere
 
 - A session's anchor holds the panel's path, not its questions.
 - "Under way" is one line per piece of work, never a session's cursor.
-- Questions kept in a register (keel writes a page of one) stay there: `open --source FILE`,
-  or `source` once each open one is written there and withdrawn for that reason. Leave empty
-  the sections its page has and write in `panel.md` those `page` lists as `not shown`.
+- Questions kept in a register (as keel's) stay there: `open --source FILE`, or `source`
+  once each open one is written there and withdrawn for that reason. Leave empty the sections
+  its page has; write in `panel.md` those listed as `not shown`.
 
 ## When it cannot be written
 

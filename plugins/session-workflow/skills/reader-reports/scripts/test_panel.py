@@ -1355,6 +1355,199 @@ def test_headings_have_room_and_the_menu_holds_no_link_of_a_heading():
         assert 'ul+h3{margin-top:' in page and 'nav{margin-bottom:' in page
 
 
+# ---------------------------------------------------------------- what followed a question
+
+
+def md(h: Home, *sections: tuple[str, str]) -> None:
+    write(h.root / 'pilot/panel.md', ''.join(f'## {head}\n\n{body}\n\n' for head, body in sections))
+
+
+def part(page: str, heading: str) -> str:
+    """What the page shows under the one level-2 heading with this text."""
+    assert page.count(f'>{heading}</h2>') == 1, (heading, page.count(f'>{heading}</h2>'))
+    return page.split(f'>{heading}</h2>', 1)[1].split('<h2 ', 1)[0].split('<script>', 1)[0]
+
+
+def two_questions(h: Home) -> None:
+    """Question 1 answered, question 2 open."""
+    h.open()
+    h.ask(name='FIRST?')
+    h.ask(name='SECOND?')
+    ok('answer', 'pilot', 1, '--from', h.file('w.txt', 'WORDS'), '--by', 'x')
+
+
+def test_each_part_has_one_heading_without_a_source():
+    with home() as h:
+        two_questions(h)
+        md(
+            h,
+            ('What it is', 'ABOUT'),
+            ('Esperam por voc\u00ea', 'ALSO-WAITING'),
+            ('Under way', 'RUNNING'),
+            ('What you already decided', 'ALSO-DECIDED'),
+            ('Glossary', 'WORDS-USED'),
+        )
+        page, _ = rendered(h)
+        assert_in_order(part(page, 'Waiting for you'), 'SECOND?', 'ALSO-WAITING')
+        assert_in_order(part(page, 'What you already decided'), 'FIRST?', 'ALSO-DECIDED')
+        assert '>Esperam por voc\u00ea</h2>' not in page
+        assert page.count('href="#') == len(page.split('<h2 ')) - 1
+        assert_in_order(page, 'ABOUT', 'SECOND?', 'RUNNING', 'FIRST?', 'WORDS-USED')
+        ok('withdraw', 'pilot', 2, '--reason', 'gone', '--by', 'x')
+        page, _ = rendered(h)
+        waiting = part(page, 'Waiting for you')
+        assert 'ALSO-WAITING' in waiting and 'Nothing is waiting' not in waiting
+
+
+def test_each_part_has_one_heading_with_a_source():
+    with home() as h:
+        two_questions(h)
+        ok('withdraw', 'pilot', 2, '--reason', 'moved', '--by', 'x')
+        register = (
+            '<!-- keel:section waiting -->\n## En attente\n\nR-WAITING\n\n'
+            '## O que voc\u00ea j\u00e1 decidiu\n\nR-DECIDED\n\n'
+            '## Agora\n\nR-NOW\n\n## Glossary\n\nR-LEGEND\n'
+        )
+        ok('source', 'pilot', write(h.project / 'r.md', register))
+        md(
+            h,
+            ('What it is', 'ABOUT'),
+            ('Under way', 'RUNNING'),
+            ('What changed', 'CHANGED'),
+            ('Gloss\u00e1rio', 'WORDS-USED'),
+            ('Waiting for you', 'ALSO-WAITING'),
+            ('What you already decided', 'ALSO-DECIDED'),
+        )
+        page, _ = rendered(h)
+        assert_in_order(part(page, 'En attente'), 'R-WAITING', 'ALSO-WAITING')
+        decided = part(page, 'O que voc\u00ea j\u00e1 decidiu')
+        assert_in_order(decided, 'R-DECIDED', 'FIRST?', 'WORDS', 'moved', 'ALSO-DECIDED')
+        assert_in_order(part(page, 'Agora'), 'R-NOW', 'RUNNING')
+        assert_in_order(part(page, 'Glossary'), 'R-LEGEND', 'WORDS-USED')
+        for gone in ('Under way', 'What you already decided', 'Gloss\u00e1rio', 'Waiting for you'):
+            assert f'>{gone}</h2>' not in page, gone
+        assert_in_order(page, 'ABOUT', 'R-WAITING', 'R-LEGEND', 'CHANGED')
+
+
+def test_a_part_only_panel_md_has_keeps_its_own_heading_beside_a_source():
+    with home() as h:
+        h.open('pilot', '--source', str(write(h.project / 'r.md', '## Now\n\nR-NOW\n')))
+        md(h, ('What it is', 'ABOUT'), ('Esperam por voc\u00ea', '- 4: STAYS'))
+        page, _ = rendered(h)
+        assert '<li>4: STAYS</li>' in part(page, 'Esperam por voc\u00ea')
+        assert_in_order(page, 'ABOUT', 'STAYS', 'R-NOW')
+
+
+def test_an_item_that_names_a_question_goes_with_it_without_a_source():
+    with home() as h:
+        two_questions(h)
+        md(
+            h,
+            (
+                'Waiting for you',
+                '- 2: ANSWER-IN-THE-CHAT\n  - ITS-OWN-LINE\n- 1: NOT-WAITING\n- 22: NO-SUCH',
+            ),
+            (
+                'What you already decided',
+                '- **1**: CARRIED-OUT `18:06`;\n  to be installed\n- 2: NOT-DECIDED',
+            ),
+        )
+        page, _ = rendered(h)
+        card = page.split('<section class="ask">', 1)[1].split('</section>', 1)[0]
+        assert '<li>ANSWER-IN-THE-CHAT<ul><li>ITS-OWN-LINE</li></ul></li></ul>' in card, card
+        row = '<li>CARRIED-OUT <code>18:06</code>; to be installed</li></ul></li>'
+        assert row in part(page, 'What you already decided'), page[page.find('CARRIED') - 200 :]
+        for stays, heading in (
+            ('<li>1: NOT-WAITING</li>', 'Waiting for you'),
+            ('<li>22: NO-SUCH</li>', 'Waiting for you'),
+            ('<li>2: NOT-DECIDED</li>', 'What you already decided'),
+        ):
+            assert stays in part(page, heading), stays
+        assert page.count('ANSWER-IN-THE-CHAT') == 1 == page.count('CARRIED-OUT')
+
+
+CODED = """## Esperam por voc\u00ea
+
+- **PARSE-D31** Outra pergunta?
+- **PARSE-D3** Trocar o formato?
+  - Recomendo: manter.
+      - um terceiro n\u00edvel
+- 2026-12-27 \u2014 `PARSE-D5`: Apagar a fila?
+
+### PARSE-D7 \u00b7 Com bloco
+
+Texto do bloco.
+
+- um item do bloco
+
+#### Detalhe
+
+### PARSE-D8
+
+fim
+
+## O que voc\u00ea j\u00e1 decidiu
+
+- 27/12, PARSE-D2: manter.
+"""
+
+
+def test_an_item_that_names_a_code_goes_with_it_in_a_source():
+    with home() as h:
+        h.open('pilot', '--lang', 'pt', '--source', str(write(h.project / 'r.md', CODED)))
+        md(
+            h,
+            (
+                'Esperam por voc\u00ea',
+                '- PARSE-D3: NOTE-THREE\n- PARSE-D5: NOTE-FIVE\n\n'
+                '- PARSE-D7: NOTE-SEVEN\n  - UNDER-SEVEN\n- PARSE-D2: NOT-HERE\n'
+                '- PARSE-D: NOT-WHOLE',
+            ),
+            ('O que voc\u00ea j\u00e1 decidiu', '- PARSE-D2: FEITA; a instalar'),
+        )
+        page, _ = rendered(h)
+        waiting = part(page, 'Esperam por voc\u00ea')
+        for shown in (
+            '<li><strong>PARSE-D31</strong> Outra pergunta?</li>',
+            '<strong>PARSE-D3</strong> Trocar o formato?<ul><li>Recomendo: manter.</li>'
+            '<li>NOTE-THREE</li></ul></li>',
+            '<code>PARSE-D5</code>: Apagar a fila?<ul><li>NOTE-FIVE</li></ul></li>',
+            '<h4',
+            '<ul><li>NOTE-SEVEN<ul><li>UNDER-SEVEN</li></ul></li></ul>\n<h3>PARSE-D8</h3>',
+            '<li>PARSE-D2: NOT-HERE</li>',
+            '<li>PARSE-D: NOT-WHOLE</li>',
+        ):
+            if shown != '<h4':
+                assert shown in waiting, (shown, waiting)
+        assert_in_order(waiting, 'um item do bloco', '#### Detalhe', 'NOTE-SEVEN', 'PARSE-D8')
+        decided = part(page, 'O que voc\u00ea j\u00e1 decidiu')
+        assert '27/12, PARSE-D2: manter.<ul><li>FEITA; a instalar</li></ul></li>' in decided
+
+
+def test_a_number_names_an_answer_recorded_before_the_register():
+    with home() as h:
+        two_questions(h)
+        ok('withdraw', 'pilot', 2, '--reason', 'moved', '--by', 'x')
+        ok('source', 'pilot', write(h.project / 'r.md', '## Now\n\nR-NOW\n'))
+        md(h, ('What you already decided', '- 1: INSTALLED'))
+        page, _ = rendered(h)
+        assert '<ul><li>INSTALLED</li></ul></li>' in part(page, 'What you already decided')
+        assert '1: INSTALLED' not in page
+
+
+def test_an_unknown_mark_joins_nothing():
+    with home() as h:
+        source = write(h.project / 'r.md', '<!-- keel:section later -->\n## Theirs\n\nR-LATER\n')
+        h.open('pilot', '--source', str(source))
+        md(h, ('What it is', 'ABOUT'), ('Mine', 'M'))
+        write(
+            h.root / 'pilot/panel.md',
+            '## What it is\n\nABOUT\n\n<!-- x:section later -->\n## Mine\n\nMINE-TEXT\n',
+        )
+        page, _ = rendered(h)
+        assert 'MINE-TEXT' in part(page, 'Mine') and 'MINE-TEXT' not in part(page, 'Theirs')
+
+
 # ---------------------------------------------------------------- the settings page
 
 
