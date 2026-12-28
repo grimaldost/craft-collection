@@ -11,16 +11,20 @@ A library for the hook and the panel: nothing runs on import, and nothing here w
     open_decisions(text, settings)     its numbered items that open with `Still open`
     open_items(text, settings)         their numbers and asks
     unnumbered(text)                   a question without its `Decision N:`
-    as_read(text)                      a text as the reader sees it, to compare words
+    as_read(text)                      a text as the reader sees it
+    same_question(a, b)                whether two texts put one question, word for word
+    has_question(text, question)       whether a text has the words of a question
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import math
 import os
 import re
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -30,7 +34,13 @@ STYLE_NAMES = ('step-digest', 'session-workflow:step-digest')
 # The labels of the three exact lines of the pending-asks gate, in English and Portuguese.
 OPEN_LABELS = ('Still open', 'Em aberto')
 LINE_LABELS = (*OPEN_LABELS, 'Answered', 'Respondida', 'Withdrawn', 'Retirada')
-_EXACT = re.compile(rf'(?P<label>{"|".join(LINE_LABELS)})\s*\(.*?\)\s*:\s*')
+_EXACT = re.compile(rf'(?:{"|".join(LINE_LABELS)})\s*\(.*?\)\s*:\s*')
+# An open item, by its exact line or in the words a reader would use: a date closes the label.
+_OPEN = re.compile(
+    rf'(?:{"|".join(OPEN_LABELS)})\s*\(.*?\)\s*:\s*|'
+    r'(?i:(?:still )?open|(?:ainda )?(?:em aberto|aberta)),?\s*'
+    r'(?:\((?:since|desde)\s[^()\n]+\)\s*|(?i:since|desde)\s(?:[^\n()?!:.]|[:.](?=\d)){1,30})[:.]\s+'
+)
 _NONE = re.compile(r'(?:none|nothing|nenhuma|nada)\b', re.I)
 # Indent, heading marks, opening bold, the number, closing bold. The number may be written as
 # `Decision 1:` or `Decision A.`; without a space it is one only before a word: `1.Merge`.
@@ -53,10 +63,25 @@ _CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
 _MARK = re.compile(r'\*\*|__|\*')
 # To compare words: a title keeps the emphasis of one underscore, as it always did.
 _ANY_MARK = re.compile(r'\*\*|__|\*|_')
-_LINK = re.compile(r'\[([^\[\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)')
+# What closes a link: its address, with spaces or a title in it, or the name of one.
+_ADDRESS = r'(\((?:[^()\n]|\([^()\n]*\))+\)|\[[^\[\]\n]*\])'
+_LINK = re.compile(rf'\[([^\[\]]+)\]{_ADDRESS}')
 _QUOTES = dict.fromkeys(map(ord, '"\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019'), "'")  # ascii-ok
-# A question mark that ends something: not the one of `page?id=2`.
-_QUESTION = re.compile(r'\?(?=$|[\s"\')\]\u2013\u2014\u201d])')
+# A question mark that ends something, not the one of `page?id=2`, with the end of the link or of
+# the italics that it closes.
+_QUESTION = re.compile(
+    rf'\?(?:["\')*_\u201d]*\]{_ADDRESS}|_*(?=$|[\s"\')\]\u2013\u2014\u2019\u201d\u00bb]))'
+)
+# What does not count when two questions are compared: accents and characters without a width,
+_UNSEEN = re.compile('[\0\u0300-\u036f\u200b-\u200d\u2060\ufe0f]')  # ascii-ok
+# a symbol before the first word, but not one that compares, as in `> 5 days`,
+_BEFORE = re.compile(
+    r'(?:(?:[^\w<>=\u2264\u2265]|_)*\s)?(?:(?:[*_\[(\'"]|[^\w\x00-\x7f])+(?=[^\W\d_]))?'
+)
+# a backslash that Markdown takes out, the `#` of `#12`, and the punctuation around a word.
+_UNREAD = re.compile(r'\\(?=[!-/:-@\[-`{-~])|(?<![^\s(\[])#(?=\d)')
+_DASHES = {**dict.fromkeys(range(0x2010, 0x2014), '-'), 0x2014: ' ', 0x2015: ' '}
+_OPENS, _ENDS = '\'"([{\u00a1\u00bf', '.,:;!?\'")]}\u2026'  # ascii-ok
 _SENTENCE_END = re.compile(r'(?<=[.!])\s+|\n')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})')
 # A fence may open on the line of a list marker.
@@ -109,17 +134,26 @@ def _labels(value: object) -> bool:
     )
 
 
-# What each key accepts, nested as DEFAULTS is.
+# What each key takes, as a test and in words, nested as DEFAULTS is.
 _RULES = {
-    'fields': _labels,
-    'limits': dict.fromkeys(DEFAULTS['limits'], _count),
-    'full_decisions': lambda value: type(value) is int and value >= 0,
-    'away_hours': lambda value: type(value) in (int, float) and 0 < value < math.inf,
-    'closing_report': lambda value: value in ('series', 'asked'),
-    'check': lambda value: value in ('on', 'observe', 'off'),
+    'fields': (_labels, 'four different labels'),
+    'limits': dict.fromkeys(DEFAULTS['limits'], (_count, 'a whole number above 0')),
+    'full_decisions': (
+        lambda value: type(value) is int and value >= 0,
+        'a whole number, 0 or more',
+    ),
+    'away_hours': (
+        lambda value: type(value) in (int, float) and 0 < value < math.inf,
+        'a number above 0',
+    ),
+    'closing_report': (lambda value: value in ('series', 'asked'), '"series" or "asked"'),
+    'check': (lambda value: value in ('on', 'observe', 'off'), '"on", "observe" or "off"'),
     'panel': {
-        'root': lambda value: isinstance(value, str) and _absolute(value),
-        'link': lambda value: isinstance(value, bool),
+        'root': (
+            lambda value: isinstance(value, str) and _absolute(value),
+            'an absolute path',
+        ),
+        'link': (lambda value: isinstance(value, bool), 'true or false'),
     },
 }
 
@@ -148,8 +182,9 @@ def _merge(into: dict, given: dict, rules: dict, prefix: str, path: Path, proble
             problems.append(f'{path}: {name} is not a setting.')
         elif isinstance(rule, dict) and isinstance(value, dict):
             _merge(into[key], value, rule, f'{name}.', path, problems)
-        elif isinstance(rule, dict) or not rule(value):
-            problems.append(f'{path}: {name} has a value it cannot take, so the default stays.')
+        elif isinstance(rule, dict) or not rule[0](value):
+            takes = 'an object with its keys' if isinstance(rule, dict) else rule[1]
+            problems.append(f'{path}: {name} takes {takes}, so the default stays.')
         else:
             into[key] = value
 
@@ -388,8 +423,8 @@ def _items(lines: list[str]) -> Iterator[_Item]:
 
 
 def _decisions(text: str, settings: dict, still_open: bool) -> list[Decision]:
-    """The numbered items of the second field that are new decisions, or those that open with
-    `Still open`. A title runs to the first question mark, or is the first sentence when there
+    """The numbered items of the second field that are new decisions, or those that say they are
+    still open. A title runs to the first question mark, or is the first sentence when there
     is none. Of the other lines only those indented under the item are its own: a line that may
     be of it or not is left out."""
     found = []
@@ -398,9 +433,11 @@ def _decisions(text: str, settings: dict, still_open: bool) -> list[Decision]:
             continue
         for item in _items(section.lines):
             whole, masked = _plain('\n'.join(item.lines[: item.nested]))
-            exact = _EXACT.match(whole)
-            label, start = (exact['label'], exact.end()) if exact else (None, 0)
-            if label not in (OPEN_LABELS if still_open else (None,)) or start == len(whole):
+            opened = _OPEN.match(whole)
+            start = opened.end() if opened else 0
+            if bool(opened) != still_open or start == len(whole):
+                continue
+            if not opened and _EXACT.match(whole):
                 continue
             if _NONE.match(whole) and not _QUESTION.search(_plain('\n'.join(item.lines))[1]):
                 continue
@@ -425,7 +462,7 @@ def new_decisions(text: str, settings: dict) -> list[Decision]:
 
 
 def open_decisions(text: str, settings: dict) -> list[Decision]:
-    """The numbered items of the second field that open with `Still open`."""
+    """The numbered items of the second field that open with `Still open`, or as `Open since`."""
     return _decisions(text, settings, still_open=True)
 
 
@@ -444,6 +481,66 @@ def as_read(text: str) -> str:
     a link, and with one form of quotation mark."""
     plain, _ = _plain(_LINK.sub(r'\1', text), _ANY_MARK)
     return _CODE.sub(lambda code: code[0].strip('`'), plain).translate(_QUOTES)
+
+
+class _Word(NamedTuple):
+    text: str
+    links: frozenset[str]  # the addresses it leads to
+    asks: bool  # a question mark follows
+
+
+@functools.cache  # the questions of a panel are each compared with every ask
+def _words(text: str) -> tuple[_Word, ...]:
+    """The words of `text` as two questions are compared."""
+    links: list[str] = []
+
+    def mark(link: re.Match) -> str:
+        links.append(re.sub(r'\s+(?:"[^"]*"|\'[^\']*\')$', '', link[2][1:-1].strip()).strip('<>'))
+        return f'{link[1]}\0{len(links) - 1}\0'
+
+    text = as_read(_LINK.sub(mark, _UNSEEN.sub('', unicodedata.normalize('NFD', text))))
+    for _ in range(2):  # around the `Decision N:` too
+        text = unnumbered(_BEFORE.sub('', _LEAD.sub('', text, count=1), count=1))
+    found: list[_Word] = []
+    for each in _UNREAD.sub('', text).translate(_DASHES).casefold().split():
+        to = frozenset(links[int(number)] for number in re.findall(r'\0(\d+)\0', each))
+        whole = re.sub(r'\0\d+\0', '', each)
+        word = whole.rstrip(_ENDS)
+        asks = '?' in whole[len(word) :]
+        word = word.lstrip(_OPENS)
+        if word and word != '-':
+            found.append(_Word(word, to, asks))
+        elif found:  # a mark by itself is of the word before
+            last = found.pop()
+            found.append(_Word(last.text, last.links | to, last.asks or asks))
+    return tuple(found)
+
+
+def _one_question(a: tuple[_Word, ...], b: tuple[_Word, ...]) -> bool:
+    if len(a) != len(b) or any(one.text != other.text for one, other in zip(a, b, strict=True)):
+        return False
+    to, there = (frozenset().union(*(word.links for word in each)) for each in (a, b))
+    return to <= there or there <= to
+
+
+def same_question(a: str, b: str) -> bool:
+    """Whether two texts put one question: every word, in the same order, as the reader sees them.
+    Case, accents, Markdown and the punctuation of a sentence do not count, and any other sign
+    does. With links to different addresses they are two, and a question without a link is the
+    same as with one, so that it may be the same as two that differ."""
+    return _one_question(_words(a), _words(b))
+
+
+def has_question(text: str, question: str) -> bool:
+    """Whether `text` has the words of `question`, all and in order, whatever the lines. Its
+    question mark counts: a longer question is another."""
+    asked = _words(question)
+    said = [word for part in re.split(r'\n\s*\n', text) for word in _words(part)]
+    return bool(asked) and any(
+        _one_question(asked, found) and found[-1].asks >= asked[-1].asks
+        for at in range(len(said) - len(asked) + 1)
+        for found in [tuple(said[at : at + len(asked)])]
+    )
 
 
 def numbered_decisions(text: str, settings: dict) -> list[str]:

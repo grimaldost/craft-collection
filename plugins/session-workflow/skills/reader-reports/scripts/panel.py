@@ -77,8 +77,6 @@ _PANEL = {
     'sent',
 }
 _STATES = ('open', 'answered', 'withdrawn')
-# The punctuation around a question. Not every sign: "C" and "C++" are two words.
-_AROUND = ' .,:;!?\'"\u00a1\u00bf\u00ab\u00bb\u2013\u2014\u2018\u2019\u201c\u201d\u2026'  # ascii-ok
 SESSION_ENV = 'CLAUDE_CODE_SESSION_ID'  # what the harness gives a command; `session_id` of a hook
 
 
@@ -548,12 +546,6 @@ def _read_question(path: str) -> dict:
     return question
 
 
-def _worded(name: str) -> str:
-    """What two questions with the same words, in the same order, have in common."""
-    plain = report_form.as_read(report_form.unnumbered(name))
-    return ' '.join(plain.casefold().split()).strip(_AROUND)
-
-
 def _keeps_questions(panel: dict) -> None:
     if panel['source'] is not None:
         raise PanelError(f'this panel keeps no questions of its own: they are in {panel["source"]}')
@@ -1015,7 +1007,8 @@ def _listed(lines: list[str]) -> Iterator[tuple[bool, str]]:
 
 
 def _is_nothing(line: str) -> bool:
-    return _worded(line) in [_worded(words['nothing']) for words in _PAGE_TEXT.values()]
+    nothing = (words['nothing'] for words in _PAGE_TEXT.values())
+    return any(report_form.same_question(line, each) for each in nothing)
 
 
 def _ends_asking(line: str) -> bool:
@@ -1497,7 +1490,7 @@ def _ask(args: argparse.Namespace, settings: dict) -> str:
     with _changing(folder, settings) as (panel, page):
         _keeps_questions(panel)
         for other in _open_questions(panel):
-            if _worded(other['question']['name']) == _worded(question['name']):
+            if report_form.same_question(other['question']['name'], question['name']):
                 raise RefusedError(
                     f'question {other["n"]}, put by {other["by"]}, is open with the same words: '
                     f'{_name_of(other)}'
@@ -1551,6 +1544,7 @@ def _reopen(args: argparse.Namespace, settings: dict) -> str:
         else:
             _keeps_questions(panel)
             entry = _entry(panel, args.number, is_open=False)
+            record['reopened_session'] = _session()  # which is not told of it
             entry['history'].append({**{key: entry[key] for key in _CLOSING}, **record})
             entry.update(dict.fromkeys(_CLOSING), state='open')
             line = f'reopen {args.name}: question {args.number} is open: {_name_of(entry)}'
@@ -1624,17 +1618,6 @@ def _register_place(given: str) -> tuple[str, str]:
     return path, path
 
 
-def _named_in(text: str, question: str) -> bool:
-    """Whether `text` has the words of `question`, all and in order, as the reader sees them,
-    whatever the case and the lines. Its question mark counts: a longer question is another."""
-    said, asked = (
-        ' '.join(' '.join(map(report_form.as_read, each.splitlines())).split())
-        for each in (text.casefold(), question.casefold())
-    )
-    asked = asked.strip("' ")
-    return bool(asked) and re.search(rf'(?<!\w){re.escape(asked)}(?!\w)', said) is not None
-
-
 def _check_left(name: str, panel: dict, source: str | None) -> None:
     """Refuse to leave a register, for `source` or for none, with a question in the part that
     waits for the reader, unless `source` has it too."""
@@ -1652,7 +1635,7 @@ def _check_left(name: str, panel: dict, source: str | None) -> None:
     asked = [each for lines in waiting for each in _asked_in(lines)]
     if source and asked:
         there = _input(source)
-        asked = [each for each in asked if not _named_in(there, each)]
+        asked = [each for each in asked if not report_form.has_question(there, each)]
     if asked:
         raise RefusedError(
             f'{panel["source"]} still has what waits for the reader:\n'
@@ -1674,7 +1657,7 @@ def _move(panel: dict, source: str, by: str) -> None:
     text = _input(source)
     reason = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])['moved'].format(source)
     for entry in _open_questions(panel):
-        if not _named_in(text, entry['question']['name']):
+        if not report_form.has_question(text, entry['question']['name']):
             print(
                 f'panel.py: {source} does not have question {entry["n"]} in its words: '
                 f'{_name_of(entry)}',
@@ -1780,7 +1763,9 @@ def _start_lines(cwd: str) -> list[tuple[str, str]]:
     defaults = {**report_form.DEFAULTS}
     # The default root follows the environment, which DEFAULTS read when it was imported.
     defaults['panel'] = {**defaults['panel'], 'root': report_form._panel_root()}
-    lines = [('a problem in the settings', _cut(problem, 250)) for problem in problems]
+    if problems:
+        problems[0] = f'Tell the reader what is wrong in this file: {problems[0]}'
+    lines = [('a problem in the settings', _cut(problem, 400)) for problem in problems]
     for name, value in _changed(settings, defaults):
         lines.append((name, _cut(f'Reader reports setting {name}: {value}', 250)))
     for path in unreadable(settings):

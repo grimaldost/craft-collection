@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -743,6 +744,150 @@ def test_a_question_is_read_without_the_number_of_its_decision():
         assert rf.unnumbered(text) == same, (text, rf.unnumbered(text))
     for text in ('Decision 1', 'Decision 1 or 2?', 'Which decision: 1 or 2?', ''):
         assert rf.unnumbered(text) == text, (text, rf.unnumbered(text))
+
+
+ASKED = 'Posso apagar a pasta cache-antigo da decis\u00e3o de mar\u00e7o hoje?'
+
+
+def _with(there: str, text: str = ASKED) -> str:
+    """`text` with one of its words written as `there`."""
+    return text.replace('cache-antigo', there)
+
+
+def test_one_question_in_every_spelling():
+    for text in (
+        ASKED,
+        _with('`cache-antigo`'),
+        _with('``cache-antigo``'),
+        _with('***cache-antigo***'),
+        _with('cache\u2011antigo'),
+        _with('cache\\-antigo'),
+        _with('[cache-antigo](https://a.example/x_y_z)'),
+        _with('[cache-antigo](https://a.example/x "a title")'),
+        _with('[cache-antigo](<C:/a b/c>)'),
+        _with('[cache-antigo](C:/a b/c.md)'),
+        _with('[cache-antigo][1]'),
+        _with('[`cache-antigo`](a.md)'),
+        *(f'{mark}{ASKED}{mark}' for mark in ('**', '*', '_', '__', '`')),
+        f'**_{ASKED}_**',
+        f'[{ASKED}](https://a.example/x)',
+        f'[{ASKED[:-1]}](https://a.example/x)?',
+        f'\u201c{ASKED}\u201d',
+        f'({ASKED})',
+        unicodedata.normalize('NFD', ASKED),
+        'Posso apagar a pasta cache-antigo da decisao de marco hoje?',
+        ASKED.upper(),
+        ASKED.replace(' ', '  '),
+        ASKED.replace(' ', '\u00a0', 1),
+        ASKED.replace('?', ' ?'),
+        f'{ASKED}!',
+        f'{ASKED[:-1]}.',
+        f'{ASKED[:-1]}\u2026?',
+        ASKED.replace(' hoje', ', hoje'),
+        *(
+            f'{sign}{ASKED}'
+            for sign in ('\u2753 ', '\u2753', '\u26a0\ufe0f ', '\u2192 ', '\u2014 ')
+        ),
+        f'Decis\u00e3o 2: {ASKED}',
+        f'\u2753 **Decision 1:** {ASKED}',
+        f'1. {ASKED}',
+        # What is left of a mark that closes after the question.
+        *(f'{mark}{ASKED}' for mark in ('_', '\u201c', '[', '(')),
+    ):
+        assert rf.same_question(text, ASKED) and rf.same_question(ASKED, text), text
+    assert rf.same_question('Should I merge PR #12?', 'should I merge PR 12')
+
+
+def test_two_questions_that_look_alike():
+    link = 'Should I merge [the change](https://a.example/{})?'
+    for one, other in (
+        ('Use C++ here?', 'Use C# here?'),
+        ('Use C++ here?', 'Use C here?'),
+        ('Use C# here?', 'Use C here?'),
+        ('Is it C++?', 'Is it C?'),
+        ('Delete what is > 5 days old?', 'Delete what is < 5 days old?'),
+        ('Delete old_cache?', 'Delete oldcache?'),
+        ('Ship v1.2?', 'Ship v12?'),
+        ('Wait 1.5 days?', 'Wait 15 days?'),
+        ('Merge PR A?', 'Merge PR B?'),
+        ('Merge PR #12?', 'Merge PR #13?'),
+        ('Move the index to the bucket?', 'Move the bucket to the index?'),
+        ('Delete the *.log files?', 'Delete the log files?'),
+        ('*.log files: delete?', 'log files: delete?'),
+        ('Delete the old index?', 'Delete the old index backup?'),
+        (link.format(12), link.format(13)),
+        ('Set limits[0][1]?', 'Set limits[0][2]?'),
+    ):
+        assert not rf.same_question(one, other) and not rf.same_question(other, one), (one, other)
+    plain, both = 'Should I merge the change?', f'{link.format(12)} See [it](b.md).'
+    for number in (12, 13):
+        assert rf.same_question(plain, link.format(number)), number
+    assert rf.same_question(both, 'Should I merge [the change](b.md)? See it.')
+    assert not rf.same_question(both, 'Should I merge [the change](c.md)? See it.')
+
+
+def test_a_title_that_a_mark_opens_before_and_closes_after():
+    for item, title in (
+        (f'*{ASKED}*', ASKED),
+        (f'_{ASKED}_', f'_{ASKED}_'),
+        (f'\u201c{ASKED}\u201d', f'\u201c{ASKED}'),
+        (f'\u00ab{ASKED}\u00bb', f'\u00ab{ASKED}'),
+        (f'[{ASKED}](https://a.example/x)', f'[{ASKED}](https://a.example/x)'),
+        (f'**[{ASKED}](a b.md)**', f'[{ASKED}](a b.md)'),
+        (f'[{ASKED}][1]', f'[{ASKED}][1]'),
+        (f'[{ASKED[:-1]}](a.md)?', f'[{ASKED[:-1]}](a.md)?'),
+    ):
+        for rest in ('', ' Recomendo sim.'):
+            assert titles(f'**Decisions**\n1. {item}{rest}') == [title], item
+        assert rf.same_question(title, ASKED), title
+
+
+def test_an_open_item_in_the_words_a_reader_would_use():
+    q = 'delete the old index?'
+    for label in (
+        'Still open (since 23 December):',
+        'Open since 23 December:',
+        'Still open since 2026-12-23 14:30:',
+        'Open (since 23 December):',
+        'Aberta desde 23/12:',
+        'Em aberto desde 23/12:',
+        'Ainda em aberto desde 23/12:',
+        'Aberta (desde 23/12):',
+        'Ainda em aberto (desde 23/12):',
+        '**Aberta desde 23/12.**',
+        '**Aberta desde 23/12:**',
+        '**Still open** since 23 December:',
+    ):
+        text = f'**Decisions**\n1. {label} {q} I recommend it.\n2. Tag it?'
+        assert rf.open_items(text, settings()) == [('1', q)], label
+        assert titles(text) == ['Tag it?'], label
+    for asked in (
+        'Open the beta to everyone today?',
+        'Open since when?',
+        'Aberta a turma, posso avisar?',
+        'Em aberto: qual nome?',
+        'Open: the beta or the pilot?',
+    ):
+        text = f'**Decisions**\n1. {asked}'
+        assert titles(text) == [asked] and rf.open_items(text, settings()) == [], asked
+
+
+def test_each_problem_says_what_the_key_takes():
+    for given, said in (
+        ({'panel': {'link': 'yes'}}, 'panel.link takes true or false'),
+        ({'panel': {'root': 'here'}}, 'panel.root takes an absolute path'),
+        ({'panel': 3}, 'panel takes an object'),
+        ({'check': True}, 'check takes "on", "observe" or "off"'),
+        ({'away_hours': 0}, 'away_hours takes a number above 0'),
+        ({'fields': ['A', 'A', 'B', 'C']}, 'fields takes four different labels'),
+        ({'closing_report': 'never'}, 'closing_report takes "series" or "asked"'),
+        ({'limits': {'turn': '900'}}, 'limits.turn takes a whole number above 0'),
+        ({'full_decisions': -1}, 'full_decisions takes a whole number, 0 or more'),
+    ):
+        with home() as root:
+            write(root / '.claude/reader-reports.json', given)
+            (problem,) = load(root)[1]
+            assert f' {said}' in problem and problem.endswith('.'), problem
 
 
 if __name__ == '__main__':

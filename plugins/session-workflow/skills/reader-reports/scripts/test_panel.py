@@ -143,10 +143,12 @@ def test_a_question_keeps_the_session_that_put_it_and_the_one_that_closed_it():
         first, second = h.panel()['questions']
         assert (first['session'], first['closed_session']) == ('asks', 'closes'), first
         assert (second['session'], second['closed_session']) == ('asks', None), second
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'opens'
         ok('reopen', 'pilot', '1', '--reason', 'too soon', '--by', 'other')
         first = h.panel()['questions'][0]
         assert (first['session'], first['closed_session']) == ('asks', None), first
-        assert first['history'][0]['closed_session'] == 'closes', first
+        undone = first['history'][0]
+        assert (undone['closed_session'], undone['reopened_session']) == ('closes', 'opens')
 
 
 def test_a_harness_that_names_no_session_leaves_the_question_without_one():
@@ -1715,7 +1717,10 @@ def test_the_words_of_a_question_are_those_that_the_reader_sees():
         "Delete the old-cache of the client's [PR 12](https://a.example/12)?",
         "Delete the *old-cache* of the client's _PR 12_?",
         'Delete the old-cache of the client\u2019s PR 12?',
+        'Delete the old\u2011cache, of the client\u2019s PR #12\u2026?',
         f'\u201c{plain}\u201d',
+        f'[{plain}](https://a.example/12)',
+        f'\u2753 _{plain}_',
     ):
         for first, second in ((plain, written), (written, plain)):
             with home() as h:
@@ -1727,6 +1732,23 @@ def test_the_words_of_a_question_are_those_that_the_reader_sees():
                 register = write(h.project / 'r.md', f'# R\n\n## Waiting for you\n\n- {second}\n')
                 code, _, err = run('source', 'pilot', register, '--moved', '--by', 's')
                 assert code == 0 and 'in its words' not in err, (first, second, err)
+    with home() as h:  # two addresses are two questions
+        h.open()
+        link = 'Merge [the change](https://a.example/{})?'
+        h.ask(name=link.format(12))
+        h.ask(name=link.format(13))
+        assert '1' in refused(
+            1,
+            'ask',
+            'pilot',
+            '--from',
+            h.file('q.json', {**QUESTION, 'name': 'Merge the change?'}),
+            '--by',
+            's',
+        )
+        register = write(h.project / 'r.md', f'# R\n\n- {link.format(13)} Yes.\n')
+        code, _, err = run('source', 'pilot', register, '--moved', '--by', 's')
+        assert code == 0 and 'question 1 in its words' in err and 'question 2' not in err, err
     with home() as h:  # a mark inside a word is text
         h.open()
         h.ask(name='Delete old_cache?')
