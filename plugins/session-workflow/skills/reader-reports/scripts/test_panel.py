@@ -29,6 +29,7 @@ SCRIPTS = Path(__file__).resolve().parent
 SKILL = SCRIPTS.parent
 
 VARIABLES = (
+    'CLAUDE_CODE_SESSION_ID',
     'READER_REPORTS_FILE',
     'CLAUDE_CONFIG_DIR',
     'CLAUDE_PROJECT_DIR',
@@ -124,6 +125,36 @@ def refused(code: int, *args: object) -> str:
     return err
 
 
+# ---------------------------------------------------------------- sessions
+
+
+def test_a_question_keeps_the_session_that_put_it_and_the_one_that_closed_it():
+    with home() as h:
+        h.open()
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'asks'
+        h.ask()
+        h.ask(name='Should the job go?')
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'closes'
+        ok('answer', 'pilot', '1', '--from', h.file('words.txt', 'yes'), '--by', 'other')
+        first, second = h.panel()['questions']
+        assert (first['session'], first['closed_session']) == ('asks', 'closes'), first
+        assert (second['session'], second['closed_session']) == ('asks', None), second
+        ok('reopen', 'pilot', '1', '--reason', 'too soon', '--by', 'other')
+        first = h.panel()['questions'][0]
+        assert (first['session'], first['closed_session']) == ('asks', None), first
+        assert first['history'][0]['closed_session'] == 'closes', first
+
+
+def test_a_harness_that_names_no_session_leaves_the_question_without_one():
+    with home() as h:
+        h.open()
+        for value in (None, ''):
+            if value is not None:
+                os.environ['CLAUDE_CODE_SESSION_ID'] = value
+            h.ask(name=f'Should the {value} index go?')
+        assert [q['session'] for q in h.panel()['questions']] == [None, None]
+
+
 # ---------------------------------------------------------------- open
 
 
@@ -144,7 +175,8 @@ def test_open_makes_the_folder_with_five_empty_sections():
             'folders': [str(h.project)],
             'source': None,
             'link': None,
-            'closed': False,
+            'closed': None,
+            'history': [],
             'questions': [],
             'sent': None,
         }
@@ -213,6 +245,8 @@ def test_ask_numbers_the_questions_and_keeps_each_as_given():
             'by': 'builder',
             'state': 'open',
             'answer': None,
+            'session': None,
+            'closed_session': None,
             'reason': None,
             'closed_by': None,
             'closed_at': None,
@@ -321,7 +355,7 @@ def test_close_is_refused_while_a_question_is_open():
         assert '1' in refused(1, 'close', 'pilot')
         ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'x')
         ok('close', 'pilot')
-        assert h.panel()['closed'] is True
+        assert datetime.fromisoformat(h.panel()['closed'].replace('Z', '+00:00'))
         refused(1, 'close', 'pilot')
         refused(1, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
         refused(1, 'reopen', 'pilot', 1, '--reason', 'r', '--by', 'x')
@@ -455,7 +489,7 @@ def test_a_file_a_reader_holds_open_is_replaced_once_it_lets_go():
         h.open()
         with replacing(fail):
             ok('close', 'pilot')
-        assert h.panel()['closed'] is True and not held
+        assert h.panel()['closed'] and not held
 
 
 def test_a_lock_held_elsewhere_stops_the_command_after_the_wait():
@@ -1168,7 +1202,9 @@ def test_a_panel_json_with_a_wrong_value_is_refused_by_every_command():
         'no-name': lambda d: entry(d)['question'].pop('name'),
         'folder': lambda d: d.update(folders=['a\0b']),
         'title': lambda d: d.update(title=3),
-        'closed': lambda d: d.update(closed='no'),
+        'closed': lambda d: d.update(closed=True),
+        'panel history': lambda d: d.update(history=None),
+        'session': lambda d: d['questions'][0].update(session=7),
         'sent': lambda d: d.update(sent={}),
         'surrogate': lambda d: d.update(title='\ud800'),
     }

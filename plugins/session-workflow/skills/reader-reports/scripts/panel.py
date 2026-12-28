@@ -47,10 +47,21 @@ _NAME = re.compile(r'[a-z0-9-]{1,40}')
 _NOT_A_NAME = 'reports'  # <panel.root>/reports/ holds the reports that have no panel
 _REQUIRED = ('name', 'context', 'recommendation', 'if_it_waits')
 _OPTIONAL = ('deadline', 'risk', 'blocks', 'where')
-_CLOSING = ('state', 'answer', 'reason', 'closed_by', 'closed_at')
-_ENTRY = {'n', 'by', 'at', 'question', 'history', *_CLOSING}
-_PANEL = {'title', 'lang', 'folders', 'source', 'link', 'closed', 'questions', 'sent'}
+_CLOSING = ('state', 'answer', 'reason', 'closed_by', 'closed_session', 'closed_at')
+_ENTRY = {'n', 'by', 'session', 'at', 'question', 'history', *_CLOSING}
+_PANEL = {
+    'title',
+    'lang',
+    'folders',
+    'source',
+    'link',
+    'closed',  # when, or None while it is open
+    'history',  # what was undone of the panel itself
+    'questions',
+    'sent',
+}
 _STATES = ('open', 'answered', 'withdrawn')
+SESSION_ENV = 'CLAUDE_CODE_SESSION_ID'  # what the harness gives a command; `session_id` of a hook
 
 
 class PanelError(Exception):
@@ -130,6 +141,10 @@ def _is_entry(entry: object) -> bool:
         return False
     if not (isinstance(entry['at'], str) and isinstance(entry['history'], list)):
         return False
+    if not all(
+        entry[k] is None or isinstance(entry[k], str) for k in ('session', 'closed_session')
+    ):
+        return False
     said = entry['answer' if state == 'answered' else 'reason']
     if state != 'open' and not (isinstance(entry['closed_at'], str) and isinstance(said, str)):
         return False
@@ -148,8 +163,10 @@ def _is_panel(data: object) -> bool:
     return (
         isinstance(data['title'], str)
         and isinstance(data['lang'], str)
-        and isinstance(data['closed'], bool)
-        and all(data[key] is None or isinstance(data[key], str) for key in ('source', 'link'))
+        and isinstance(data['history'], list)
+        and all(
+            data[key] is None or isinstance(data[key], str) for key in ('source', 'link', 'closed')
+        )
         and (sent is None or (isinstance(sent, dict) and isinstance(sent.get('id'), str)))
         and isinstance(folders, list)
         and all(isinstance(folder, str) and '\0' not in folder for folder in folders)
@@ -425,6 +442,11 @@ def _entry(panel: dict, number: int, is_open: bool) -> dict:
     if (entry['state'] == 'open') != is_open:
         raise RefusedError(f'question {number} is already {entry["state"]}')
     return entry
+
+
+def _session() -> str | None:
+    """The session that runs this command, so that an answer goes to the one that asked."""
+    return os.environ.get(SESSION_ENV) or None
 
 
 def _name_of(entry: dict) -> str:
@@ -1101,7 +1123,8 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
         'folders': folders,
         'source': os.path.abspath(args.source) if args.source else None,
         'link': None,
-        'closed': False,
+        'closed': None,
+        'history': [],
         'questions': [],
         'sent': None,
     }
@@ -1142,8 +1165,8 @@ def _ask(args: argparse.Namespace, settings: dict) -> str:
     with _changing(folder) as panel:
         _keeps_questions(panel)
         number = max((q['n'] for q in panel['questions']), default=0) + 1
-        entry = {'n': number, 'by': by, 'at': _now(), 'state': 'open', 'question': question}
-        entry.update(dict.fromkeys(_CLOSING[1:]), history=[])
+        entry = {'n': number, 'by': by, 'session': _session(), 'at': _now(), 'state': 'open'}
+        entry.update(dict.fromkeys(_CLOSING[1:]), question=question, history=[])
         panel['questions'].append(entry)
     return f'ask {args.name}: recorded question {number} in {folder / "panel.json"}'
 
@@ -1154,7 +1177,8 @@ def _close_question(args: argparse.Namespace, settings: dict, state: str, **clos
     with _changing(folder) as panel:
         _keeps_questions(panel)
         entry = _entry(panel, args.number, is_open=True)
-        entry.update(closing, state=state, closed_by=by, closed_at=_now())
+        entry.update(closing, state=state, closed_by=by, closed_session=_session())
+        entry['closed_at'] = _now()
     return f'{args.command} {args.name}: question {args.number} is {state}: {_name_of(entry)}'
 
 
@@ -1278,7 +1302,7 @@ def _close(args: argparse.Namespace, settings: dict) -> str:
         waiting = [str(q['n']) for q in _open_questions(panel)]
         if panel['source'] is None and waiting:
             raise RefusedError(f'{args.name} has open questions: {", ".join(waiting)}')
-        panel['closed'] = True
+        panel['closed'] = _now()
     return f'close {args.name}: {folder} is closed'
 
 

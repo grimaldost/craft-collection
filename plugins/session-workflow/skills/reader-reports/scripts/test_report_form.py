@@ -612,6 +612,22 @@ def test_an_exact_line_in_italics_is_still_an_exact_line():
         assert titles(f'**Decisions**\n1. Tag it\n{line}') == ['Tag it'], line
 
 
+def test_a_question_is_read_without_the_number_of_its_decision():
+    same = 'Should the old index go?'
+    for text in (
+        same,
+        f'Decision 1: {same}',
+        f'**Decision 12:** {same}',
+        f'**Decision 1: {same}**',
+        f'Decis\u00e3o 3 - {same}',
+        f'decisao 3: {same}',
+        f'1. Decision 2: {same}',
+    ):
+        assert rf.unnumbered(text) == same, (text, rf.unnumbered(text))
+    for text in ('Decision 1', 'Decision 1 or 2?', 'Which decision: 1 or 2?', ''):
+        assert rf.unnumbered(text) == text, (text, rf.unnumbered(text))
+
+
 if __name__ == '__main__':
     for _name, _fn in list(globals().items()):
         if _name.startswith('test_') and callable(_fn):

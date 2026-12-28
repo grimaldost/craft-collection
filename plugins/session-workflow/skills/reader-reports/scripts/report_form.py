@@ -36,6 +36,12 @@ _ITEM = re.compile(
 )
 # The marks a line starts with: a heading's, a bullet, a number.
 _LEAD = re.compile(r'\s*(?:(?:#{1,6}|[-*+]|\(?\d{1,2}[.)])\s+)*')
+# What a question opens with when it is written as one of the decisions of a message.
+_NUMBERED = re.compile(
+    r'[ \t]*(?:\(?\d{1,2}[.)][ \t]+)?(\*\*|__)?Decis(?:ion|[a\u00e3]o) (?:\d{1,2}|[A-Z])'
+    r'[ \t]*[-.:)\u2013\u2014](\*\*|__)?[ \t]*(?=\S)',
+    re.I,
+)
 _BLOCK = re.compile(r'\s*(?:[-*+]|#{1,6})\s')
 _CODE = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', re.DOTALL)
 _MARK = re.compile(r'\*\*|__|\*')
@@ -368,6 +374,16 @@ def new_decisions(text: str, settings: dict) -> list[Decision]:
                 Decision(item.number, ' '.join(whole[:end].split()), said.strip(), lines_of)
             )
     return found
+
+
+def unnumbered(text: str) -> str:
+    """`text` without the `Decision N:` it opens with, whose number is of one message only."""
+    match = _NUMBERED.match(text)
+    if match is None:
+        return text
+    rest = text[match.end() :]
+    # `**Decision 1: go on?**` closes its bold after the text.
+    return rest.replace(match[1], '', 1) if match[1] and not match[2] else rest
 
 
 def numbered_decisions(text: str, settings: dict) -> list[str]:
