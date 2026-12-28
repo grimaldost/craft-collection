@@ -123,6 +123,15 @@ def test_a_covered_folder_hears_of_its_panel():
         assert 'https://pages.example/p1' in h.start()
 
 
+def test_a_panel_is_for_the_sessions_that_work_on_its_program():
+    with home() as h:
+        h.open('p' * 40, 'A title as long as titles are, with some words more in it')
+        h.ask('p' * 40)
+        h.panel('sent', 'p' * 40, '0' * 12, f'https://pages.example/{"x" * 60}')
+        (line,) = h.start().splitlines()
+        assert 'give its link, only if this session works on that program' in line, line
+
+
 def test_a_folder_no_open_panel_covers_hears_nothing():
     with home() as h:
         h.open('pilot')
@@ -214,6 +223,7 @@ def test_a_lost_panel_is_named_wherever_the_session_starts():
             told = h.start(cwd)
             for name in ('pilot', 'other'):
                 assert str(h.panels / name / 'panel.json') in told, told
+            assert told.count('if this session works on it, tell the reader') == 2, told
         assert not (h.panels / 'pilot' / 'panel.json').exists()
 
 
