@@ -1850,6 +1850,10 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
             ('Nothing changed since Friday. May I publish?', 'May'),
             ('Nada mudou desde sexta. Posso publicar hoje?', 'Posso'),
             ('No one reads the old index. Should I drop it?', 'Should'),
+            # Asked without a question mark.
+            ('None from CI, one from me: tell me which index stays.', 'None'),
+            ('Nenhuma do CI, e preciso do seu sim para apagar o cache.', 'Nenhuma'),
+            ('Nothing new, but I need your ok on the index.', 'Nothing'),
         )
     ]
     none = [
@@ -1869,6 +1873,8 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
             'Nenhuma decis\u00e3o nova.',
             'Nada desta sess\u00e3o.',
             'Nada a decidir aqui.',
+            'Nenhuma aberta: nada espera por voc\u00ea.',
+            'None open; nothing waits for you.',
             '**None here.**',
         )
         for body in (f'{said} In session B: {MERGE}', f'{said}\n{line}')

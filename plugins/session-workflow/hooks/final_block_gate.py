@@ -515,6 +515,11 @@ def _is_ask(sentence: str) -> bool:
     return bool((sentence.endswith('?') and asks_reader) or _IMPERATIVE.search(sentence))
 
 
+def _says_none(body: str) -> bool:
+    """Whether a second field opens by saying that no decision waits, and asks nothing there."""
+    return bool(_NO_DECISION.match(body)) and not _is_ask(_SENTENCE.split(body, maxsplit=1)[0])
+
+
 def _unnumbered(text: str) -> str:
     """An ask without its `Decision N:`, unless the number is all that names it, as in
     `Decision 2: do you agree?`."""
@@ -590,7 +595,7 @@ def read_message(text: str, settings: dict | None = None) -> Message:
     settled = items or (
         form
         and any(
-            name == settings['fields'][1] and _NO_DECISION.match(_plain(body))
+            name == settings['fields'][1] and _says_none(_plain(body))
             for name, body in report_form.read_fields(text, settings)
         )
     )
