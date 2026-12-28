@@ -4,16 +4,28 @@
     panel.py ask NAME --from FILE --by WHO
     panel.py answer NAME N --from FILE --by WHO
     panel.py withdraw NAME N --reason R --by WHO
-    panel.py reopen NAME N --reason R --by WHO
+    panel.py reopen NAME [N] --reason R --by WHO   without N, a panel that closed
+    panel.py folder NAME add|remove DIR [--also]
     panel.py show [NAME]
-    panel.py page NAME
+    panel.py page NAME                after an edit of panel.md
     panel.py sent NAME IDENTIFIER LINK
-    panel.py source NAME FILE|none
+    panel.py source NAME FILE|none [--reason R --by WHO]
     panel.py close NAME
     panel.py session-start            the SessionStart hook: its payload on stdin
 
 A panel is a folder `<panel.root>/<name>/`: panel.json (written only here, under a lock),
 panel.md (the sections, edited by the sessions), index.html (the page) and reports/.
+
+open, ask, answer, withdraw, reopen, source and close render the page too and print what
+`page` prints: its path and identifier, whether to send it, and the sections still empty.
+When only that fails the change is recorded, the exit is 0 and the line says why; open
+alone fails with it and leaves no panel.
+
+A folder has to exist, and one that another open panel covers needs --also. ask refuses a
+question with the words of an open one. `source NAME none` is refused while the register has
+a question that waits; --reason and --by, together, leave it there and keep the record. A
+register in a linked worktree is recorded by its place in the main checkout, when it is
+there too.
 
 Exit 0 when done, 1 when the state refuses it, 2 on a wrong call, a bad input file, or a
 file that cannot be read, parsed, locked or written. For the hooks, `covering` and
@@ -1649,7 +1661,8 @@ def _start_lines(cwd: str) -> list[tuple[str, str]]:
         lines.append((name, _cut(f'Reader reports setting {name}: {value}', 250)))
     for path in unreadable(settings):
         name = Path(path).parent.name
-        lines.append((f'panel {name}', f'{path} is lost or cannot be read: tell the reader.'))
+        line = f'{path} is lost or cannot be read: if this session works on it, tell the reader.'
+        lines.append((f'panel {name}', line))
     for panel in covering(cwd, settings):
         waiting = len(_open_questions(panel))
         held = f'{waiting} open question{"" if waiting == 1 else "s"}'
@@ -1657,7 +1670,8 @@ def _start_lines(cwd: str) -> list[tuple[str, str]]:
             held = f'its questions are in {panel["source"]}'
         page = Path(panel['dir']) / 'index.html'
         line = f'Panel {panel["name"]}, "{_cut(panel["title"], 80)}": {held}; page {page}; '
-        lines.append((f'panel {panel["name"]}', line + (panel['link'] or 'no link')))
+        line += f'{panel["link"] or "no link"} (use it, and give its link, only if this session '
+        lines.append((f'panel {panel["name"]}', f'{line}works on that program)'))
     return lines
 
 
@@ -1704,7 +1718,7 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument(each.lower(), metavar=each, type=int if each == 'NUMBER' else str)
         return sub
 
-    sub = command('open', _open, 'create a panel', 'NAME')
+    sub = command('open', _open, 'create a panel and its page', 'NAME')
     sub.add_argument('--title', required=True)
     sub.add_argument('--folder', required=True, nargs='+', action='extend', metavar='DIR')
     sub.add_argument('--lang', choices=('en', 'pt'), default='en')
@@ -1730,7 +1744,7 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument('--reason', required=True)
         sub.add_argument('--by', required=True, metavar='WHO')
     command('show', _show, 'list the open panels, or one').add_argument('name', nargs='?')
-    command('page', _page_again, 'render index.html', 'NAME')
+    command('page', _page_again, 'render index.html after an edit of panel.md', 'NAME')
     command('sent', _sent, 'record which page was sent', 'NAME', 'IDENTIFIER', 'LINK')
     sub = command('source', _source, "show a register's page, or none", 'NAME', 'FILE')
     sub.add_argument('--reason', help='with none: leave it with a question in it')

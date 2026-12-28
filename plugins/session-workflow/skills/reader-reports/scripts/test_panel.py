@@ -2100,6 +2100,23 @@ def test_an_unknown_mark_joins_nothing():
         assert 'MINE-TEXT' in part(page, 'Mine') and 'MINE-TEXT' not in part(page, 'Theirs')
 
 
+# ---------------------------------------------------------------- help
+
+
+def test_the_help_names_every_command_and_what_they_share():
+    code, out, _ = run('--help')
+    assert code == 0
+    usage = out.split('\n\n')[2 if out.startswith('usage') else 1]
+    commands = next(
+        action.choices for action in panel._parser()._actions if hasattr(action.choices, 'keys')
+    )
+    for name in commands:
+        assert f'panel.py {name}' in usage, (name, usage)
+    said = ' '.join(out.split())
+    for needed in ('folder NAME add|remove DIR [--also]', 'reopen NAME [N]', 'the exit is 0'):
+        assert needed in said, needed
+
+
 # ---------------------------------------------------------------- the settings page
 
 
