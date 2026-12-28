@@ -38,13 +38,13 @@ read, in English or Portuguese, and are never asks themselves:
   a numbered decision, when the panel holds either, or when the message carries the ask beside
   it. The quotation is not checked: that would mean storing the prompts.
 - What a panel says. A question is of this session when a panel, of its folder or of another,
-  recorded it from this session. An ask that is one, by `same_question`, is open or closed as
-  the panel says: closed there, it leaves the list if it was put before, or in a message written
-  while another session closed it, but one that this session closed and puts again is a new ask,
-  and what fits two asks closes neither; open there, no line takes it off and its text stays;
-  opened again, it returns, listed before or not. A panel closed since still says what it closed. A question that moved to a register is not closed: it lives in
-  that file. The question of another session, with the same words or not, changes nothing on
-  the list.
+  recorded it from this session. An ask that is one, by `same_question`, is open or closed as the
+  panel says: closed there, it leaves the list if it was put before, or in a message written while
+  another session closed it, but one that this session closed and puts again is a new ask, and what
+  fits two asks closes neither; open there, no line takes it off and its text stays; opened again,
+  it returns, listed before or not. A panel closed since still says what it closed. A question that
+  moved to a register is not closed: it lives in that file. The question of another session, with
+  the same words or not, changes nothing on the list.
 - When it is owed. An ask is carried by the same question put again, by a `Still open` line,
   or, in the round that raised it, by two of its words in the rest of the text. At a stop
   with nothing in flight (`background_tasks` empty or absent), the asks nothing carried are
@@ -167,9 +167,9 @@ _SENTENCE = re.compile(r'(?<=[.!?])\s+|\n+')
 _NONE = re.compile(
     r'(?:\w+\s|[^:\u2013\u2014-]*[:\u2013\u2014-])\W*(none|nothing|nenhuma?|nada)\b', re.I
 )
-# How a second field says that no decision waits. `No` is a word of Portuguese too, and what it
-# opens may ask: `No servidor antigo, posso apagar o cache?`.
-_NO_DECISION = re.compile(r'(?:none|nothing|nenhuma|nada)\b|no\b(?![^.:?\n]*\?)', re.I)
+# How a second field says that no decision waits. A first sentence that asks says no such thing:
+# `Nothing blocks it: may I publish?`, or `No servidor antigo, posso apagar o cache?`.
+_NO_DECISION = re.compile(r'(?:none|nothing|nenhuma|nada|no)\b(?![^.?\n]*\?)', re.I)
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
 # A sentence that names numbered decisions, one or several, as `Decisions 1, 2 and 3`.

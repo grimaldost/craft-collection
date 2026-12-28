@@ -1810,6 +1810,8 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
         # With neither, the field is read as before.
         (f'\n{line}', [MERGE]),
         (f'{cache}\n{line}', [cache, MERGE]),
+        ('Nothing blocks it: may I publish?', ['Nothing blocks it: may I publish?']),
+        ('Nada impede: posso publicar hoje?', ['Nada impede: posso publicar hoje?']),
         (f'None yet of mine.\n**Next**: b. {MERGE}', [MERGE]),
     ):
         with rig() as r:
@@ -1818,7 +1820,7 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
             assert (MERGE in str(r.state()['asks'])) == (MERGE in own), body
         with rig(style=False) as r:
             r.stop(_second(body))
-            assert any(MERGE in ask for ask in r.asks()), (body, r.asks())
+            assert any(MERGE in ask for ask in r.asks()) == (MERGE in body), (body, r.asks())
 
 
 def test_a_line_without_a_number_still_carries_and_closes_what_is_listed():
