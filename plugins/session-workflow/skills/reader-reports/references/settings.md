@@ -17,7 +17,7 @@ inside `panel`.
 | `full_decisions` | `3` | how many new decisions a message explains in full when a panel holds the others |
 | `away_hours` | `24` | after how many hours without the reader the next message is the program state |
 | `closing_report` | `"series"` | `"series"`: a closing report when a series ends, a study is delivered or it is asked for; `"asked"`: only when asked for |
-| `check` | `"on"` | the check of the four fields: `"on"`; `"observe"`, which records a fault and says nothing; or `"off"` |
+| `check` | `"on"` | the check of the four fields: `"on"`, which tells the faults of a message to a session whose reader chose the style; `"observe"`, which records them and says nothing; or `"off"` |
 | `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels |
 | `panel.link` | `false` | whether a session may send a panel's page to a private link: one that only the reader's account opens |
 
@@ -32,7 +32,10 @@ four different non-blank labels, and a file that is not JSON are each a problem 
 key or the file named. That key keeps its default and the others still count. A file that
 `$READER_REPORTS_FILE` names and that does not exist is a problem too.
 
-Whether the style is selected is read from the harness settings and not from this file:
+The style decides what a session hears. Without it, faults are recorded and not told, nothing
+is said when the reader comes back, and the pending-asks gate reads a message as it did
+before the fields. What a panel closed is told either way, unless `check` is `"off"`. Whether the style is selected is read
+from the harness settings and not from this file:
 `outputStyle` is `step-digest` or `session-workflow:step-digest` in the first of the
 project's `settings.local.json`, the project's `settings.json` and the user's
 `settings.json` that has the key.
