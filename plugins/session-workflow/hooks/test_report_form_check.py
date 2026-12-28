@@ -500,26 +500,26 @@ def test_what_an_item_explains_is_not_an_ask_of_its_own():
         assert r.asks() == [INDEX], r.asks()
 
 
-def test_only_the_lines_of_a_decision_are_not_read_for_asks():
-    for body in (
-        f'{STAGING}\n\n1. {NAME}',
-        f'- {STAGING}\n1. {NAME}',
-        f'1. {NAME}\n{STAGING}',
-        f'1. {NAME}\n   Nothing uses it.\n\n{STAGING}',
-        f'1. {NAME}\n\n### Also\n{STAGING}',
-        f'1. {NAME}\n- {STAGING}',
-        f'1. {NAME}\n\nAnswered (the lock change): "yes" {STAGING}',
-        f'1. Answered (the lock change): "yes" {STAGING}\n2. {NAME}',
-        f'**1. {NAME}**\n2. {STAGING}',
-        f'1. {NAME}\n2.{STAGING}',
-        f'1.{STAGING}\n2. {NAME}',
-        f'1. {NAME}\n```\nrm -r build\n```\n{STAGING}',
-        f'1. ```\n   rm\n   ```\n   {NAME}\n2. {STAGING}\n```\nrm\n```',
-        f'A line\u2028in two.\n\n1. {NAME}\n   Do you still use it?\n\n{STAGING}',
+def test_beside_a_numbered_item_a_line_without_a_number_asks_nothing():
+    for body, asks in (
+        (f'{STAGING}\n\n1. {NAME}', [NAME]),
+        (f'- {STAGING}\n1. {NAME}', [NAME]),
+        (f'1. {NAME}\n{STAGING}', [NAME]),
+        (f'1. {NAME}\n   Nothing uses it.\n\n{STAGING}', [NAME]),
+        (f'1. {NAME}\n\n### Also\n{STAGING}', [NAME]),
+        (f'1. {NAME}\n- {STAGING}', [NAME]),
+        (f'1. {NAME}\n\nAnswered (the lock change): "yes" {STAGING}', [NAME]),
+        (f'1. {NAME}\n```\nrm -r build\n```\n{STAGING}', [NAME]),
+        (f'A line\u2028in two.\n\n1. {NAME}\n   Do you still use it?\n\n{STAGING}', [NAME]),
+        (f'1. Answered (the lock change): "yes" {STAGING}\n2. {NAME}', [NAME, STAGING]),
+        (f'**1. {NAME}**\n2. {STAGING}', [NAME, STAGING]),
+        (f'1. {NAME}\n2.{STAGING}', [NAME, STAGING]),
+        (f'1.{STAGING}\n2. {NAME}', [NAME, STAGING]),
+        (f'1. ```\n   rm\n   ```\n   {NAME}\n2. {STAGING}\n```\nrm\n```', [NAME, STAGING]),
     ):
         with rig() as r:
             r.stop(form(body))
-            assert sorted(r.asks()) == [NAME, STAGING], (body, r.asks())
+            assert sorted(r.asks()) == asks, (body, r.asks())
 
 
 def test_options_under_a_named_decision_are_not_decisions():
@@ -618,6 +618,10 @@ def test_a_short_question_on_a_number_that_is_no_new_decision_is_kept():
     with rig() as r:
         r.stop(form(f'1. {NAME}', ask='Decision 2: do you agree?'))
         assert r.asks() == [NAME, 'Decision 2: do you agree?'], r.asks()
+    both = ['Decision 2: do you agree?', 'Decision 3: do you agree?']
+    with rig() as r:  # the number is all that names each
+        r.stop(' '.join(both))
+        assert r.asks() == both, r.asks()
 
 
 def test_a_heading_that_names_a_list_of_decisions_is_not_an_ask():
@@ -790,10 +794,7 @@ def test_a_second_field_without_a_new_numbered_decision_is_read_as_before():
     line = '1. Still open (since 23 December): delete the old index? I recommend yes.'
     for body, asks in (
         ('Should I delete the old index?', ['Should I delete the old index?']),
-        (
-            f'{line}\n\nShould I restart the server?',
-            ['Should I restart the server?', 'delete the old index?'],
-        ),
+        (f'{line}\n\nShould I restart the server?', ['delete the old index?']),
         (line, ['delete the old index?']),
         ('None', []),
         ('1. None', []),
@@ -1044,7 +1045,9 @@ def test_an_answer_goes_only_to_the_session_that_asked():
                     state = 'answered' if close == 'answer' else 'withdrawn'
                     for part in (STAGING, 'someone else', 'The pilot', 'pilot 1', state):
                         assert part in other, (part, other)
-                    assert 'still open' in other and 'only the reader closes it' in other, other
+                    for part in ('only repeated', 'other thing', 'only the reader closes it'):
+                        assert part in other, (part, other)
+                    assert 'not for you' not in other, 'it may have been'
                     assert said not in other and 'act on' not in other, other
                     assert len(other.splitlines()) == 1, other
                     assert r.prompt(session='b') == '', 'told twice'
@@ -1780,6 +1783,275 @@ def test_a_broken_panel_changes_nothing():
         assert _named(r.stop(PLAIN)) == [INDEX]
 
 
+# ------------------------------------------- another session's question, and one put again
+
+
+MERGE = 'May I merge PR 13?'
+
+
+def _second(body: str) -> str:
+    return f'**Outcome**: a.\n**Decisions** {body}\n**Next**: b.\n**Ask**: none.'
+
+
+def test_what_waits_in_another_session_is_no_ask_of_this_one():
+    line = f'- {MERGE} I recommend yes; answer in session B.'
+    cache = 'No servidor antigo, posso apagar o cache?'
+    for body, own in (
+        (f'None from this session. In the others:\n{line}', []),
+        (f'None here. In session B: {MERGE}', []),
+        (f'Nothing from this session.\n{line}', []),
+        (f'Nenhuma desta sess\u00e3o. Nas outras:\n{line}', []),
+        (f'Nada por aqui.\n\n{line}', []),
+        (f'No decisions from this session. In the others:\n{line}', []),
+        (f'\nNone here.\n{line}', []),
+        (f'\n1. None.\n\n{line}', []),
+        (f'\n1. {STAGING}\n\nIn the others:\n{line}', [STAGING]),
+        (f'\n1. Still open (since May): {STAGING} Yes.\n\nIn the others:\n{line}', [STAGING]),
+        # With neither, the field is read as before.
+        (f'\n{line}', [MERGE]),
+        (f'{cache}\n{line}', [cache, MERGE]),
+        ('Nothing blocks it: may I publish?', ['Nothing blocks it: may I publish?']),
+        ('Nada impede: posso publicar hoje?', ['Nada impede: posso publicar hoje?']),
+        (f'None yet of mine.\n**Next**: b. {MERGE}', [MERGE]),
+    ):
+        with rig() as r:
+            r.stop(_second(body))
+            assert r.asks() == own, (body, r.asks())
+            assert (MERGE in str(r.state()['asks'])) == (MERGE in own), body
+        with rig(style=False) as r:
+            r.stop(_second(body))
+            assert any(MERGE in ask for ask in r.asks()) == (MERGE in body), (body, r.asks())
+
+
+def test_a_line_without_a_number_still_carries_and_closes_what_is_listed():
+    for line, left in (
+        (f'- {STAGING}', [STAGING]),
+        (f'Still open (since May): {STAGING} Yes.', [STAGING]),
+        (f'Answered ({STAGING}): "yes"', []),
+    ):
+        with rig() as r:
+            r.stop(STAGING)
+            r.prompt()
+            assert r.stop(_second(f'None new.\n{line}')) == '', line
+            assert r.asks() == left, (line, r.asks())
+
+
+def test_an_open_item_in_other_words_carries_its_ask():
+    for label in ('Open since 23 December:', '**Aberta desde 23/12.**', 'Aberta (desde 23/12):'):
+        item = f'\n1. {label} {STAGING} I recommend it.'
+        with rig() as r:
+            r.stop(form(f'1. {STAGING}'))
+            r.prompt()
+            assert r.stop(_second(item)) == '', label
+            assert r.asks() == [STAGING], (label, r.asks())
+        with rig() as r:
+            r.stop(_second(item))
+            assert r.asks() == [STAGING], (label, r.asks())
+
+
+def test_the_panel_finds_a_question_that_a_mark_is_around():
+    link = f'[{STAGING}](https://a.example/12)'
+    for item in (f'*{STAGING}*', f'_{STAGING}_', f'\u201c{STAGING}\u201d', link, f'**{link}**'):
+        for rest in ('', ' I recommend yes.'):
+            with rig() as r:
+                r.open()
+                r.ask(STAGING)
+                r.stop(form(f'1. {item}{rest}'))
+                assert len(r.asks()) == 1 and 'held' in r.ledger()['asks'][0], r.asks()
+                r.answer(1, 'yes')
+                assert '"yes"' in r.prompt() and r.asks() == [], (item, r.asks())
+
+
+def test_two_links_are_two_asks_and_what_fits_both_closes_neither():
+    one, other = (f'Merge [the change](https://a.example/{n})?' for n in (12, 13))
+    with rig() as r:
+        r.open()
+        r.stop(form(f'1. {one}\n2. {other}'))
+        assert r.asks() == [one, other], r.asks()
+        r.stop(f'{PLAIN}\nAnswered (merge the change): "yes"')
+        assert r.asks() == [one, other], r.asks()
+        r.ask('Merge the change?')
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt() and r.asks() == [one, other], r.asks()
+        r.stop(f'{PLAIN}\nAnswered ({other}): "no"')
+        assert r.asks() == [one], r.asks()
+
+
+def test_an_answer_that_was_undone_is_told_once():
+    for style, check in ((True, None), (False, None), (True, 'observe')):
+        for closer in ('c', 'a'):
+            with rig(style=style, check=check) as r:
+                r.open()
+                r.ask(STAGING)
+                r.stop(form(f'1. {STAGING}'))
+                r.answer(1, 'yes, drop it', session=closer)
+                assert ('yes, drop it' in r.prompt()) == (closer == 'c')
+                reopen = (
+                    'reopen',
+                    'pilot',
+                    1,
+                    '--reason',
+                    'it was for another',
+                    '--by',
+                    'the third',
+                )
+                r.panel(*reopen)
+                (told,) = r.prompt(NOTICE).splitlines()
+                for part in (STAGING, 'pilot 1', 'opened again', 'the third', 'it was for another'):
+                    assert part in told, (part, told)
+                assert 'Do not act on' in told and 'drop it' not in told, told
+                assert r.prompt() == '' and r.asks() == [STAGING], 'told twice'
+                r.answer(1, 'no')
+                assert '"no"' in r.prompt()
+                r.panel(*reopen)
+                assert 'opened again' in r.prompt(), 'the second time'
+
+
+def test_an_answer_that_was_undone_is_not_told_to_who_knows_or_never_heard():
+    reopen = ('reopen', 'pilot', 1, '--reason', 'a slip', '--by', 'b')
+    for heard, opener in ((True, 'a'), (False, 'c')):
+        with rig() as r:
+            r.open()
+            r.ask(STAGING)
+            r.ask(INDEX, session='b')
+            for each in ('a', 'b'):
+                r.stop(form(f'1. {STAGING}'), session=each)
+            r.answer(1, 'yes')
+            assert 'other thing' in r.prompt(session='b')
+            if heard:
+                r.prompt()
+            r.panel(*reopen, session=opener)
+            assert r.prompt() == '', (heard, opener)
+            assert r.prompt(session='b') == '', 'the question of another'
+    with rig() as r:  # closed again by then
+        r.open()
+        r.ask(STAGING)
+        r.answer(1, 'yes')
+        r.prompt()
+        r.panel(*reopen)
+        r.answer(1, 'no')
+        told = r.prompt()
+        assert '"no"' in told and 'opened again' not in told, told
+        assert r.prompt() == ''
+
+
+def test_a_question_the_session_closed_and_puts_again_is_a_new_ask():
+    for style in (True, False):
+        for close in ('withdraw', 'answer'):
+            for again in (
+                form(f'1. {STAGING}'),
+                form(f'1. Still open (since May): {STAGING} Yes.'),
+                f'{PLAIN}\n\n{STAGING}',
+                f'{PLAIN}\nStill open (since May): {STAGING} Yes.',
+            ):
+                for listed in (True, False):
+                    with rig(style=style) as r:
+                        case = (style, close, again, listed)
+                        r.open()
+                        r.ask(STAGING)
+                        r.prompt()
+                        if listed:
+                            r.stop(form(f'1. {STAGING}'))
+                        getattr(r, close)(1, 'done', session='a')
+                        r.stop(again)
+                        assert r.asks() == [STAGING], case
+                        r.stop(PLAIN)
+                        r.prompt()
+                        assert _named(r.stop(PLAIN)) == [STAGING], case
+                        r.ask(STAGING, session='b')
+                        r.answer(2, 'yes')
+                        told = r.prompt()
+                        assert STAGING in told and 'other thing' in told, (case, told)
+
+
+def test_a_question_the_session_closed_stays_closed_beside_one_like_it():
+    merge = 'Should I merge PR 214 into main?'
+    port = 'Should I backport PR 214, merged into main, to the 0.34 branch?'
+    with rig() as r:
+        r.open()
+        r.ask(port)
+        r.stop(form(f'1. {merge}\n2. {port}'))
+        r.answer(1, 'no', session='a')
+        r.stop(form(f'1. Still open (since May): {merge} Yes.'))
+        assert r.asks() == [merge], r.asks()
+
+
+def test_a_question_another_session_closed_is_not_a_new_ask_in_that_turn():
+    for again in (f'1. {STAGING}', f'1. Still open (since May): {STAGING} Yes.'):
+        with rig() as r:
+            r.open()
+            r.ask(STAGING)
+            r.prompt()
+            r.stop(form(f'1. {STAGING}'))
+            r.answer(1, 'yes')
+            r.stop(form(again))
+            assert r.asks() == [], r.asks()
+
+
+def test_the_closings_of_a_turn_are_those_since_its_prompt_whoever_wrote_it():
+    old = 'Should I delete the old index?'
+    with rig() as r:
+        r.open()
+        r.ask(old)
+        r.prompt()
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt(NOTICE)
+        item = 'delete the old index?'
+        r.stop(form(f'1. Still open (since May): {item} Yes.', ask='Decision 1.'))
+        assert r.asks() == [item], 'the closing was told before: not the question of the panel'
+    with rig() as r:
+        r.open()
+        r.ask(STAGING)
+        r.prompt()
+        r.answer(1, 'yes')
+        r.prompt(NOTICE)
+        r.stop(form(f'1. {STAGING}'))
+        assert [ask['text'] for ask in r.state()['asks']] == [STAGING], r.state()['asks']
+        r.ask(STAGING, session='b')
+        r.answer(2, 'no')
+        assert 'other thing' in r.prompt(), 'an ask put after the closing is open'
+
+
+def test_a_first_line_does_not_silence_what_was_put_twice_or_opened_again():
+    line = f'{PLAIN}\nAnswered ({STAGING}): "yes"'
+    with rig() as r:  # two questions with the same words, neither heard of
+        r.open()
+        for number in (1, 2):
+            r.ask(STAGING)
+            r.answer(number, 'yes')
+        r.stop(line)
+        assert r.prompt().count('"yes"') == 2
+    with rig() as r:  # opened again before the session wrote any line
+        r.open()
+        r.ask(STAGING)
+        r.answer(1, 'yes')
+        r.panel('reopen', 'pilot', 1, '--reason', 'a slip', '--by', 'b')
+        r.answer(1, 'yes')
+        r.stop(line)
+        assert '"yes"' in r.prompt()
+
+
+def test_a_line_the_session_wrote_before_silences_nothing():
+    for first in (
+        f'Answered ({STAGING}): "SECRET yes"',
+        f'Respondida (**{STAGING[:-1]}**): "sim"',
+        f'Withdrawn ({STAGING}): it is gone',
+    ):
+        for style in (True, False):
+            with rig(style=style) as r:
+                r.open()
+                r.stop(form(f'1. {STAGING}'))
+                r.prompt('yes')
+                r.stop(f'{PLAIN}\n{first}')
+                assert 'SECRET' not in json.dumps(r.state()), 'only the words of the question'
+                r.prompt('ask me again next week')
+                r.ask(STAGING)
+                r.stop(form(f'1. {STAGING}'))
+                r.answer(1, 'yes')
+                r.stop(f'{PLAIN}\nAnswered ({STAGING}): "yes"')
+                assert '"yes"' in r.prompt() and r.prompt() == '', (style, first)
+
+
 # ------------------------------------------------- the two switches, the old ledger
 
 
@@ -1844,7 +2116,8 @@ def test_a_state_of_an_earlier_version_is_read_as_it_is():
         r.stop(form(f'1. {INDEX}\n2. {STAGING}'))
         path = r.data / 'report-form' / 'a.json'
         state = r.state()
-        del state['prompt_at']  # what the hook did not write before
+        for name in ('prompt_at', 'lines'):
+            del state[name]  # what the hook did not write before
         state['asks'][1]['text'] = f'Decision 2: {STAGING}'
         path.write_text(json.dumps(state), encoding='utf-8')
         r.answer(1, 'yes')

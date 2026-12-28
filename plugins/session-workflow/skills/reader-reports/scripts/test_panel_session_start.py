@@ -188,6 +188,19 @@ def test_a_problem_in_the_settings_comes_first():
         assert told.index('colour') < told.index('limits.turn'), told
 
 
+def test_a_problem_says_what_the_key_takes_and_once_to_tell_the_reader():
+    with home() as h:
+        h.settings('{"panel": {"link": "yes"}, "check": 1, "away_hours": 0}')
+        told = h.start()
+        for part in (
+            'panel.link takes true or false',
+            'check takes "on", "observe" or "off"',
+            'away_hours takes a number above 0',
+        ):
+            assert part in told, told
+        assert told.lower().count('tell the reader') == 1, told
+
+
 def test_renamed_fields_and_three_panels_stop_at_the_limit_and_say_what_is_left_out():
     with home() as h:
         h.settings(json.dumps({'fields': ['Resultado', 'Decis\u00f5es', 'A seguir', 'Pergunta']}))
