@@ -109,6 +109,29 @@ def test_xdg_data_home_moves_the_default_panel_root():
         assert Path(load(root)[0]['panel']['root']) == root / 'data/session-workflow/panels'
 
 
+def test_a_relative_xdg_data_home_is_not_read():
+    with home() as root:
+        for value in ('data', './data', '../data'):
+            os.environ['XDG_DATA_HOME'] = value
+            found, problems = load(root)
+            assert problems == [], problems
+            assert Path(found['panel']['root']) == root / '.local/share/session-workflow/panels'
+
+
+def test_a_relative_panel_root_is_a_problem_and_the_default_holds():
+    with home() as root:
+        for value in ('panels', './panels', '../panels', '~nobody-has-this-name/panels', ' ~/x'):
+            path = write(root / '.claude/reader-reports.json', {'panel': {'root': value}})
+            found, problems = load(root)
+            assert Path(found['panel']['root']) == root / '.local/share/session-workflow/panels'
+            assert len(problems) == 1 and ' panel.root ' in problems[0], (value, problems)
+            assert str(path) in problems[0], problems
+        for value, expected in (('~/boards', root / 'boards'), (str(root / 'b'), root / 'b')):
+            write(root / '.claude/reader-reports.json', {'panel': {'root': value}})
+            found, problems = load(root)
+            assert (Path(found['panel']['root']), problems) == (expected, []), value
+
+
 def test_a_settings_file_overrides_key_by_key():
     with home() as root:
         write(
@@ -282,6 +305,20 @@ def test_each_way_of_writing_a_label_opens_a_field():
         assert rf.read_fields(line, settings()) == [('Next', '')], line
 
 
+def test_a_label_may_be_followed_by_a_period():
+    for line in ('**Next.** run it', '__Next.__ run it', '**Next**. run it', '## **Next.** run it'):
+        assert rf.read_fields(line, settings()) == [('Next', 'run it')], line
+    for line in ('## Next.', '**Next.**', '## **Next.**'):
+        assert rf.read_fields(line, settings()) == [('Next', '')], line
+    for text in (
+        'Next. We run it.',
+        '**Next. We run it.**',
+        '## Next. We run it',
+        '**Next.js** 15',
+    ):
+        assert rf.read_fields(text, settings()) == [], text
+
+
 def test_a_body_runs_to_the_next_field_and_is_stripped():
     text = 'Intro.\n\n## Outcome\n\nDone.\nTested.\n\n## Next\r\n- run it\r\n'
     assert rf.read_fields(text, settings()) == [('Outcome', 'Done.\nTested.'), ('Next', '- run it')]
@@ -352,6 +389,37 @@ def test_two_labels_are_the_form_only_with_the_style_selected():
     assert faults(notes, True) == [('missing', 'Outcome')]
     twice = message(NEXT, NEXT, DECISIONS)
     assert not rf.has_form(twice, settings(False))
+
+
+def test_two_labels_are_the_form_only_when_one_is_in_bold_or_a_heading():
+    chosen = settings(True)
+    assert not rf.has_form('Decisions: we ship on Friday.\nNext: the notes.', chosen)
+    assert faults('Decisions: we ship on Friday.\nNext: the notes.', True) == []
+    for text in (
+        '**Decisions**: we ship.\nNext: the notes.',
+        'Decisions: we ship.\n## Next\nThe notes.',
+        '**Outcome: done**\nNext: the notes.',
+    ):
+        assert rf.has_form(text, chosen), text
+    for style in (True, False):
+        assert rf.has_form('Outcome: a\nDecisions: b\nNext: c', settings(style)), style
+
+
+def test_a_long_message_without_the_form_has_one_fault_with_the_style():
+    limit = rf.DEFAULTS['limits']['turn']
+    missing = [('missing', 'form')]
+    at, past = 'x' * limit, 'x' * (limit + 1)
+    assert (faults(at, True), faults(f'\n{at}\n', True)) == ([], [])
+    assert faults(past, True) == missing
+    assert faults(past, False) == []
+    assert faults(f'**Outcome:** {past}', True) == missing
+    assert faults(f'Outcome: a\nNext: {past}', True) == missing, 'two labels without bold'
+    assert faults(message(OUTCOME, DECISIONS, NEXT, past), True) == []
+    code = 'uv run it\n' * limit
+    assert faults(f'Run this:\n\n```sh\n{code}```\n\nIt is quick.', True) == []
+    assert faults(f'Run this:\n\n~~~\n{code}~~~\n{past}', True) == missing
+    short = settings(True, limits={**rf.DEFAULTS['limits'], 'turn': 10})
+    assert rf.faults('Twelve chars', short) == missing
 
 
 def test_each_of_the_first_three_labels_is_a_fault_when_missing():
@@ -443,6 +511,55 @@ def test_an_item_that_is_one_of_the_exact_lines_is_not_a_new_decision():
     assert titles('**Decisions**\n1. Answered questions: archive them?') == [
         'Answered questions: archive them?'
     ]
+
+
+def test_an_item_that_says_there_is_none_is_no_decision():
+    for item in (
+        'None',
+        'None.',
+        '**None**',
+        '**None.** The tag is out.',
+        'Nothing is open today.',
+        'nothing',
+        'Nenhuma',
+        'Nenhuma por enquanto: sigo na terceira.',
+        '**Nada** para decidir.\n   O resto segue.',
+    ):
+        assert titles(f'**Decisions**\n1. {item}') == [], item
+        assert titles(f'**Decisions**\n1. {item}\n2. Tag it?') == ['Tag it?'], item
+        assert faults(f'{OUTCOME}\n**Decisions**\n1. {item}\n{NEXT}') == [], item
+    for item, title in (
+        ('None of the stores fits: which one?', 'None of the stores fits: which one?'),
+        ('Nothing reads the index. Delete it?', 'Nothing reads the index. Delete it?'),
+        ('Nothing reads the index.\n   1. delete it now?', 'Nothing reads the index.'),
+        ('Nonessential jobs: stop them.', 'Nonessential jobs: stop them.'),
+    ):
+        assert titles(f'**Decisions**\n1. {item}') == [title], item
+
+
+def test_an_open_item_gives_its_number_and_its_ask():
+    text = (
+        '**Decisions**\n1. Merge it?\n'
+        '2. Still open (since 23 December): delete the old index? I recommend it.\n'
+        '3. **Em aberto** (desde 23/12): **Decis\u00e3o 2: apagar o\n   \u00edndice?** Sim.\n'
+        '4. Still open (since Monday): the name of the branch. I recommend `main`.\n'
+        '   - Still open (since May): the tag?\n'
+        '5. Answered (tag it): "yes"\n6. Still open (since May):\n\n'
+        'Still open (since June): no number?\n\n'
+        '**Next**\n1. Still open (since May): not here?'
+    )
+    assert rf.open_items(text, settings()) == [
+        ('2', 'delete the old index?'),
+        ('3', 'apagar o \u00edndice?'),
+        ('4', 'the name of the branch.'),
+    ]
+    assert titles(text) == ['Merge it?']
+    assert rf.open_items('1. Still open (since May): delete it?', settings()) == []
+    assert rf.open_items('', settings()) == []
+
+
+def test_a_title_drops_the_number_of_its_decision():
+    assert titles('**Decisions**\n1. **Decision 1: merge it?** It is safe.') == ['merge it?']
 
 
 def test_numbers_under_an_item_are_its_options():
