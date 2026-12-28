@@ -138,6 +138,15 @@ class Rig:
         given = ('--reason', reason, '--by', 'the third')
         self.panel('withdraw', name, number, *given, session=session)
 
+    def move(self, name: str = 'pilot') -> str:
+        """Move the open questions of the panel to a register, and give its path."""
+        data = json.loads((self.panels / name / 'panel.json').read_text(encoding='utf-8'))
+        asked = [q['question']['name'] for q in data['questions'] if q['state'] == 'open']
+        self._file('register.md', '# Register\n\n## Waiting for you\n\n- ' + '\n- '.join(asked))
+        register = str(self.root / 'register.md')
+        self.panel('source', name, register, '--moved', '--by', 'the third')
+        return register
+
     def answer(self, number: int, words: str, name: str = 'pilot', session: str = 'c') -> None:
         self._file('answer.txt', words)
         given = ('--from', self.root / 'answer.txt', '--by', 'the third')
@@ -553,7 +562,7 @@ def test_a_second_ask_in_the_sentence_that_repeats_a_decision_is_kept():
     trava = '1. **Juntar a trava?** Ela foi testada.'
     for body, ask in (
         (merge, 'Decision 1: should I merge it and delete the backup?'),
-        (merge, 'Decision 1: shall I merge, or pay for the larger plan?'),
+        (merge, 'Decision 1: shall I merge, and pay for the larger plan?'),
         (merge, 'Decision 1: do you want it merged, the backup deleted and the token rotated?'),
         (merge, 'Decision 1 (merge) and the new server at 40 dollars: do you approve?'),
         (merge, 'Decision 1: do you approve it, and the log?'),
@@ -823,6 +832,179 @@ def test_a_long_title_is_cut_in_what_is_printed_and_whole_in_the_ledger():
         assert len(named) == 60 and named.startswith('The nightly job'), named
 
 
+PUBLISH = 'Should I publish release 0.35.0?'
+NOTES = 'Should I publish the notes of release 0.35.0 on the site?'
+
+
+def test_a_decision_is_not_lost_under_a_longer_one():
+    line = 'Still open (since May): '
+    cases = (
+        (True, form(f'1. {NOTES}')),  # the message does not carry the first at all
+        (True, form(f'1. {NOTES}\n2. {line}{PUBLISH} Yes.')),
+        (False, form(f'1. {NOTES}\n2. {line}{PUBLISH} Yes.')),
+        (False, form(f'1. {NOTES}\n2. {line}publish release 0.35.0? Yes.')),
+        (False, f'{PLAIN}\n{line}{PUBLISH} Yes.\n{NOTES}'),
+        (False, f'{NOTES}\n{PUBLISH}'),
+    )
+    swapped = 'Should I move the orders tables into the billing schema?'
+    billing = 'Should I move the billing tables into the orders schema?'
+    for style in (True, False):
+        for one, other in ((billing, swapped), (NOTES, PUBLISH)):  # no word more, or some less
+            with rig(style=style) as r:
+                r.stop(form(f'1. {one}'))
+                r.stop(form(f'1. {other}\n2. {line}{one} Yes.'))
+                assert r.asks() == [one, other], (style, r.asks())
+    for style, message in cases:
+        for held in (False, True):
+            with rig(style=style) as r:
+                if held:
+                    r.open()
+                    r.ask(PUBLISH)
+                    r.ask(NOTES)
+                r.stop(form(f'1. {PUBLISH}'))
+                r.prompt()
+                r.stop(message)
+                assert r.asks() == [PUBLISH, NOTES], (style, held, message, r.asks())
+                assert not [e for e in r.ledger()['left'] if e['kind'] == 'joined'], message
+    for style in (True, False):  # the longer one first, and both on the panel
+        with rig(style=style) as r:
+            r.open()
+            r.ask(NOTES)
+            r.stop(form(f'1. {NOTES}'))
+            r.ask(PUBLISH)
+            r.stop(form(f'1. {PUBLISH}'))
+            assert r.asks() == [NOTES, PUBLISH], (style, r.asks())
+    with rig(style=False) as r:  # only the shorter is on the panel
+        r.stop(NOTES)
+        r.open()
+        r.ask(PUBLISH)
+        r.stop(PUBLISH)
+        assert r.asks() == [NOTES, PUBLISH], r.asks()
+
+
+def test_an_open_line_carries_the_ask_it_has_the_words_of():
+    with rig() as r:
+        r.stop(form(f'1. {PUBLISH}\n2. {NOTES}'))
+        r.prompt()
+        for _ in range(2):  # the second time the first ask is not owed any more
+            r.stop(f'{PLAIN}\nStill open (since May): {PUBLISH} Yes.')
+        assert [a['restated'] for a in r.ledger()['asks']] == [True, False], r.ledger()
+
+
+def test_an_old_line_does_not_close_another_ask():
+    merge = 'Should I merge PR 214 into main?'
+    port = 'Should I backport PR 214, merged into main, to the 0.34 branch?'
+    line = 'Answered (merge PR 214 into main): "yes"'
+    for style in (True, False):
+        with rig(style=style) as r:
+            r.stop(form(f'1. {merge}'))
+            r.prompt('yes')
+            for _ in range(3):
+                r.stop(form(f'{line}\n\n1. {port}'))
+                r.prompt()
+                assert r.asks() == [port], (style, r.asks())
+            r.stop(form(line))
+            assert r.asks() == [port], (style, r.asks())
+            r.stop(form('Answered (PR 214, main): "yes"'))
+            assert r.asks() == [port], 'the line fits both'
+            r.stop(form(f'1. {merge}\n2. {port}'))
+            r.stop(form(line))
+            assert r.asks() == [port], 'put again, it closes by its line'
+            r.stop(form(f'Answered ({port}): "no"'))
+            assert r.asks() == [], r.asks()
+    eu, us = (f'Release the new build to the {name} servers?' for name in ('EU', 'US'))
+    with rig() as r:  # two asks that differ in a short word
+        r.stop(form(f'1. {eu}\n2. {us}'))
+        for _ in range(2):
+            r.stop(form(f'Answered ({eu}): "yes"'))
+            assert r.asks() == [us], r.asks()
+
+
+def test_the_choice_in_the_last_field_is_no_second_ask():
+    publish = f'1. **{PUBLISH}**\n   It installs on every machine.'
+    apagar = '1. **Apagar o \u00edndice antigo?**\n   Ningu\u00e9m l\u00ea.\n2. **Trocar o disco?**'
+    for body, asks in (
+        (
+            publish,
+            (
+                'Can I go ahead with Decision 1?',
+                'Do you approve decision 1?',
+                'Please confirm Decision 1.',
+                'Your call on Decision 1.',
+                'For Decision 1: do you approve?',
+                'Should I publish release 0.35.0? (Decision 1)',
+                'Decision 1: do you want it today or after the nightly run?',
+                'Decision 1: publish today, or do you prefer Monday?',
+                'Decision 1: your call: today or Monday?',
+                'Decision 1: do you prefer to publish now or to hold it until next week? (one waits)',
+                'Do you approve?',
+                'Shall I go ahead as recommended?',
+            ),
+        ),
+        (
+            apagar,
+            (
+                'Voc\u00ea aprova as decis\u00f5es 1 e 2?',
+                'Decis\u00e3o 1: qual das duas op\u00e7\u00f5es?',
+                'Decis\u00e3o 1: posso apagar hoje ou voc\u00ea prefere esperar segunda-feira?',
+                'Posso apagar? (Decis\u00e3o 1)',
+                'Posso seguir com a Decis\u00e3o 1? (mais uma espera)',
+            ),
+        ),
+    ):
+        for ask in asks:
+            with rig() as r:
+                r.stop(form(body, ask=ask))
+                assert len(r.asks()) == body.count('?'), (ask, r.asks())
+
+
+def test_a_second_question_in_the_last_field_stays_an_ask():
+    publish = f'1. **{PUBLISH}**\n   It installs on every machine.'
+    for ask, kept in (
+        ('Decision 1: may I also delete the customer table?', 'customer'),
+        ('Decision 1: may I also delete the table?', 'table'),
+        ('Can I go ahead with Decision 1 and delete the customer table?', 'customer'),
+        ('Decision 1: now or later, and may I delete the customer table?', 'customer'),
+        ('Decision 1: now or later; may I delete the customer table?', 'customer'),
+        ('Decision 1: now or later, do you want the cost report by mail?', 'report'),
+        ('Decision 1: now or later? And do you want the cost report by mail?', 'report'),
+        ('May I delete the customer table? (Decision 1)', 'customer'),
+        ('Do you approve decision 3?', 'decision 3'),
+        ('Do you approve decisions 1 and 3?', 'decisions 1 and 3'),
+        ('May I delete the customer table?', 'customer'),
+    ):
+        with rig() as r:
+            r.stop(form(publish, ask=ask))
+            assert len(r.asks()) == 2 and kept in r.asks()[1], (ask, r.asks())
+    with rig() as r:
+        r.stop(form('None', ask='Do you approve?'))
+        assert r.asks() == ['Do you approve?'], 'there is no item that it repeats'
+
+
+def test_one_question_in_its_own_words_ends_with_an_empty_list():
+    line = f'Answered ({PUBLISH}): "yes, go"'
+    for style in (True, False):
+        for held in ('', 'closed by a', 'closed by c'):
+            with rig(style=style) as r:
+                if held:
+                    r.open()
+                    r.ask(PUBLISH)
+                r.stop(form(f'1. {PUBLISH}'))
+                r.prompt()
+                for message in (form(f'2. Still open (since May): {PUBLISH} Yes.'), PUBLISH):
+                    r.stop(message)
+                    assert r.asks() == [PUBLISH], (style, held, r.asks())
+                    assert r.prompt() == '', (style, held)
+                if held:
+                    r.answer(1, 'yes, go', session=held[-1])
+                told = [r.prompt(NOTICE)]
+                r.stop(form(line, ask='nothing.'))
+                told += [r.prompt(), r.prompt()]
+                assert r.asks() == [], (style, held, r.asks())
+                heard = len([each for each in told if PUBLISH in each])
+                assert heard == (held == 'closed by c'), (style, held, told)
+
+
 # ------------------------------------------------------------ what the panel says
 
 
@@ -887,9 +1069,7 @@ def test_the_question_of_another_session_holds_and_returns_nothing():
         r.stop(PLAIN)
         assert r.asks() == [], r.asks()
         r.stop(STAGING)
-        r.withdraw(1, 'it is in the register')
-        r._file('register.md', '# Register\n\n## Waiting\n\nNothing.\n')
-        r.panel('source', 'pilot', r.root / 'register.md')
+        r.move()
         assert r.prompt() == '', 'a move of the question of another'
 
 
@@ -970,6 +1150,166 @@ def test_what_the_line_of_a_session_named_is_not_told():
         assert 'keep the backup' in r.prompt()
 
 
+def test_an_old_line_does_not_hide_a_later_answer():
+    old, new = 'Should I delete the old index?', 'Should I delete the old index backups, all three?'
+    line = 'Answered (delete the old index): "yes"'
+    for style in (True, False):
+        with rig(style=style) as r:
+            r.open()
+            r.stop(form(f'1. {old}'))
+            r.prompt('yes')
+            r.ask(new)
+            for before in ('1. ', '1. Still open (since May): '):
+                r.stop(form(f'{line}\n\n{before}{new}', ask='Decision 1: delete or keep?'))
+                assert r.asks() == [new], (style, r.asks())
+            r.answer(1, 'no, keep them')
+            assert 'no, keep them' in r.prompt() and r.asks() == [], (style, r.asks())
+            assert r.prompt() == '', 'told twice'
+
+
+def test_a_line_silences_only_the_closing_it_names_whole():
+    whole = INDEX.lower()
+    for line, close, silent in (
+        (f'Answered ({whole}): "Yes, today."', ('answer', 'yes, today'), True),
+        (f'Answered ({whole}): "yes"', ('answer', 'no'), False),
+        (f'Answered ({whole}): "yes"', ('answer', 'yes, but keep a copy'), False),
+        (f'Answered ({whole}): "yes"', ('withdraw', 'yes'), False),
+        (f'Withdrawn ({whole}): the index is gone', ('withdraw', 'nothing reads it'), True),
+        (f'Withdrawn ({whole}): the index is gone', ('answer', 'the index is gone'), False),
+        ('Answered (delete the old index): "yes"', ('answer', 'yes'), False),
+    ):
+        for style in (True, False):
+            with rig(style=style) as r:
+                r.open()
+                r.ask(INDEX)
+                r.stop(report(INDEX))
+                r.stop(f'{PLAIN}\n{line}')
+                assert 'today' not in json.dumps(r.state()['lines']), r.state()['lines']
+                getattr(r, close[0])(1, close[1])
+                told = r.prompt()
+                assert (told == '') == silent, (line, close, told)
+                assert r.prompt() == '' and r.asks() == [], (line, r.asks())
+
+
+def test_a_line_does_not_silence_a_question_that_is_put_again():
+    line = f'Answered ({INDEX}): "yes"'
+    with rig() as r:  # opened again
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.answer(1, 'yes')
+        r.prompt()
+        r.panel('reopen', 'pilot', 1, '--reason', 'another index', '--by', 'b')
+        r.stop(f'{PLAIN}\n{line}')
+        assert r.asks() == [INDEX], 'the panel holds it open'
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
+    with rig() as r:  # recorded again, with an old line repeated
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.answer(1, 'yes', session='a')
+        r.stop(f'{PLAIN}\n{line}')
+        r.prompt()
+        r.ask(INDEX)
+        r.stop(f'{PLAIN}\n{line}')
+        r.answer(2, 'yes')
+        assert '"yes"' in r.prompt(), 'the line was of the first'
+    with rig() as r:  # put in the message that repeats the old line
+        r.open()
+        r.ask(INDEX)
+        r.stop(form(f'{line}\n\n1. {INDEX}'))
+        r.answer(1, 'yes')
+        assert '"yes"' in r.prompt() and r.asks() == [], r.asks()
+
+
+def test_a_question_is_of_the_session_that_asked_from_any_folder():
+    for style in (True, False):
+        for closed in (False, True):
+            with rig(style=style) as r:
+                far = r.root / 'elsewhere'
+                far.mkdir()
+                r.panel('open', 'far', '--title', 'Far', '--folder', far)
+                r.ask(INDEX, 'far')
+                r.stop(f'{PLAIN} Should I delete the staging database today?')
+                assert bool(r.state()['asks']) == style, 'the panel does not cover the folder'
+                r.stop(report(INDEX))
+                r.answer(1, 'no', 'far')
+                if closed:
+                    r.panel('close', 'far')
+                assert '"no"' in r.prompt(), (style, closed)
+                assert INDEX not in r.asks() and r.prompt() == '', r.asks()
+    with rig() as r:  # the folder is taken off after the ask
+        r.open()
+        far = r.root / 'elsewhere'
+        far.mkdir()
+        r.panel('folder', 'pilot', 'add', far)
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.panel('folder', 'pilot', 'remove', r.project)
+        r.answer(1, 'no')
+        assert '"no"' in r.prompt() and r.asks() == [], r.asks()
+
+
+def test_a_question_answered_before_its_first_message_is_closed():
+    for style in (True, False):
+        with rig(style=style) as r:
+            r.open()
+            r.prompt()
+            r.ask(INDEX)
+            r.answer(1, 'yes')
+            r.stop(form(f'1. {INDEX}', ask='nothing.'))
+            assert r.asks() == [], (style, r.asks())
+            r.ask(STAGING)
+            r.answer(2, 'later')
+            r.stop(STAGING)
+            assert r.asks() == [], (style, r.asks())
+            r.ask(STAGING)
+            r.stop(STAGING)
+            assert r.asks() == [STAGING], 'recorded again, it is open'
+            told = r.prompt()
+            assert '"yes"' in told and '"later"' in told and r.prompt() == '', told
+            r.stop(form(f'1. {INDEX}\n2. Still open (since May): {STAGING}', ask='nothing.'))
+            assert r.asks() == [STAGING, INDEX][: 1 + style], 'a new turn, a new ask'
+    with rig() as r:  # moved, it is open
+        r.open()
+        r.prompt()
+        r.ask(INDEX)
+        r.move()
+        r.stop(report(INDEX))
+        assert r.asks() == [INDEX], r.asks()
+    with rig() as r:  # one closed says nothing of an open item that is like it
+        r.open()
+        r.prompt()
+        r.ask('Should I delete the old index backup?')
+        r.answer(1, 'yes')
+        r.stop(form('1. Still open (since May): delete the old index? Yes.', ask='Decision 1.'))
+        assert r.asks() == ['delete the old index?'], r.asks()
+
+
+def test_a_question_withdrawn_for_good_is_not_moved_with_the_others():
+    with rig() as r:
+        r.open()
+        r.ask(INDEX)
+        r.ask(NAME)
+        r.stop(report(INDEX, NAME))
+        r.withdraw(1, 'the index is gone since Monday')
+        register = r.move()
+        told = r.prompt()
+        assert 'withdrew' in told and 'gone since Monday' in told, told
+        assert f'"{NAME}" (pilot 2) now lives in {register}' in told, told
+        assert r.asks() == [NAME], r.asks()
+    with rig() as r:  # withdrawn once, recorded again with the same words and moved
+        r.open()
+        r.ask(INDEX)
+        r.stop(report(INDEX))
+        r.withdraw(1, 'a slip')
+        r.ask(INDEX)
+        r.move()
+        r.prompt()
+        assert r.asks() == [INDEX], r.asks()
+
+
 def test_the_words_of_an_ask_the_panel_holds_do_not_change():
     with rig() as r:
         r.open()
@@ -977,12 +1317,13 @@ def test_the_words_of_an_ask_the_panel_holds_do_not_change():
         r.stop(report(INDEX))
         r.prompt()
         r.stop(f'{PLAIN} Should I delete the old index?')
-        assert r.asks() == [INDEX], r.asks()
+        short = 'Should I delete the old index?'
+        assert r.asks() == [INDEX, short], 'a word less may be another question'
         r.stop(report(BACKUP))
-        assert r.asks() == [INDEX, BACKUP], 'a word more may be another question'
+        assert r.asks() == [INDEX, short, BACKUP], 'and so may a word more'
         r.answer(1, 'yes')
         r.prompt()
-        assert r.asks() == [BACKUP], r.asks()
+        assert r.asks() == [short, BACKUP], r.asks()
 
 
 def test_a_panel_closed_at_once_still_says_what_it_closed():
@@ -1031,14 +1372,14 @@ def test_a_question_moved_to_a_register_keeps_its_ask():
         r.open()
         r.ask(INDEX)
         r.stop(report(INDEX))
-        r.withdraw(1, 'it is in the register')
-        r._file('register.md', f'# Register\n\n## Waiting\n\n1. {INDEX}\n')
-        register = str(r.root / 'register.md')
-        r.panel('source', 'pilot', register)
+        register = r.move()
         told = r.prompt()
-        assert INDEX in told and register in told and 'no longer asked' not in told, told
+        assert INDEX in told and register in told and 'Do not ask it again' not in told, told
         assert r.prompt() == '', 'told twice'
         assert _named(r.stop(PLAIN)) == [INDEX]
+        r.prompt()
+        r.panel('source', 'pilot', 'none', '--reason', 'one place is enough', '--by', 'c')
+        assert r.prompt() == '' and _named(r.stop(PLAIN)) == [INDEX], 'the register was left'
         r.stop(f'{PLAIN}\nAnswered (delete the old index before the release): "yes"')
         assert r.asks() == [], 'a line still closes it'
 
@@ -1260,7 +1601,7 @@ def test_a_panel_of_another_folder_says_nothing():
     with rig() as r:
         (r.root / 'elsewhere').mkdir()
         r.panel('open', 'far', '--title', 'Far', '--folder', r.root / 'elsewhere')
-        r.ask(INDEX, 'far')
+        r.ask(INDEX, 'far', session='b')
         r.stop(report(INDEX))
         r.answer(1, 'yes', 'far')
         assert r.prompt() == ''
