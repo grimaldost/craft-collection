@@ -105,7 +105,7 @@ The behaviour each section keeps when a part is missing. No row may fail in sile
 
 | Missing | What happens |
 |---|---|
-| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one, the field check names no fault, and the pending-asks gate reads a message as 0.34.0 did. Both READMEs give the exact setting in their first mention of the forms |
+| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one, the field check names no fault, and the pending-asks gate reads a message as 0.34.0 did but for the differences that §3 names. Both READMEs give the exact setting in their first mention of the forms |
 | A tool that sends a page to a private link | The page and the report are local files. The message ends with the panel's path instead of a link |
 | Settings that allow sending | The same: sending is off by default, whatever tools exist |
 | keel, or a register in use | The panel keeps the questions itself |
@@ -167,14 +167,18 @@ other message has any. Before this last rule was turned on, 50 different message
 local folder of sessions that had used the labels: all 50 were replies or reports to the reader without the
 fields.
 
-**Decisions.** `numbered_decisions(text, settings)` returns the numbered items of the second field that are
-new decisions: for each, its title, which is the text up to its first question mark without the number and
-the bold, or its first sentence when it has none. An item that starts with one of the three exact lines of
-the gate (`Still open`, `Answered`, `Withdrawn`, in either language) is not a new decision, and neither is
-one that only says there is none (`None`, `Nothing`, `Nenhuma`, `Nada`, with whatever follows but a
-question). `open_items(text, settings)` returns the items that open with `Still open`: for each, its number
-and the ask it names. `unnumbered(text)` is a question without the `Decision N:` or `Decisão N:` it may open
-with; the panel stores a question so, and the hook compares two so.
+**Decisions.** `numbered_decisions(text, settings)` returns the numbered items of the second field that are new
+decisions: for each, its title, which is the text up to its first question mark without the number and the bold,
+or its first sentence when it has none. An item that starts with one of the three exact lines of the gate
+(`Still open`, `Answered`, `Withdrawn`, in either language) is not a new decision, and neither is one that only
+says there is none (`None`, `Nothing`, `Nenhuma`, `Nada`, with whatever follows but a question).
+`open_items(text, settings)` returns the items that open with `Still open`: for each, its number and the ask it
+names. In a numbered item of this field the open line is read however a model writes it: `Open since <date>`,
+`Still open since <date>`, `Aberta desde <date>`, `Ainda em aberto`, with the date in parentheses or not, in
+bold or not, closed by a colon or a period. Without a date after it, the word opens a question like any other.
+`unnumbered(text)` is a question without the `Decision N:` or `Decisão N:` it may open with; the panel stores a
+question so. `same_question(a, b)` says whether two are word for word the same, by the rule of §3, for the panel
+and for the hook.
 
 **Acceptance criterion:** `test_report_form.py` covers each fault, a message without fields, meeting notes with
 two labels with and without the style selected, renamed fields, a label inside a quotation, inside code and
@@ -381,15 +385,23 @@ this style or a panel covers the folder.
   since is read too. The words are given on one line, cut at 400 characters with the page named. A session that
   closed the question itself is not told, and neither is one whose message, written after the closing, already
   says it: the question word for word, closed in the same way, with the same words or reason. A line written
-  before the closing says nothing of it, and nothing of a line is kept; any difference, and a question that was
-  opened again, is told: a second notice costs a line, and a no that is not heard costs a decision;
-- each question that this session has also put, word for word, and that the panel recorded from another: once,
-  that a question with the same words, put by whom and on which panel, was answered or withdrawn, and that this
-  session's own is still open. The reader's words are not given and nothing is to be done with them: a yes given
-  to one session is not one for another, however equal the question. Word for word is every word in the same
-  order as the reader sees them, whatever the case, the bold, the marks of code or of a link, the form of the
-  quotation marks, the punctuation around it and the `Decision N:` before it. One word apart, it is another
-  question, and nothing is said;
+  before the closing says nothing of it, and neither does one that this session had already written for that
+  question before: it may be the old line, repeated. Of a line only the words of the question are kept, never
+  the reader's. Any difference, and a question that was opened again, is told: a second notice costs a line, and
+  a no that is not heard costs a decision;
+- each question of this session whose closing it had heard of, or made itself, and that another session opened
+  again: once, by whom, the reason, and that the earlier closing is not to be acted on;
+- each question whose words this session has also put, word for word, and that the panel recorded from another
+  or from nobody: once, that it was answered or withdrawn, put by whom and on which panel, and both things that
+  may follow: a message that only repeated it leaves its line out from now on, and one that asked about another
+  thing in the same words has its question still open. The hook does not know which of the two it was and does
+  not say. The reader's words are not given and nothing is to be done with them: a yes given to one session is
+  not one for another, however equal the question. Word for word is every word in the same order as the reader
+  sees them. Case, accents, the marks of Markdown, the punctuation of a sentence, a symbol before the first word
+  and the `Decision N:` before it do not count; another sign does, since `C++` is not `C#`. Two that carry links
+  to different addresses are two questions, and one with a link is the same as without it. One function of
+  `report_form.py` decides this for the hook and for the panel. One word apart, it is another question, and
+  nothing is said;
 - at an owner-typed prompt after more than `away_hours`, and only when the harness settings select this style,
   that the reader is back after that long: the next message first answers what they just wrote and then gives
   the program state, or only answers when no work is under way and no decision is open.
@@ -397,21 +409,24 @@ this style or a panel covers the folder.
 With nothing to say it prints nothing. `observe` silences only the faults; `off` and `0` silence all three.
 
 **At session start** (all four sources) `panel.py session-start` prints, only when there is something to say: a
-problem in the settings file; the settings that differ from the defaults, the labels first; and each open panel
-that covers the session's folder, with its title, path, link and number of open questions, to be used and linked
-only by a session that works on that program. It stops at 600 characters, in that order, and says what it left
-out. A panel whose `panel.json` is lost or cannot be read is named here, for a session that works on it to tell
-the reader. `SESSION_WORKFLOW_REPORT_FORM=0` turns this arm off too.
+problem in the settings file, with what the key accepts and that the reader has to be told; the settings that
+differ from the defaults, the labels first; and each open panel that covers the session's folder, with its
+title, path, link and number of open questions, to be used and linked only by a session that works on that
+program. It stops at 600 characters, in that order, and says what it left out. A panel whose `panel.json` is
+lost or cannot be read is named here, for a session that works on it to tell the reader.
+`SESSION_WORKFLOW_REPORT_FORM=0` turns this arm off too.
 
 **The pending-asks gate.** Three changes, all in what counts as an ask and when it leaves:
 
 - When the harness settings select this style and the message has the form, each numbered new decision of the
-  second field is one ask, whatever words it uses, with the lines that explain it. Everything else, in that
-  field too, is read as today: an ask beside the list, before it or under another heading is kept. A sentence of
-  the last field that only repeats a numbered item, a new decision or one still open, by `Decision N`, `Decisão
-  N` anywhere in it, several of them at once, or its text word for word, is no ask of its own, and neither is
-  one that only asks for a yes; when there is no item N, or the sentence holds another ask, it is read as today.
-  It holds another when a word that the items lack follows an "and", or when it has two such words and puts no
+  second field is one ask, whatever words it uses, with the lines that explain it. When that field has a
+  numbered item, new or still open, or opens by saying that there is none, its lines without a number put no ask
+  of this session: that is where the style names what waits in another session. The three exact lines count
+  there too. With neither, the field is read as today, and so is everything outside it. A sentence of the last
+  field that only repeats a numbered item, a new decision or one still open, by `Decision N`, `Decisão N`
+  anywhere in it, several of them at once, or its text word for word, is no ask of its own, and neither is one
+  that only asks for a yes; when there is no item N, or the sentence holds another ask, it is read as today. It
+  holds another when a word that the items lack follows an "and", or when it has two such words and puts no
   alternative with "or": the choice in a few words is what the style asks for. In a doubt it holds one: a false
   ask costs a line, a lost one costs a decision. An open item that names no ask on the list puts its own there,
   so that none is lost. A numbered new decision is an ask already on the list only word for word: the longer
@@ -420,21 +435,24 @@ the reader. `SESSION_WORKFLOW_REPORT_FORM=0` turns this arm off too.
 - An ask of this session that a panel also holds, recorded from this session and word for word, is open or
   closed as the panel says; any other question says nothing of it, however close, and neither does one with the
   same words from another session. A panel closed since still says what it closed. A closing in the panel takes
-  off only asks recorded before it, or put in a message that the session was writing when it came: one closed
-  since the last prompt, whoever wrote that prompt. Put after that, the same words are a new ask. A question
-  moved to a register is not closed: the ask stays, also when the panel leaves the register later, and the
-  session is told where the question lives. One withdrawn is withdrawn, whatever the panel shows afterwards.
-  Times are compared as instants. While the panel holds the ask open, its words on the list do not change, a
-  closing line in a message does not take it off, the event says so, and the advice names `answer` and
+  off only asks recorded before it, or put in a message that the session was writing when it came: one closed by
+  another session since the last prompt, whoever wrote that prompt. Put after that, the same words are a new
+  ask, and so are those of a question that this session closed itself and puts in its message, new or as still
+  open. A question moved to a register is not closed: the ask stays, also when the panel leaves the register
+  later, and the session is told where the question lives. One withdrawn is withdrawn, whatever the panel shows
+  afterwards. Times are compared as instants. While the panel holds the ask open, its words on the list do not
+  change, a closing line in a message does not take it off, the event says so, and the advice names `answer` and
   `withdraw` for it instead of the closing lines. A question opened again returns its ask to the list, also one
   that was closed before its ask was ever listed.
 - After `away_hours` without an owner-typed prompt every ask is owed a line again. That each is owed in full
   goes away, because the program state explains at most `full_decisions` of them when a panel holds the
   others.
 
-With the style or without it, two losses of 0.34.0 also go: an ask that a message carries word for word is not
-replaced by a longer one of the same message, and a closing line is of the question whose words it has, on the
-list, closed before or only on a panel, and does not fall on another ask that holds them.
+With the style or without it, five things differ from 0.34.0. Two losses go: an ask that a message carries word
+for word is not replaced by a longer one of the same message, and a closing line is of the question whose words
+it has, on the list, closed before or only on a panel, and does not fall on another ask that holds them. A
+shortened closing line that fits a closed question and an open one alike closes neither. One question under two
+numbers, or in two spellings, is one ask. And after a day away each ask is owed a line, not its full text.
 
 A ledger written by 0.34.0 is read as it is.
 
@@ -656,54 +674,62 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps. AM-14, from a first day played by a reader who had only the plugin: a closing line took the words of Ask, which name no question of the list, a report without one of its sections had a gap in the numbers of its headings, and what the message that delivers a report holds was not said. AM-15 and AM-16, from a reader who tried to break the corrected text: an old closing line hid a later no from the session that had asked, a question asked from another folder was never answered, a decision was lost under a longer one, a choice written in Ask came back as a second question, and the move to a register or away from it lost questions in three ways. AM-17, from a last reader: an old closing line still hid an answer or fell on another ask, a question asked again in a session that nobody types in was not listed, a name in code marks kept an answered ask open, and the questions grouped under a heading of a register were left without a word.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says. AM-6, from a reader who compared the style with 0.34.0 and with the design: which three are explained, what failed, the path of a document, the veto, and whose waiting decisions are listed. AM-7, from the review of §3: asks beside a numbered list were lost, an answer in a panel closed at once never arrived, an answer to a narrower question closed a broader one, and sessions without the style were touched. AM-8, from a live register page: where to answer and whether an answer was carried out, which the approved prototype shows in the row of each decision, stood far from it, and a part written in both places had two headings. AM-9, found by a second look at the corrected checks: a question was taken for another that differed in a short word, such as US and EU or before and after, so an answer closed an ask it was not for. AM-10 to AM-13, from three readers and two blind judges before the install. AM-10: two sessions that had put the same question both received the reader's yes and the order to act, so an answer now goes only to the session that asked; and the last field came back as a second ask. AM-11: a long report without any label passed in silence, which is what the reader had complained of. AM-12: the page stayed behind what the commands recorded, a panel closed or opened on the wrong folder had no way back, and every failure to write gave the same advice. AM-13: a number of one message was read as that of another, an old decision lost its reason, and the list of what the reader loses had gaps. AM-14, from a first day played by a reader who had only the plugin: a closing line took the words of Ask, which name no question of the list, a report without one of its sections had a gap in the numbers of its headings, and what the message that delivers a report holds was not said. AM-15 and AM-16, from a reader who tried to break the corrected text: an old closing line hid a later no from the session that had asked, a question asked from another folder was never answered, a decision was lost under a longer one, a choice written in Ask came back as a second question, and the move to a register or away from it lost questions in three ways. AM-17, from a last reader: an old closing line still hid an answer or fell on another ask, a question asked again in a session that nobody types in was not listed, a name in code marks kept an answered ask open, and the questions grouped under a heading of a register were left without a word. AM-18 to AM-25, from two last readers: what waits in another session was taken for an ask of this one, and a notice then said so; a session was not told that an answer it had heard was undone; a question that a session closed and put again in one message was lost; an old closing line, repeated, still hid an equal new answer; two links to different addresses were one question while other spellings of one question were two; an open line written another way was a new ask; and a setting with a problem did not say what it takes.
 
 ### Fold ledger
 
 | Finding | Target section | artifact:line | Confirmed |
 |---|---|---|---|
-| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:254` | yes |
+| FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:502` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:377` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:363` | yes |
-| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:520` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:381` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
+| FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
-| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:207` | yes |
-| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:272` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:595` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:442` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:625` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
+| FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
+| FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:613` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:460` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:643` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:358` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:378` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
-| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:186` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:519` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:340` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:427` | yes |
-| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:219` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:397` | yes |
-| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:226` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:613` | yes |
-| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:300` | yes |
-| AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:260` | yes |
-| AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:202` | yes |
-| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:301` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:553` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:524` | yes |
-| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
-| AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:289` | yes |
-| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
-| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:380` | yes |
+| FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:537` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:344` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:443` | yes |
+| FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
+| FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:631` | yes |
+| AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
+| AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
+| AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
+| AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:571` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:542` | yes |
+| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
+| AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
+| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
+| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
-| AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:213` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:513` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:519` | yes |
-| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
-| AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:228` | yes |
-| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
+| AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:531` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:537` | yes |
+| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
+| AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
+| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
+| AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:423` | yes |
+| AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:397` | yes |
+| AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
+| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:440` | yes |
+| AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
+| AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
+| AM-24 | §1 | `docs/specs/2026-12-27-reader-reports.md:176` | yes |
+| AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:412` | yes |
