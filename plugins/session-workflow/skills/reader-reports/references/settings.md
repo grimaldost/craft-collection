@@ -15,7 +15,7 @@ inside `panel`.
 | `limits.new_decision` | `700` | characters of each new decision |
 | `limits.open_decision` | `200` | characters of each decision still open |
 | `full_decisions` | `3` | how many new decisions a message explains in full when a panel holds the others |
-| `away_hours` | `24` | after how many hours without the reader the next message is the program state |
+| `away_hours` | `24` | after how many hours without the reader a message of theirs is first answered and then followed by the program state, and each open decision is owed a line again |
 | `closing_report` | `"series"` | `"series"`: a closing report when a series ends, a study is delivered or it is asked for; `"asked"`: only when asked for |
 | `check` | `"on"` | the check of the four fields: `"on"`, which tells the faults of a message to a session whose reader chose the style; `"observe"`, which records them and says nothing; or `"off"` |
 | `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels, as an absolute path; `~` is your home folder |
@@ -28,19 +28,21 @@ four fields from one that needed none.
 `SESSION_WORKFLOW_REPORT_FORM` takes `on`, `observe` or `0` and wins over `check`; another
 value is ignored.
 
-An unknown key, a value of the wrong type or outside the listed ones, `fields` that is not
-four different non-blank labels, a `panel.root` that depends on the folder a command runs in, and
-a file that is not JSON are each a problem with the key or the file named. That key keeps its
-default and the others still count. A file that `$READER_REPORTS_FILE` names and that does not
-exist is a problem too. `$XDG_DATA_HOME` is read only when it is an absolute path.
+An unknown key, a value of the wrong type or outside the listed ones, `fields` that is not four
+different non-blank labels, a `panel.root` that depends on the folder a command runs in, and a file
+that is not JSON are each a problem, told at the start of a session with the key or the file and
+what the key takes. That key keeps its default and the others still count. A file that
+`$READER_REPORTS_FILE` names and that does not exist is a problem too. `$XDG_DATA_HOME` is read only
+when it is an absolute path.
 
 Another `panel.root` moves no panel: the ones that exist stay where they are, and are found
 again when it points back or when their folders are moved there.
 
 The style decides what a session hears. Without it, faults are recorded and not told, nothing is
 said when the reader comes back, and the pending-asks gate reads a message as it did before the
-fields. What a panel closed is told either way, unless `check` is `"off"`. Whether the style is
-selected is read from the harness settings and not from this file: `outputStyle` is `step-digest` or
+fields, but for the five differences that the changelog of 0.35.0 names. What a panel closed or
+opened again is told either way, unless `check` is `"off"`. Whether the style is selected is read
+from the harness settings and not from this file: `outputStyle` is `step-digest` or
 `session-workflow:step-digest` in the first of the project's `settings.local.json`, the project's
 `settings.json` and the user's `settings.json` that has the key.
 

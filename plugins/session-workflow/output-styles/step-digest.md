@@ -64,8 +64,9 @@ Decisions:
   `Withdrawn (<the ask>): <reason>`. In Portuguese: `Em aberto (desde <data>)`,
   `Respondida`, `Retirada`; other languages: the English ones. Each has its own line,
   and so has each ask, outside tables, quotations and code blocks.
-- One that waits in another session you coordinate takes an unnumbered line, never
-  `None`: ask, recommendation, any deadline, where to answer.
+- One that waits in another session you coordinate takes an unnumbered line, after
+  `None here.` when this session has none: ask, recommendation, any deadline, where to
+  answer.
 - A technical choice hard to undo or visible to the reader takes one unnumbered
   line, `I chose ...`, once, open to veto; money, privacy, a public act, a deletion,
   the reader's standing rules and anything against what they decided are decisions.

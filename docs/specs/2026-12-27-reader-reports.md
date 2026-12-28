@@ -542,8 +542,9 @@ the reader. It holds this table, word for word:
 - With a panel, at most three new decisions are explained in one message, the first three in the order
   above. Each other one is written in full on the panel first, and then takes a line with its
   recommendation. Without a panel all of them are explained.
-- A decision that waits in another session which this one coordinates takes one line, without a number: the
-  ask, the recommendation, any deadline and where to answer. `None` is not written while one waits.
+- A decision that waits in another session which this one coordinates takes one line, without a number: the ask,
+  the recommendation, any deadline and where to answer. When this session has none of its own, `None here.`
+  comes before it, never `None` alone: the gate of §3 reads the two together.
 - A decision whose yes installs, publishes, deletes, takes away or moves something says so in the decision
   itself, in its one line too.
 - A technical choice that is hard to undo or visible to the reader takes one line without a number, `I chose
@@ -581,11 +582,12 @@ after a day away, now at most three when a panel holds the others; the numbers a
 message when a pull request or a report holds them; the fixed question forms (`Should I ...?`); a next-step box
 as the only place of the final question, which Ask now repeats; the lines of the open decisions as the end of
 the message, which now stand in Decisions; a direct answer of any length without fields, now only up to 400
-characters and only while no decision is open; a closing report for a series only when asked, which now always
-comes; a closing report when a program closes, since each of its series has its own; and the program state when
-a series closes, which that report replaces. A reviewer who did not write the style compares it with the 0.34.0
-text sentence by sentence, and any other sentence that lost its rule is either put back or added to this list
-and to the maintainer's.
+characters and only while no decision is open; an explanation of any length, now up to 2,000 characters with the
+rest in a document; the program state while the reader is away for more than a day, now only once they are back
+and write; a closing report for a series only when asked, which now always comes; a closing report when a
+program closes, since each of its series has its own; and the program state when a series closes, which that
+report replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence,
+and any other sentence that lost its rule is either put back or added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
 paragraph and "Optional output style"), the plugin README ("Output style", placed before the list of
@@ -690,10 +692,10 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:613` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:615` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:460` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:643` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:645` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
@@ -707,12 +709,12 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:631` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:633` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:571` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:572` | yes |
 | AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:542` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |

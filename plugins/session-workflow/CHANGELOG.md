@@ -56,66 +56,82 @@ tagged.
   reader sees to list it apart before approval, and the closing block's artifacts name the
   report and the panel. Nothing was taken out; two sentences of the `reader-reports` skill were
   shortened without losing a rule.
-- **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a stop
-  it stores what a report got wrong (a field missing, repeated or out of order, or the panel's page
-  left out after an earlier message gave it) and prints nothing; the next prompt tells it once to a
-  session whose reader chose the style, and says when that reader is back after `away_hours`:
-  answer first what they wrote, then give the state of the work. Without the style nothing is said
-  about fields. In every session the prompt also tells once each question of its own that a panel
-  closed since, with the reader's words or the reason. A question is of the session that ran
-  `panel.py ask`, by `CLAUDE_CODE_SESSION_ID`; another session that had asked the same words is
-  told that a question like its own was closed, without the words, and its own stays open. This
-  check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the faults and `=0` all
-  of it. A new SessionStart entry, `panel.py session-start`, says in at most 600 characters what is
-  wrong in the settings file, which settings differ from the defaults, which panels are lost and
-  which open panels cover the folder, for a session that works on that program; the same `=0` turns
-  it off. In the pending-asks gate, which still only observes by default, a message without the
-  style is read as in 0.34.0. With it, each numbered new decision of the second field is an ask
-  whatever its words, and the asks around the list are kept. The last field repeats a decision of
-  the same message, new or still open, and adds none. An ask that the session also put on a panel,
-  word for word, is open or closed as the panel says, and a panel is still followed
-  when it is closed. Taken out: after more than a day without the reader the gate no longer asks
-  for every open decision in full. Each is owed a line again, and the hours are the setting
-  `away_hours`.
+- **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a
+  stop it stores what a report got wrong (a field missing, repeated or out of order, or the
+  panel's page left out after an earlier message gave it) and prints nothing; the next prompt
+  tells it once to a session whose reader chose the style, and says when that reader is back
+  after `away_hours`: answer first what they wrote, then give the state of the work. Without the
+  style nothing is said about fields. In every session the prompt also tells once each question
+  of its own that a panel closed since, with the reader's words or the reason. A question is of
+  the session that ran `panel.py ask`, by `CLAUDE_CODE_SESSION_ID`; another session whose
+  messages had the same words is told that the question was closed, without the reader's words,
+  that a line which only repeated it goes, and that a question about some other thing is still
+  open. A question whose answer the session had heard, and that another session opened again, is
+  told too. This check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the
+  faults and `=0` all of it. A new SessionStart entry, `panel.py session-start`, says in at most
+  600 characters what is wrong in the settings file and what the key takes, which settings
+  differ from the defaults, which panels are lost and which open panels cover the folder, for a
+  session that works on that program; the same `=0` turns it off. In the pending-asks gate,
+  which still only observes by default, a message without the style is read as in 0.34.0 but for
+  the five differences named under Fixed and here. With it, each numbered new decision of the
+  second field is an ask whatever its words, and the open line of a numbered item is also read
+  as `Open since <date>:` or `Aberta desde <date>:`. When that field has a numbered item or
+  opens by saying that there is none, its lines without a number put no ask, since that is where
+  a question of another session is named; every other ask of the message is kept. The last field
+  repeats a decision of the same message, new or still open, and adds none. An ask that the
+  session also put on a panel, word for word, is open or closed as the panel says, and a panel
+  is still followed when it is closed. Taken out: after more than a day without the reader the
+  gate no longer asks for every open decision in full. Each is owed a line again, and the hours
+  are the setting `away_hours`.
 
 ### Changed
 
 - **`step-digest` has the four labelled fields again.** Every report to the reader has Outcome,
   Decisions, Next and Ask, in bold and in that order, with those four labels in English and all
-  else in the reader's language. Outcome says what was tested, what failed and what is not done or
-  not verified. The forms are a turn reply (900 characters), a notice (400), an explanation, which
-  is any answer of more than 400 characters (2,000), the program state (1,200), the closing report,
-  the panel and the hand-back; the limits leave the decisions out. Decisions is a numbered list. A
-  new one is explained once, with two to four sentences of context, and later takes one line of up
-  to 200 characters, which was about 160; with a panel a message explains the first three, and the
-  others are written in full on the panel first. A number holds only in its message, and an answer
-  by number alone is read by the last one the reader received. A numbered decision brings Ask,
-  which puts the choice in a few words and says how many others wait, and gives fields to an answer
-  of any length. A decision that waits in another session takes an unnumbered line, only from the
-  session that coordinates that one. A decision whose yes installs, publishes, deletes, takes away
-  or moves something says so, in its one line too. `I chose ...` is one unnumbered line that the
+  else in the reader's language. Outcome says what was tested, what failed and what is not done
+  or not verified. The forms are a turn reply (900 characters), a notice (400), an explanation,
+  which is any answer of more than 400 characters (2,000), the program state (1,200), the
+  closing report, the panel and the hand-back; the limits leave the decisions out. Decisions is
+  a numbered list. A new one is explained once, with two to four sentences of context, and later
+  takes one line of up to 200 characters, which was about 160; with a panel a message explains
+  the first three, and the others are written in full on the panel first. A number holds only in
+  its message, and an answer by number alone is read by the last one the reader received. A
+  numbered decision brings Ask, which puts the choice in a few words and says how many others
+  wait, and gives fields to an answer of any length. A decision that waits in another session
+  takes an unnumbered line, after `None here.` when there is no other, only from the session
+  that coordinates that one. A decision whose yes installs, publishes, deletes, takes away or
+  moves something says so, in its one line too. `I chose ...` is one unnumbered line that the
   reader may veto, never used for money, privacy, a public act, a deletion, a standing rule or
   anything against what the reader had decided. What passes a limit goes to a document, given by
-  its path, or by a link when the settings allow one. The settings of `reader-reports` replace the
-  names and the numbers. The description changed with the style, which has 969 words, 675 before.
+  its path, or by a link when the settings allow one. The settings of `reader-reports` replace
+  the names and the numbers. The description changed with the style, which has 975 words, 675
+  before: 6050 characters without the file's header, 4124 before. The description of the new
+  skill adds 491 to what a session reads at its start.
 
   Taken away from 0.34.0: replies without labels; a direct answer of any length without a form,
-  now up to 400 characters, and with the four fields at any length while a decision is open; the
-  lines of the open decisions as the end of the message, now in its second field; the
-  700-character limit of a turn reply, now 900, and the 900 of a decision, now 700; every open
-  decision in full after a day away, now at most three when a panel holds the others; the
-  numbers and names of a check in the message when a pull request or a report holds them; the
-  fixed question forms (`Should I ...?`); a next-step box as the only place of the final
-  question, which Ask now repeats; the closing report of a series only when asked, which now
-  comes with each series; the closing report when a program closes, due now by its series, its
-  study or a request; and the program state when a series closes, which that report replaces.
+  now up to 400 characters, and with the four fields at any length while a decision is open; an
+  explanation of any length, now up to 2,000 characters with the rest in a document; the program
+  state while the reader is away for more than a day, which now comes when they are back and
+  write, after the answer to them; the lines of the open decisions as the end of the message,
+  now in its second field; the 700-character limit of a turn reply, now 900, and the 900 of a
+  decision, now 700; every open decision in full after a day away, now at most three when a
+  panel holds the others; the numbers and names of a check in the message when a pull request or
+  a report holds them; the fixed question forms (`Should I ...?`); a next-step box as the only
+  place of the final question, which Ask now repeats; the closing report of a series only when
+  asked, which now comes with each series; the closing report when a program closes, due now by
+  its series, its study or a request; and the program state when a series closes, which that
+  report replaces.
 
 ### Fixed
 
-- **Two ways an open ask left the list of the pending-asks gate**, with the style or without it. An
-  ask that a message carried word for word was replaced by a longer sentence of the same message
-  that held its words. A closing line repeated in a later message closed another ask that held its
-  words. Neither happens now.
+- **Two ways an open ask left the list of the pending-asks gate**, with the style or without it.
+  An ask that a message carried word for word was replaced by a longer sentence of the same
+  message that held its words. A closing line repeated in a later message closed another ask
+  that held its words. Neither happens now. Three smaller differences come with them, also
+  without the style: a short closing line that fits a similar question closed before as well as
+  an open one closes neither; one question put as `Decision 1` and later as `Decision 2`, or in
+  another spelling, is one ask, while two with links to different addresses stay two; and after
+  a day away each ask is owed a line, not its full text.
 
 ### Compatibility
 
