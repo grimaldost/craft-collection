@@ -1426,14 +1426,9 @@ def test_a_panel_moves_to_a_register_and_keeps_its_answers():
         assert str(register) in second['reason'] and second['closed_by'] == 'mover', second
         refused(2, 'ask', 'pilot', '--from', h.file('q.json', QUESTION), '--by', 'x')
         page, _ = rendered(h)
-        assert_in_order(
-            page,
-            '<li>MOVED-ONE?</li>',
-            '>What you already decided</h2>',
-            'KEPT-WORDS',
-            '<h3>Withdrawn, no need of you</h3>',
-            f'moved to {register}',
-        )
+        assert_in_order(page, '<li>MOVED-ONE?</li>', '>What you already decided</h2>', 'KEPT-WORDS')
+        assert page.count('MOVED-ONE?') == 1, 'the register has it already'
+        assert 'Withdrawn, no need of you' not in page
         assert 'What you already decided' not in not_shown(h, 'show', 'pilot')
         ok('source', 'pilot', 'none')
         assert h.panel()['source'] is None
@@ -1461,8 +1456,13 @@ def test_every_open_question_moves_in_one_step():
             refused(2, 'source', 'pilot', *wrong)
         assert [q['state'] for q in h.panel()['questions']] == ['open', 'open']
         os.environ['CLAUDE_CODE_SESSION_ID'] = 'mover'
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        err = refused(1, 'source', 'pilot', register, *by)
+        assert '- 2. TWO?\n' in err and 'ONE?' not in err, err
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+        write(register, '# R\n\n## Now\n\n- **one?**\n- TWO?\n')
         code, _, err = run('source', 'pilot', register, *by)
-        assert code == 0 and '2 in its words: TWO?' in err and 'ONE?' not in err, (code, err)
+        assert (code, err) == (0, ''), (code, err)
         for entry in h.panel()['questions']:
             assert entry['state'] == 'withdrawn' and entry['moved'] == str(register), entry
             assert entry['closed_session'] == 'mover' and entry['closed_at'], entry
@@ -1475,6 +1475,171 @@ def test_every_open_question_moves_in_one_step():
         assert first['history'][0]['moved'] == str(register), first
         ok('withdraw', 'pilot', 1, '--reason', 'gone', '--by', 'x')
         assert h.panel()['questions'][0]['moved'] is None
+
+
+def test_a_question_the_register_lacks_is_not_moved():
+    nothing = '## Esperam por voc\u00ea\n\nNada espera por voc\u00ea.\n'
+    for names, text, lacking in (
+        (('ONE?',), nothing, '- 1. ONE?\n'),
+        (('ONE?', 'TWO?'), '## Esperam por voc\u00ea\n\n- ONE?\n', '- 2. TWO?\n'),
+        (
+            ('ONE?', 'TWO?', 'THREE?'),
+            '## Esperam por voc\u00ea\n\n- TWO?\n',
+            '- 1. ONE?\n- 3. THREE?\n',
+        ),
+    ):
+        with home() as h:
+            h.open('pilot', '--lang', 'pt')
+            for name in names:
+                h.ask(name=name)
+            before = (h.root / 'pilot/panel.json').read_bytes()
+            register = write(h.project / 'r.md', f'{text}\n## Agora\n\nR-NOW\n')
+            err = refused(1, 'source', 'pilot', register, '--moved', '--by', 'x')
+            assert lacking in err, err
+            assert [name for name in names if name in err] == [n for n in names if n in lacking]
+            assert (h.root / 'pilot/panel.json').read_bytes() == before
+            for page in (written(h), rendered(h)[0]):
+                waiting = part(page, 'Esperam por voc\u00ea')
+                assert all(f'<h3>{name}</h3>' in waiting for name in names), waiting
+                assert 'R-NOW' not in page
+
+
+def test_a_moved_question_is_only_in_the_register_while_the_panel_shows_one():
+    waiting = '## Waiting for you\n\n- MOVED-ONE?\n'
+    with home() as h:
+        two_questions(h)
+        ok('withdraw', 'pilot', 2, '--reason', 'NO-LONGER-ASKED', '--by', 'x')
+        h.ask(name='MOVED-ONE?')
+        first = write(h.project / 'first.md', waiting)
+        ok('source', 'pilot', first, '--moved', '--by', 'x')
+        for register in (first, write(h.project / 'second.md', waiting)):
+            ok('source', 'pilot', register)
+            page, _ = rendered(h)
+            assert page.count('MOVED-ONE?') == 1, page.count('MOVED-ONE?')
+            assert '<li>MOVED-ONE?</li>' in part(page, 'Waiting for you')
+            assert 'moved to' not in page
+            assert_in_order(
+                part(page, 'What you already decided'),
+                'FIRST?',
+                'WORDS',
+                '<h3>Withdrawn, no need of you</h3>',
+                'SECOND?',
+                'NO-LONGER-ASKED',
+            )
+        ok('source', 'pilot', 'none', '--reason', 'one place is enough', '--by', 'x')
+        page, _ = rendered(h)
+        decided = part(page, 'What you already decided').split('Withdrawn, no need of you')[1]
+        assert_in_order(decided, 'MOVED-ONE?', f'moved to {first}', 'SECOND?', 'NO-LONGER-ASKED')
+
+
+def test_no_heading_is_left_empty_when_every_closed_question_moved():
+    with home() as h:
+        h.open()
+        h.ask(name='MOVED-ONE?')
+        register = write(h.project / 'r.md', '## Waiting for you\n\n- MOVED-ONE?\n')
+        ok('source', 'pilot', register, '--moved', '--by', 'x')
+        page, _ = rendered(h)
+        assert '<h3>Withdrawn, no need of you</h3>' not in page, 'nothing is under it'
+        assert '>What you already decided</h2>' not in page, 'nothing is under it'
+        with register.open('a', encoding='utf-8') as file:
+            file.write('\n## What you already decided\n\nR-DECIDED\n')
+        decided = part(rendered(h)[0], 'What you already decided')
+        assert 'R-DECIDED' in decided and '<h3>' not in decided, decided
+
+
+def test_an_item_of_a_moved_question_stays_on_the_page_without_it():
+    decided = '\n<!-- k:section decided -->\n## Decided\n\nR-DECIDED\n'
+    for more, heading in (('', 'What you already decided'), (decided, 'Decided')):
+        with home() as h:
+            h.open()
+            h.ask(name='MOVED-ONE?')
+            register = write(h.project / 'r.md', f'## Waiting for you\n\n- MOVED-ONE?\n{more}')
+            ok('source', 'pilot', register, '--moved', '--by', 'x')
+            md(h, ('What you already decided', '- 1: carried out at 18:06'))
+            page, _ = rendered(h)
+            assert page.count('MOVED-ONE?') == 1, page.count('MOVED-ONE?')
+            assert '1: carried out at 18:06' in part(page, heading)
+            assert page.count('carried out at 18:06') == 1
+            ok('source', 'pilot', 'none', '--reason', 'one place is enough', '--by', 'x')
+            page, _ = rendered(h)
+            shown = part(page, 'What you already decided')
+            assert_in_order(shown, 'MOVED-ONE?', '<ul><li>carried out at 18:06</li></ul>')
+
+
+def one_moved(h: Home) -> Path:
+    """Question 1 moved to the register that the panel shows, and the register."""
+    h.open()
+    h.ask(name='MOVED-ONE?')
+    register = write(h.project / 'r.md', '## Waiting for you\n\n- MOVED-ONE?\n')
+    ok('source', 'pilot', register, '--moved', '--by', 'x')
+    return register
+
+
+def test_a_moved_question_is_listed_when_the_next_register_lacks_it():
+    with home() as h:
+        first = one_moved(h)
+        md(h, ('What you already decided', '- 1: carried out at 18:06'))
+        second = write(h.project / 'second.md', '## Waiting for you\n\n- OTHER?\n')
+        ok('source', 'pilot', second, '--reason', 'dropped', '--by', 'x')
+        page, _ = rendered(h)
+        assert page.count('MOVED-ONE?') == 1, page.count('MOVED-ONE?')
+        assert_in_order(
+            part(page, 'What you already decided'),
+            '<h3>Withdrawn, no need of you</h3>',
+            'MOVED-ONE?',
+            f'moved to {first}',
+            '<ul><li>carried out at 18:06</li></ul>',
+        )
+        assert 'What you already decided' not in not_shown(h, 'page', 'pilot')
+
+
+def test_a_moved_question_is_not_listed_when_the_next_register_has_its_words():
+    with home() as h:
+        one_moved(h)
+        second = write(h.project / 'second.md', '## Waiting for you\n\n- **moved-one?**\n')
+        ok('source', 'pilot', second, '--reason', 'one file is enough', '--by', 'x')
+        page, _ = rendered(h)
+        assert '<strong>moved-one?</strong>' in part(page, 'Waiting for you')
+        assert 'MOVED-ONE?' not in page and 'Withdrawn, no need of you' not in page
+
+
+def test_a_register_that_rewrites_a_moved_question_does_not_bring_it_back():
+    with home() as h:
+        register = one_moved(h)
+        write(register, '## What you already decided\n\n- The old index goes: yes.\n')
+        page, _ = rendered(h)
+        assert 'The old index goes: yes.' in page
+        assert 'MOVED-ONE?' not in page and 'Withdrawn, no need of you' not in page
+        if os.name == 'nt':  # the same file in other letters
+            ok('source', 'pilot', str(register).upper())
+            assert 'MOVED-ONE?' not in written(h)
+
+
+def test_the_decided_part_is_named_as_missing_when_every_closed_question_moved():
+    decided = 'What you already decided'
+    with home() as h:
+        register = one_moved(h)
+        assert decided in not_shown(h, 'page', 'pilot')
+        foot = written(h).split('Missing from this page: ')[1].split('</p>')[0]
+        assert decided in foot, foot
+        waiting = register.read_text(encoding='utf-8')
+        write(register, f'{waiting}\n## {decided}\n\nR-DECIDED\n')
+        assert decided not in not_shown(h, 'page', 'pilot')
+        write(register, waiting)
+        md(h, (decided, 'MINE'))
+        assert decided not in not_shown(h, 'page', 'pilot')
+
+
+def test_the_decided_part_is_not_missing_when_an_answer_is_listed():
+    with home() as h:
+        two_questions(h)
+        register = write(h.project / 'r.md', '## Waiting for you\n\n- SECOND?\n')
+        ok('source', 'pilot', register, '--moved', '--by', 'x')
+        assert 'What you already decided' not in not_shown(h, 'page', 'pilot')
+        page = written(h)
+        assert 'WORDS' in part(page, 'What you already decided')
+        foot = page.split('Missing from this page: ')[1].split('</p>')[0]
+        assert 'What you already decided' not in foot, foot
 
 
 def test_a_register_is_not_left_for_a_file_without_its_questions():
@@ -1535,7 +1700,7 @@ def test_show_prints_what_it_can_when_the_page_cannot_be_made():
         write(lost, '')
         ok('page', 'pilot')
         ok('show', 'pilot')
-        source = write(h.project / 'r.md', 'x')
+        source = write(h.project / 'r.md', '- FIRST?\n- SECOND?\n')
         ok('source', 'pilot', source, '--moved', '--by', 'x')
         source.unlink()
         code, out, err = run('show', 'pilot')
@@ -1731,7 +1896,7 @@ def test_the_words_of_a_question_are_those_that_the_reader_sees():
                 assert code == 1 and '1' in err, (first, second, code, err)
                 register = write(h.project / 'r.md', f'# R\n\n## Waiting for you\n\n- {second}\n')
                 code, _, err = run('source', 'pilot', register, '--moved', '--by', 's')
-                assert code == 0 and 'in its words' not in err, (first, second, err)
+                assert (code, err) == (0, ''), (first, second, err)
     with home() as h:  # two addresses are two questions
         h.open()
         link = 'Merge [the change](https://a.example/{})?'
@@ -1747,8 +1912,8 @@ def test_the_words_of_a_question_are_those_that_the_reader_sees():
             's',
         )
         register = write(h.project / 'r.md', f'# R\n\n- {link.format(13)} Yes.\n')
-        code, _, err = run('source', 'pilot', register, '--moved', '--by', 's')
-        assert code == 0 and 'question 1 in its words' in err and 'question 2' not in err, err
+        err = refused(1, 'source', 'pilot', register, '--moved', '--by', 's')
+        assert f'- 1. {link.format(12)}\n' in err and link.format(13) not in err, err
     with home() as h:  # a mark inside a word is text
         h.open()
         h.ask(name='Delete old_cache?')

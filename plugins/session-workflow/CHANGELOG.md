@@ -34,8 +34,9 @@ tagged.
   back a question, whose card then shows the earlier answer, or a panel that had been closed. A
   panel covers its folders and what is below them, a linked git worktree counting as its main
   checkout; `folder` adds and takes off one. A program that keeps its questions in a register opens
-  the panel with `--source`, or moves it there later with `source FILE --moved`: the panel then
-  keeps no questions of its own, shows the register's page and the answers it had recorded, and
+  the panel with `--source`, or moves it there later with `source FILE --moved`, which is
+  refused while the register lacks one of its questions: the panel then keeps no questions of its
+  own, shows the register's page and the answers it had recorded, and
   names at the end each part that neither has. A panel does not leave a register where a question
   waits, for its own list or for another file that lacks it, unless a reason is given. The register
   says which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by

@@ -23,7 +23,7 @@ alone fails with it and leaves no panel.
 
 A folder has to exist, and one that another open panel covers needs --also. ask refuses a
 question with the words of an open one. `source NAME FILE --moved` closes the open questions
-of the panel as moved to that register, where each has to be written first; without --moved
+of the panel as moved to that register, and is refused while it lacks one; without --moved
 they stop it. A register with a question that waits is not left, for none or for a file that
 does not have the question; --reason and --by, together, leave it all the same. Each register
 left is kept in the record. One in a linked worktree is recorded by its place in the main
@@ -938,13 +938,29 @@ def _parts_of(heading: str, mark: str | None) -> set[str]:
     }
 
 
+def _on_page(panel: dict, source: str | None) -> list[dict]:
+    """The questions of the panel without those that moved and are in the text `source` of the
+    register it shows: the one they moved to, whatever their words are there now, or another
+    that has them."""
+    return [
+        q
+        for q in panel['questions']
+        if source is None
+        or q['moved'] is None
+        or not (
+            _key(q['moved']) == _key(panel['source'])
+            or report_form.has_question(source, q['question']['name'])
+        )
+    ]
+
+
 def _missing(panel: dict, content: tuple[str, str | None]) -> list[str]:
     """The parts that neither the source, panel.md nor panel.json has."""
     text, source = content
     if source is None:
         return []
     written = [s for s in _split_sections(text.splitlines())[1] if any(map(str.strip, s[1]))]
-    found = {'decided'} if any(q['state'] != 'open' for q in panel['questions']) else set()
+    found = {'decided'} if any(q['state'] != 'open' for q in _on_page(panel, source)) else set()
     for heading, _, mark in (*written, *_split_sections(_after_title(source))[1]):
         found |= _parts_of(heading, mark)
     words = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])
@@ -1263,7 +1279,7 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
     preamble, found = ([], []) if source is None else _split_sections(_after_title(source))
     theirs = [(heading, lines, _part_of(heading, mark)) for heading, lines, mark in found]
     held = {part for _, _, part in theirs if part}
-    entries = panel['questions']
+    entries = _on_page(panel, source)
     inside, ahead = defaultdict(lambda: defaultdict(str)), defaultdict(lambda: defaultdict(str))
     rows: dict[int, str] = defaultdict(str)
     said = {
@@ -1659,17 +1675,20 @@ def _check_left(name: str, panel: dict, source: str | None) -> None:
         )
 
 
-def _move(panel: dict, source: str, by: str) -> None:
-    """Close every open question as moved to the register `source`."""
+def _move(name: str, panel: dict, source: str, by: str) -> None:
+    """Close every open question as moved to the register `source`, which has to have each."""
     text = _input(source)
+    waiting = _open_questions(panel)
+    lacks = [q for q in waiting if not report_form.has_question(text, q['question']['name'])]
+    if lacks:
+        raise RefusedError(
+            f'{source} does not have these questions in their words:\n'
+            + ''.join(f'- {q["n"]}. {_name_of(q)}\n' for q in lacks)
+            + 'write each there first; one that is no longer asked: '
+            f'withdraw {name} N --reason R --by WHO'
+        )
     reason = _PAGE_TEXT.get(panel['lang'], _PAGE_TEXT['en'])['moved'].format(source)
-    for entry in _open_questions(panel):
-        if not report_form.has_question(text, entry['question']['name']):
-            print(
-                f'panel.py: {source} does not have question {entry["n"]} in its words: '
-                f'{_name_of(entry)}',
-                file=sys.stderr,
-            )
+    for entry in waiting:
         entry.update(state='withdrawn', reason=reason, moved=source)
         entry.update(closed_by=by, closed_session=_session(), closed_at=_now())
 
@@ -1693,7 +1712,7 @@ def _source(args: argparse.Namespace, settings: dict) -> str:
         if args.moved:
             if not waiting:
                 raise RefusedError(f'{args.name} has no open question to move')
-            _move(panel, source, by)
+            _move(args.name, panel, source, by)
         elif waiting:
             raise RefusedError(
                 f'{args.name} has open questions:\n'
