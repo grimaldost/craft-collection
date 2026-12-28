@@ -17,7 +17,7 @@ tool-dogfooding feedback loop (capture + triage).
     nothing changes for you (400), an explanation, which is any answer of more than 400
     characters (2,000), and the program state, asked for or due after more than a day without
     you (1,200), all in the four fields and with the decisions left out of the limit; then the
-    closing report and the panel, pages of their own, and the hand-back between agents. An
+    project report and the panel, pages of their own, and the hand-back between agents. An
     answer of up to 400 characters has no fields unless a numbered decision is open.
   - **Decisions:** a numbered list, or `None`. A new one is explained once, in up to 700
     characters: the question, its context, the options, the recommendation and what happens

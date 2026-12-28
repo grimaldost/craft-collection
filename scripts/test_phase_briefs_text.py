@@ -28,7 +28,7 @@ What is pinned:
 - a fixed constraint quotes the owner with a date or cites the rule's file, and the
   author's suggestions are labelled, stated once (T441a);
 - a design lists apart what it takes away or moves, and someone else compares it;
-- the closing block's artifacts name the closing report and the panel;
+- the closing block's artifacts name the project report and the panel;
 - `context-handoff/SKILL.md` points to the reference, and the path resolves.
 
 Stdlib-runnable: `python scripts/test_phase_briefs_text.py` prints `ok:`.
@@ -288,7 +288,7 @@ def test_a_design_lists_what_it_takes_away():
 def test_the_artifacts_of_the_closing_block_name_the_report_and_the_panel():
     lines = [line for line in _reference().splitlines() if line.startswith('- artifacts:')]
     assert len(lines) == 1, lines
-    assert 'the closing report and the panel when the work has them' in lines[0], lines[0]
+    assert 'the project report and the panel when the work has them' in lines[0], lines[0]
 
 
 if __name__ == '__main__':

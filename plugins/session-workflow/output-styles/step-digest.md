@@ -25,7 +25,7 @@ read, so a question counts only there.
 | notice | something ended and nothing changes for the reader | the four fields, one sentence in Outcome | 400 characters |
 | explanation | any answer of more than 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
 | program state | asked for; the reader is back after more than a day | the four fields, one line per piece of work | 1,200 characters |
-| closing report | a series ends; a study is delivered; asked for | its own document, by `reader-reports` | first screen |
+| project report | a series ends; a study is delivered; work stops or changes direction; a report is asked for | its own document, by `reader-reports`, without the four fields | 1,800 words; 2,000 in the first on a new design |
 | panel | a series is planned; a second session joins the program; asked for | its own page, by `reader-reports` | as there |
 | hand-back | between agents | `context-handoff` | as there |
 
