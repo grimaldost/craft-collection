@@ -307,6 +307,7 @@ def _check_name(name: str) -> None:
 
 
 AGAIN = 'run the command again'
+_CLOSED = 'the panel is closed; `reopen NAME`, without a number, opens it again'
 
 
 def _cannot_write(
@@ -425,8 +426,9 @@ def _changing(folder: Path, settings: dict | None = None) -> Iterator[tuple[dict
         except Exception as error:
             # The change is on the disk: whatever fails now, the command did what it was for,
             # and a failure would have it run again.
+            why = error if isinstance(error, PanelError) else repr(error)
             lines.append(
-                f'page {folder.name}: not rendered: {error}. The change itself is recorded; '
+                f'page {folder.name}: not rendered: {why}. The change itself is recorded; '
                 f'then run: page {folder.name}'
             )
 
@@ -510,7 +512,7 @@ def _keeps_questions(panel: dict) -> None:
     if panel['source'] is not None:
         raise PanelError(f'this panel keeps no questions of its own: they are in {panel["source"]}')
     if panel['closed']:
-        raise RefusedError('the panel is closed')
+        raise RefusedError(_CLOSED)
 
 
 def _entry(panel: dict, number: int, is_open: bool) -> dict:
@@ -549,6 +551,7 @@ _PAGE_TEXT = {
         ),
         'day': '%Y-%m-%d',
         'moment': '%Y-%m-%d %H:%M',
+        'closed': 'Closed on',
         'rendered': 'Rendered',
         'hours': '{n} hours old, it may be behind',
         'days': '{n} days old, it may be behind',
@@ -582,6 +585,7 @@ _PAGE_TEXT = {
         ),
         'day': '%d/%m/%Y',
         'moment': '%d/%m/%Y, %H:%M',
+        'closed': 'Encerrado em',
         'rendered': 'Gerada em',
         'hours': 'feita h\u00e1 {n} horas, pode estar atrasada',  # ascii-ok
         'days': 'feita h\u00e1 {n} dias, pode estar atrasada',  # ascii-ok
@@ -1188,6 +1192,9 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
     if missing:
         body.append(f'<p class="mute">{words["missing"].format(_esc("; ".join(missing)))}</p>')
     title = _esc(panel['title'])
+    closed = panel['closed'] and (
+        f'<p><strong>{words["closed"]} {_esc(_local(panel["closed"], words["day"]))}.</strong></p>'
+    )
     when = (
         f'<p class="when">{words["rendered"]} <time id="rendered" datetime="{rendered}" '
         f'data-hours="{words["hours"]}" data-days="{words["days"]}">'
@@ -1199,9 +1206,7 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{title}</title><style>{_CSS}</style></head><body><main>',
             f'<h1>{title}</h1>',
-            when,
-            f'<nav>{"".join(menu)}</nav>',
-            *filter(None, body),
+            *filter(None, (closed, when, f'<nav>{"".join(menu)}</nav>', *body)),
             f'</main><script>{_SCRIPT}</script></body></html>\n',
         ]
     )
@@ -1234,6 +1239,27 @@ def _render(folder: Path, panel: dict, settings: dict, deadline: float) -> list[
 # ---------------------------------------------------------------- commands
 
 
+def _absolute(folder: str) -> str:
+    """The absolute path of a folder as it was given."""
+    return os.path.abspath(os.path.expanduser(folder))
+
+
+def _check_there(folder: str) -> None:
+    if not os.path.isdir(folder):
+        raise PanelError(f'{folder} is not a folder that exists; a panel covers only those')
+
+
+def _refuse_covered(folders: list[str], settings: dict, but: str = '') -> None:
+    """Refuse a folder that an open panel, other than `but`, covers already."""
+    for folder in folders:
+        for other in covering(folder, settings):
+            if other['name'] != but:
+                raise RefusedError(
+                    f'{folder} is covered by the panel {other["name"]} ({other["dir"]}); '
+                    '--also covers it here too'
+                )
+
+
 def _open(args: argparse.Namespace, settings: dict) -> str:
     _check_name(args.name)
     title = ' '.join(_given(args.title, '--title').split())
@@ -1241,8 +1267,12 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
         raise PanelError('--folder may not be blank')
     if args.source is not None:
         _input(args.source)
-    folders = [_main_checkout(os.path.abspath(folder)) for folder in args.folder]
     root = _root(settings)
+    folders = [_absolute(folder) for folder in args.folder]
+    if not os.path.lexists(root / args.name):  # a name in use is said first, below
+        for folder in folders:
+            _check_there(folder)
+    folders = [_main_checkout(folder) for folder in folders]
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as error:
@@ -1268,12 +1298,8 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
             raise RefusedError(f'the name {args.name} is in use: {target}')
         for _, wrong in _scan(settings)[1]:
             print(f'panel.py: {wrong}; it may cover this folder', file=sys.stderr)
-        for folder in [] if args.also else folders:
-            for other in covering(folder, settings):
-                raise RefusedError(
-                    f'{folder} is covered by the panel {other["name"]} ({other["dir"]}); '
-                    '--also opens another'
-                )
+        if not args.also:
+            _refuse_covered(folders, settings)
         # Made aside and renamed into place, so a failure leaves no half of a panel.
         temp = root / f'.new-{uuid.uuid4().hex}'
         replacing = False
@@ -1292,6 +1318,34 @@ def _open(args: argparse.Namespace, settings: dict) -> str:
         finally:
             shutil.rmtree(temp, ignore_errors=True)
     return '\n'.join([f'open {args.name}: {target}', *lines])
+
+
+def _folder(args: argparse.Namespace, settings: dict) -> str:
+    folder = _find(settings, args.name)
+    given = _absolute(_given(args.dir, 'DIR'))
+    place = _main_checkout(given)
+    # The lock of `open` too, so that no other panel takes the folder in between.
+    with _locked(_root(settings), 'open.lock'), _changing(folder) as (panel, _):
+        if panel['closed']:
+            raise RefusedError(_CLOSED)
+        others = [each for each in panel['folders'] if _key(each) != _key(place)]
+        listed = len(others) < len(panel['folders'])
+        if args.action == 'add':
+            _check_there(given)
+            if listed:
+                raise RefusedError(f'{args.name} already covers {place}')
+            if not args.also:
+                _refuse_covered([place], settings, but=args.name)
+            panel['folders'].append(place)
+        elif not listed:
+            raise RefusedError(
+                f'{place} is not a folder of {args.name}, which has: {", ".join(panel["folders"])}'
+            )
+        elif not others:
+            raise RefusedError(f'{place} is the last folder of {args.name}; add another first')
+        else:
+            panel['folders'] = others
+    return f'folder {args.name}: covers {", ".join(panel["folders"])}'
 
 
 def _ask(args: argparse.Namespace, settings: dict) -> str:
@@ -1341,17 +1395,24 @@ def _withdraw(args: argparse.Namespace, settings: dict) -> str:
 
 def _reopen(args: argparse.Namespace, settings: dict) -> str:
     folder = _find(settings, args.name)
-    _keeps_questions(_load(folder))
+    whole = args.number is None
+    if not whole:
+        _keeps_questions(_load(folder))
     by, reason = _given(args.by, '--by'), _given(args.reason, '--reason')
     with _changing(folder, settings) as (panel, page):
-        _keeps_questions(panel)
-        entry = _entry(panel, args.number, is_open=False)
-        undone = {key: entry[key] for key in _CLOSING}
-        entry['history'].append(
-            {**undone, 'reopened_by': by, 'reopened_at': _now(), 'reopen_reason': reason}
-        )
-        entry.update(dict.fromkeys(_CLOSING), state='open')
-    line = f'reopen {args.name}: question {args.number} is open: {_name_of(entry)}'
+        record = {'reopened_by': by, 'reopened_at': _now(), 'reopen_reason': reason}
+        if whole:
+            if not panel['closed']:
+                raise RefusedError('the panel is open; a question takes its number')
+            panel['history'].append({'closed': panel['closed'], **record})
+            panel['closed'] = None
+            line = f'reopen {args.name}: {folder} is open again'
+        else:
+            _keeps_questions(panel)
+            entry = _entry(panel, args.number, is_open=False)
+            entry['history'].append({**{key: entry[key] for key in _CLOSING}, **record})
+            entry.update(dict.fromkeys(_CLOSING), state='open')
+            line = f'reopen {args.name}: question {args.number} is open: {_name_of(entry)}'
     return '\n'.join([line, *page])
 
 
@@ -1407,7 +1468,7 @@ def _source(args: argparse.Namespace, settings: dict) -> str:
         source = os.path.abspath(args.file)
     with _changing(folder, settings) as (panel, page):
         if panel['closed']:
-            raise RefusedError('the panel is closed')
+            raise RefusedError(_CLOSED)
         waiting = [str(q['n']) for q in _open_questions(panel)]
         if waiting:
             raise RefusedError(
@@ -1543,11 +1604,16 @@ def _parser() -> argparse.ArgumentParser:
         sub = command(name, run, help, *positional)
         sub.add_argument('--from', dest='file', required=True, metavar='FILE')
         sub.add_argument('--by', required=True, metavar='WHO')
-    for name, run, help in (
-        ('withdraw', _withdraw, 'close a question that is no longer asked'),
-        ('reopen', _reopen, 'undo a wrong closing'),
+    sub = command('folder', _folder, 'cover one more folder, or one less', 'NAME')
+    sub.add_argument('action', choices=('add', 'remove'))
+    sub.add_argument('dir', metavar='DIR')
+    sub.add_argument('--also', action='store_true', help='even a covered folder')
+    for name, run, help, count in (
+        ('withdraw', _withdraw, 'close a question that is no longer asked', None),
+        ('reopen', _reopen, 'undo a wrong closing of a question or, with no number, a panel', '?'),
     ):
-        sub = command(name, run, help, 'NAME', 'NUMBER')
+        sub = command(name, run, help, 'NAME')
+        sub.add_argument('number', metavar='NUMBER', type=int, nargs=count)
         sub.add_argument('--reason', required=True)
         sub.add_argument('--by', required=True, metavar='WHO')
     command('show', _show, 'list the open panels, or one').add_argument('name', nargs='?')

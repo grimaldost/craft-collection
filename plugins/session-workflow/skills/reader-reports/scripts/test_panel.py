@@ -209,6 +209,7 @@ def test_open_refuses_a_covered_folder_unless_also():
     with home() as h:
         h.open()
         below = h.project / 'sub'
+        below.mkdir()
         err = refused(1, 'open', 'other', '--title', 'T', '--folder', below)
         assert 'pilot' in err, err
         assert not (h.root / 'other').exists()
@@ -224,11 +225,119 @@ def test_a_name_in_use_is_refused_even_when_closed_and_with_also():
         assert h.panel()['title'] == 'The pilot'
 
 
-def test_open_accepts_a_folder_that_does_not_exist_and_a_closed_panel_covers_nothing():
+def test_a_closed_panel_covers_nothing():
     with home() as h:
         h.open(folder=h.tmp / 'later')
         ok('close', 'pilot')
         h.open('next', folder=h.tmp / 'later')
+
+
+def test_open_refuses_a_folder_that_does_not_exist_and_expands_the_home():
+    with home() as h:
+        args = ('open', 'pilot', '--title', 'T', '--folder')
+        gone = h.tmp / 'gone'
+        assert str(gone) in refused(2, *args, h.project, gone)
+        assert str(h.tmp / 'nor-this') in refused(2, *args, '~/nor-this')
+        refused(2, *args, h.file('a-file', 'x'))
+        assert not (h.root / 'pilot').exists()
+        ok(*args, '~/project')
+        assert h.panel()['folders'] == [str(h.project)]
+
+
+# ---------------------------------------------------------------- folder
+
+
+def test_a_folder_is_added_with_the_refusals_of_open():
+    with home() as h:
+        far, sub, taken = h.tmp / 'far', h.project / 'sub', h.tmp / 'taken'
+        h.open()
+        h.open('other', folder=taken)
+        far.mkdir()
+        sub.mkdir()
+        assert str(far) in ok('folder', 'pilot', 'add', '~/far')
+        assert h.panel()['folders'] == [str(h.project), str(far)]
+        before = (h.root / 'pilot/panel.json').read_bytes()
+        assert 'other' in refused(1, 'folder', 'pilot', 'add', taken)
+        assert 'already' in refused(1, 'folder', 'pilot', 'add', far, '--also')
+        assert str(h.tmp / 'gone') in refused(2, 'folder', 'pilot', 'add', h.tmp / 'gone', '--also')
+        refused(2, 'folder', 'pilot', 'add', '')
+        assert (h.root / 'pilot/panel.json').read_bytes() == before
+        ok('folder', 'pilot', 'add', taken, '--also')
+        assert names(h, taken) == ['pilot', 'other']
+        ok('folder', 'pilot', 'add', sub)  # what it covers itself is no obstacle
+        ok('close', 'pilot')
+        refused(1, 'folder', 'pilot', 'add', h.tmp)
+        refused(1, 'folder', 'pilot', 'remove', far)
+
+
+def test_a_folder_is_taken_off_even_when_it_is_gone_and_the_last_one_stays():
+    with home() as h:
+        far = h.tmp / 'far'
+        far.mkdir()
+        h.open('pilot', '--folder', str(far))
+        far.rmdir()
+        assert str(h.tmp / 'nor-this') in refused(
+            1, 'folder', 'pilot', 'remove', h.tmp / 'nor-this'
+        )
+        ok('folder', 'pilot', 'remove', '~/far')
+        assert h.panel()['folders'] == [str(h.project)]
+        assert 'last' in refused(1, 'folder', 'pilot', 'remove', h.project)
+        assert h.panel()['folders'] == [str(h.project)]
+
+
+def test_a_worktree_is_added_as_its_main_checkout():
+    with home() as h:
+        main, linked = linked_worktree(h)
+        h.open()
+        ok('folder', 'pilot', 'add', linked)
+        assert h.panel()['folders'] == [str(h.project), str(main)]
+        refused(1, 'folder', 'pilot', 'add', main)
+        ok('folder', 'pilot', 'remove', linked)
+        assert h.panel()['folders'] == [str(h.project)]
+
+
+# ---------------------------------------------------------------- a panel that closed
+
+
+def test_a_closed_panel_says_so_on_its_page_and_opens_again():
+    with home() as h:
+        h.open()
+        h.open('piloto', '--lang', 'pt', folder=h.tmp / 'far')
+        again = ('--reason', 'closed too soon', '--by', 'x')
+        assert 'open' in refused(1, 'reopen', 'pilot', *again)
+        for name, form, label in (
+            ('pilot', '%Y-%m-%d', 'Closed on'),
+            ('piloto', '%d/%m/%Y', 'Encerrado em'),
+        ):
+            assert label not in written(h, name)
+            ok('close', name)
+            closed = h.panel(name)['closed']
+            page = written(h, name)
+            assert_in_order(page, '</h1>', f'{label} {local(closed, form)}', '<nav>')
+        assert 'reopen' in refused(1, 'reopen', 'pilot', 1, *again)
+        refused(2, 'reopen', 'pilot', '--reason', ' ', '--by', 'x')
+        closed = h.panel()['closed']
+        out = ok('reopen', 'pilot', *again)
+        assert out.startswith('reopen pilot: ') and 'Closed on' not in written(h), out
+        found = h.panel()
+        (undone,) = found['history']
+        assert found['closed'] is None and undone.pop('reopened_at').endswith('Z')
+        assert undone == {
+            'closed': closed,
+            'reopened_by': 'x',
+            'reopen_reason': 'closed too soon',
+        }
+        h.ask()
+
+
+def test_a_panel_with_a_source_opens_again_even_when_the_register_is_gone():
+    with home() as h:
+        source = write(h.project / 'r.md', '## Now\n\nx\n')
+        h.open('pilot', '--source', str(source))
+        ok('close', 'pilot')
+        source.unlink()
+        out = ok('reopen', 'pilot', '--reason', 'r', '--by', 'x')
+        assert str(source) in out.splitlines()[1] and h.panel()['closed'] is None, out
 
 
 # ---------------------------------------------------------------- questions
