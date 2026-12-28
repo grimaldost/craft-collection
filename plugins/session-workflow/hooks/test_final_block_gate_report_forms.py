@@ -940,7 +940,7 @@ def test_the_numbers_of_the_style_are_the_defaults_of_the_settings():
     ):
         assert forms[form] == f'{limits[key]:,} characters', form
     assert f'Explain a new one once, within {limits["new_decision"]} characters' in flat
-    assert f'up to {limits["open_decision"]} characters, with any deadline' in flat
+    assert f'up to {limits["open_decision"]} characters, any deadline' in flat
     assert report_form.DEFAULTS['full_decisions'] == 3 and 'Explain at most three new' in flat
 
 
@@ -952,7 +952,7 @@ def test_the_style_describes_the_reader():
 def test_the_style_says_what_each_field_holds():
     flat = _style()
     for rule in (
-        "the labels stay in English, the text in the reader's language",
+        "Bold labels, in this order and in English; the text is in the reader's language",
         '**Outcome**: what changed for the reader, then one sentence: was it tested, what is '
         'not done',
         'go to the pull request or the report; without either, into that sentence',
@@ -969,7 +969,7 @@ def test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line():
     for rule in (
         'the question in bold, two to four sentences of context, options, recommendation with '
         'its reason, what happens if it waits',
-        'The number marks it, not fixed words',
+        'Its number marks it',
         'an act only the reader can do, needs no options; "no recommendation" is allowed',
         'If a yes takes away or moves something the reader sees, say so',
         'per message with a panel (the page `reader-reports` keeps for long work): those that '
@@ -978,7 +978,7 @@ def test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line():
         'explain all',
         'give it one line, its question unchanged; no count replaces a line',
         '`Still open (since <date>): <the ask>? <recommendation>`',
-        'with any deadline, and a place only if a document or link',
+        'any deadline, and a place only if a document or link',
         'in another session takes an unnumbered line: ask, recommendation, any deadline, where '
         'to answer. `None` is wrong while one waits',
     ):
@@ -1010,8 +1010,9 @@ def test_the_style_states_the_gap_and_the_messages_without_fields():
         'A direct answer (up to about 400 characters), clarifying question or trivial step has '
         'no fields unless a decision is open. A longer answer is an explanation',
         "When the reader's last message, not one just received, is over a day old by the clock",
-        'the next message is the program state, read from branches, pull requests and runs, and '
-        'from the panel or, without one, the anchor',
+        'the next message is the program state, read from branches, pull requests, runs and the '
+        'panel or, without one, the anchor',
+        'It explains the open decisions again, as if they were new',
     ):
         assert rule in flat, rule
 
@@ -1019,15 +1020,15 @@ def test_the_style_states_the_gap_and_the_messages_without_fields():
 def test_the_style_states_the_other_rules_of_a_message():
     flat = _style()
     for rule in (
-        'What passes the limit goes to a document; link it, as you do a closing report, and say '
-        'what is there',
+        'What passes the limit goes to a document; link it (a closing report too) and say what '
+        'is there',
         'With a panel, end with its link, else its path',
         'A code or label coined in the session never stands alone; without a panel, explain '
         'unfamiliar words in place',
         'A technical choice hard to undo or visible to the reader takes one line, '
-        '`I chose ...`, once, when made. It never covers money, privacy, a public act, a '
-        "deletion, the reader's standing rules or anything against what they decided",
-        'The settings given at session start replace these names and numbers',
+        '`I chose ...`, once, when made; but money, privacy, a public act, a deletion, the '
+        "reader's standing rules and anything against what they decided are decisions",
+        'Settings given at session start replace these names and numbers',
     ):
         assert rule in flat, rule
 
@@ -1035,7 +1036,7 @@ def test_the_style_states_the_other_rules_of_a_message():
 def test_the_style_keeps_the_question_in_the_message_beside_a_box():
     flat = _style()
     assert 'even when a next-step box shows it' in flat
-    assert 'wants its next-step tool first, call it, then write the message once' in flat
+    assert 'wants its next-step tool first, write the message once, after it' in flat
 
 
 def test_the_style_keeps_what_the_new_forms_do_not_replace():
@@ -1427,7 +1428,7 @@ def test_the_style_can_be_followed_by_who_has_only_that_file():
     flat = _style()
     for rule in (
         "Close it once, in this field, in the ask's own words",
-        'Each ask and each of these lines stands on its own line, outside tables, quotations '
+        'Each ask and each of these stands on its own line, outside tables, quotations '
         'and code blocks',
         'In a reply without fields it stands alone',
         "the anchor (this session's state file)",
