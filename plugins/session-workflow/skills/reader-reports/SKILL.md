@@ -80,8 +80,8 @@ tool that sends a page to a private link, one only the reader's account opens, s
 - A session's anchor holds the panel's path, not its questions.
 - "Under way" is one line per piece of work, never a session's cursor.
 - Questions kept in a register (as keel's) stay there: `open --source FILE`, or `source`
-  once each open one is written there and withdrawn for that reason. Leave empty the sections
-  its page has; write in `panel.md` those listed as `not shown`.
+  once each open one is written there and withdrawn for that reason. In `panel.md`
+  write only what its page lacks: the parts listed as `not shown`, work outside its series.
 
 ## When it cannot be written
 
