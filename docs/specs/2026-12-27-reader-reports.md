@@ -450,7 +450,8 @@ the reader. It holds this table, word for word:
   explained where it is used.
 - After more than a day, by the clock, since the reader's last message, not counting the one just received,
   the next message is the program state, read from the branches, pull requests and runs, and from the panel
-  or, without one, the session's anchor, the file that keeps its state (kept).
+  or, without one, the session's anchor, the file that keeps its state (kept). It explains the open
+  decisions again as if they were new, so at most three of them when a panel holds the others.
 - When the host wants its next-step tool first, the message is written once, after it (kept).
 - Settings given at session start replace these names and numbers.
 
@@ -458,12 +459,12 @@ Two examples close the style: a turn reply with one new decision, and a notice i
 
 **What it takes away from 0.34.0,** listed in the CHANGELOG in these words: replies without labels; the
 700-character limit of a turn reply, now 900, and the 900 of a decision, now 700; every open decision in
-full after a day away; the numbers and names of a check in the message when a pull request or a report holds
-them; the fixed question forms (`Should I ...?`); a next-step box as the only place of the final question,
-which Ask now repeats; a closing report only when asked, which now comes with each series; and the program
-state when a series closes, which that report replaces. A reviewer who did not write the style compares it
-with the 0.34.0 text sentence by sentence, and any other sentence that lost its rule is either put back or
-added to this list and to the maintainer's.
+full after a day away, now at most three when a panel holds the others; the numbers and names of a check in
+the message when a pull request or a report holds them; the fixed question forms (`Should I ...?`); a
+next-step box as the only place of the final question, which Ask now repeats; a closing report only when
+asked, which now comes with each series; and the program state when a series closes, which that report
+replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence, and
+any other sentence that lost its rule is either put back or added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
 paragraph and "Optional output style"), the plugin README ("Output style", placed before the list of
@@ -551,7 +552,7 @@ that finding and no other.
 ### Amendment after the certification
 
 2026-12-27, by the operator, before §2 was judged, from a comparison with a real register page and with the prototype the maintainer approved. AM-1: a part that a
-register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found.
+register's page lacks is named, never dropped. AM-2: a panel moves to a register that arrives later. AM-3: the section on what changed, which the prototype has and the spec had left out. AM-4: a register marks its parts, so that a heading in another language is still found. AM-5, found by the implementer of §5: after a day away the open decisions are explained again, as the design says.
 
 ### Fold ledger
 
@@ -567,10 +568,10 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:195` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:240` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:492` | yes |
 | FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:359` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:330` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:520` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:521` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:338` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:309` | yes |
@@ -584,8 +585,9 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:204` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:333` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:210` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:509` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:510` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:256` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:231` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:257` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:454` | yes |
