@@ -18,17 +18,25 @@ tagged.
   the file's `check`, which is `on` when neither says otherwise. In a message it finds the
   Outcome, Decisions, Next and Ask fields, the ones missing, repeated or out of order, and
   the numbered decisions. The check of the fields was run over 4533 closing messages of
-  sessions that had not selected the style and named none. Nothing was taken out.
+  sessions that had not selected the style and named none. With the style, a message of more than
+  900 characters without the four fields, fenced code apart, is a fault too: of 50 such messages
+  read in sessions that used the labels, all 50 were reports that should have had them. Two
+  labels are a report only when one of them is in bold or a heading. Nothing was taken out.
 - **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder under
   `panel.root` with the open questions of a long piece of work (`panel.json`, written only by
   the commands), its sections (`panel.md`: what it is, under way, what changed, reports and
   documents, glossary) and one page rendered from the two (`index.html`). The commands are
-  `open`, `ask`, `answer`, `withdraw`, `reopen`, `show`, `page`, `sent`, `source` and `close`.
-  A question is closed only with the reader's words or a reason. A panel covers its folders and
-  what is below them, a linked git worktree counting as its main checkout. A program that keeps
+  `open`, `ask`, `answer`, `withdraw`, `reopen`, `folder`, `show`, `page`, `sent`, `source` and
+  `close`. Every one that changes the panel renders the page, and says which sections are still
+  empty; `page` is for after an edit of `panel.md`. A question is closed only with the reader's
+  words or a reason, is refused while one with the same words is open, and keeps the session that
+  put it. `reopen` brings back a question, whose card then shows the earlier answer, or a panel
+  that had been closed. A panel covers its folders and what is below them, a linked git worktree
+  counting as its main checkout; `folder` adds and takes off one. A program that keeps
   its questions in a register opens the panel with `--source`, or moves it there later with
   `source`: the panel then keeps no questions of its own, shows the register's page and the
-  answers it had recorded, and names at the end each part that neither has. The register says
+  answers it had recorded, and names at the end each part that neither has. A panel does not
+  leave a register where a question waits, unless a reason is given. The register says
   which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by
   the heading's words. What followed a question, written in `panel.md` as an item that opens
   with its number or code (`- PARSE-D3: carried out at 18:06`), is shown beside that question,
@@ -42,7 +50,8 @@ tagged.
   with `closing_report` set to `"asked"`. It opens with the four fields, then says what was
   promised, what went wrong, how it was checked, what was left out, what was chosen without the
   reader and what each name means. It is a private document when the harness can make one and
-  `panel.link` is true, and a Markdown file in a `reports/` folder otherwise. In
+  `panel.link` is true, and a Markdown file in the panel's `reports/` folder, or in one beside
+  the panels, otherwise; never a file of the repository. In
   `context-handoff`, the phase briefs now ask a design that takes away or moves something its
   reader sees to list it apart before approval, and the closing block's artifacts name the
   report and the panel. Nothing was taken out; two sentences of the `reader-reports` skill were
@@ -51,16 +60,20 @@ tagged.
   stop it stores what a report got wrong (a field missing, repeated or out of order, or the
   panel's page left out after an earlier message gave it) and prints nothing; the next prompt
   tells it once to a session whose reader chose the style, and says when that reader is back
-  after `away_hours`. Without the style nothing is said about fields. In every session the
-  prompt also tells once each ask that a panel closed since, with the reader's words or the
-  reason. This check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the
+  after `away_hours`: answer first what they wrote, then give the state of the work. Without the
+  style nothing is said about fields. In every session the prompt also tells once each question
+  of its own that a panel closed since, with the reader's words or the reason. A question is of
+  the session that ran `panel.py ask`, by `CLAUDE_CODE_SESSION_ID`; another session that had asked
+  the same words is told that a question like its own was closed, without the words, and its own
+  stays open. This check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the
   faults and `=0` all of it. A new SessionStart entry, `panel.py session-start`, says in at
   most 600 characters what is wrong in the settings file, which settings differ from the
-  defaults, which panels are lost and which open panels cover the folder; the same `=0` turns
-  it off. In the pending-asks gate, which still only observes by default, a message without
+  defaults, which panels are lost and which open panels cover the folder, for a session that
+  works on that program; the same `=0` turns it off. In the pending-asks gate, which still only observes by default, a message without
   the style is read as in 0.34.0. With it, each numbered new decision of the second field is
-  an ask whatever its words, and the asks around the list are kept. An ask that a panel of
-  the folder also holds, word for word, is open or closed as the panel says, and a panel
+  an ask whatever its words, and the asks around the list are kept. The last field repeats a
+  decision of the same message, new or still open, and adds none. An ask that the session also
+  put on a panel of the folder, word for word, is open or closed as the panel says, and a panel
   is still followed when it is closed. Taken out: after more than a day without the reader
   the gate no longer asks for every open decision in full. Each is owed a line again, and
   the hours are the setting `away_hours`.
@@ -70,27 +83,33 @@ tagged.
 - **`step-digest` has the four labelled fields again.** Every report to the reader has Outcome,
   Decisions, Next and Ask, in bold and in that order, with those four labels in English and all
   else in the reader's language. Outcome says what was tested, what failed and what is not
-  done. The forms are a turn reply (900 characters), a notice (400), an explanation (2,000),
-  the program state (1,200), the closing report and the hand-back; the limits leave the
+  done or not verified. The forms are a turn reply (900 characters), a notice (400), an
+  explanation, which is any answer of more than 400 characters (2,000), the program state
+  (1,200), the closing report, the panel and the hand-back; the limits leave the
   decisions out. Decisions is a numbered list. A new one is explained once, with two to four
   sentences of context, and later takes one line of up to 200 characters, which was about 160;
   with a panel a message explains the first three, and the others are written in full on the
-  panel first. A numbered decision brings Ask, and gives fields to a direct answer. A decision
+  panel first. A number holds only in its message, and an answer by number alone is read by the
+  last one the reader received. A numbered decision brings Ask, which puts the choice in a few
+  words and says how many others wait, and gives fields to an answer of any length. A decision
   that waits in another session takes an unnumbered line, only from the session that
-  coordinates that one. A decision whose yes takes something away from the reader says so, in
-  its one line too. `I chose ...` is one unnumbered line that the reader may veto, never used
+  coordinates that one. A decision whose yes installs, publishes, deletes, takes away or moves
+  something says so, in its one line too. `I chose ...` is one unnumbered line that the reader may veto, never used
   for money, privacy, a public act, a deletion, a standing rule or anything against what the
   reader had decided. What passes a limit goes to a document, given by its path, or by a link
   when the settings allow one. The settings of `reader-reports` replace the names and the
-  numbers. The description changed with the style, which has 950 words, 751 before.
+  numbers. The description changed with the style, which has 967 words, 675 before.
 
-  Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
-  900, and the 900 of a decision, now 700; every open decision in full after a day away, now
-  at most three when a panel holds the others; the numbers and names of a check in the message
-  when a pull request or a report holds them; the fixed question forms (`Should I ...?`); a
-  next-step box as the only place of the final question, which Ask now repeats; a closing
-  report only when asked, which now comes with each series; and the program state when a
-  series closes, which that report replaces.
+  Taken away from 0.34.0: replies without labels; a direct answer of any length without a form,
+  now up to 400 characters, and with the four fields at any length while a decision is open; the
+  lines of the open decisions as the end of the message, now in its second field; the
+  700-character limit of a turn reply, now 900, and the 900 of a decision, now 700; every open
+  decision in full after a day away, now at most three when a panel holds the others; the
+  numbers and names of a check in the message when a pull request or a report holds them; the
+  fixed question forms (`Should I ...?`); a next-step box as the only place of the final
+  question, which Ask now repeats; the closing report of a series only when asked, which now
+  comes with each series; the closing report when a program closes, due now by its series, its
+  study or a request; and the program state when a series closes, which that report replaces.
 
 ### Compatibility
 

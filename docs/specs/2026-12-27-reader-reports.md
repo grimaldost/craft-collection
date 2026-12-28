@@ -556,9 +556,9 @@ skills), `docs/portability.md`; `scripts/test_step_digest_text.py` and the style
 `test_final_block_gate_report_forms.py`, where `test_the_style_has_no_field_labels` is replaced by a test
 that the four labels are there in order.
 
-**Acceptance criterion:** the style holds the table and each rule, in at most 1,000 words (751 in 0.34.0); its
-two examples pass `faults` of §1 with none; no text of the plugin still describes the five forms of 0.34.0 as
-current.
+**Acceptance criterion:** the style holds the table and each rule, in at most 1,000 words, signs apart (675 in
+0.34.0); its two examples pass `faults` of §1 with none; no text of the plugin still describes the five forms
+of 0.34.0 as current.
 
 ## PR ↔ section manifest
 

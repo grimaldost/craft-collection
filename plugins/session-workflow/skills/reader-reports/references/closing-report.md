@@ -48,8 +48,10 @@ when it is empty.
 
 Where the harness has a tool that makes private documents and `panel.link` is true, the report
 is a document there; otherwise it is a Markdown file, `<date>-<slug>.md`, in the panel's
-`reports/` folder, or in `<panel.root>/reports/` when there is no panel. Both keys are in
-[`settings.md`](settings.md). A private document is one that only the reader's account opens.
+`reports/` folder, or in `<panel.root>/reports/` when there is no panel. It never goes in the
+project's repository: it is written for one reader. What a message still needs past its limit,
+once it was cut, goes to the same place. Both keys are in [`settings.md`](settings.md). A private
+document is one that only the reader's account opens.
 
 A panel lists it: add a line under Reports and documents in `panel.md`, linking
 `reports/<date>-<slug>.md` or the document, and run `page`. With a panel or without, the

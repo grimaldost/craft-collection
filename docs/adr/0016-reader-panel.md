@@ -19,7 +19,9 @@ machine. Three choices about that outlive the change that builds it.
    the register writes. That panel shows the page as it is and keeps no questions of its own:
    the commands that record or close a question refuse and name the file. Without a register
    the panel is the home, and a question leaves it only with the reader's words or with the
-   reason it is no longer asked. A panel can move to a register that arrives later, and keeps
+   reason it is no longer asked. It belongs to the session that put it: only that session is told
+   the words and that they are to be acted on, because two sessions can put the same words about
+   two different things. A panel can move to a register that arrives later, and keeps
    the answers it recorded; the register's marks, or else its headings, say which parts of the
    page it has, and a part found nowhere is named, never dropped.
 2. **Nothing leaves the machine unless the settings say so.** A panel is local files, in a
@@ -38,6 +40,8 @@ machine. Three choices about that outlive the change that builds it.
 - **One page that sessions edit by hand.** Rejected: the first such page took 14,288
   characters to write, two sessions editing it overwrite each other, and a question can be
   dropped from it without a trace.
+- **Match an answer to a question by its words alone.** Rejected: a yes given to one session
+  reached another that had asked the same words about something else.
 - **Send the page whenever a tool to send it exists.** Rejected: what a session may publish
   would then depend on which tools happen to be installed, not on a choice of the user's.
 
@@ -47,5 +51,7 @@ machine. Three choices about that outlive the change that builds it.
   path.
 - A program with a register has one command less to run and one file more to keep: the
   register's page has to exist when the panel's page is rendered.
-- Who recorded a closing is kept (`--by`); that the words are the reader's is not checked.
+- Who recorded a closing is kept (`--by`), and the session, when the harness gives commands its
+  identifier; that the words are the reader's is not checked. Without the identifier no session is
+  told to act on an answer.
 - A panel is per machine and per user. Sharing one is sending its page.

@@ -71,7 +71,7 @@ def test_ask_puts_the_question_beside_a_next_step_box():
     ask = re.search(r'^- \*\*Ask\*\*: (.*?)(?=^- |^\S|\Z)', body, re.M | re.S)
     assert ask, 'the style no longer says what Ask holds'
     text = re.sub(r'\s+', ' ', ask[1])
-    assert text.startswith('only when a numbered decision is open'), text
+    assert text.startswith('whenever a numbered decision is open, and only then'), text
     assert 'even when a next-step box shows it' in text, text
 
 

@@ -14,26 +14,28 @@ tool-dogfooding feedback loop (capture + triage).
   `"outputStyle": "session-workflow:step-digest"` in your user or project settings.
   Without it no reply changes.
   - **The forms:** a turn reply (up to 900 characters), a notice that something ended and
-    nothing changes for you (400), an explanation when you ask what, why or how (2,000) and
-    the program state, asked for or due after more than a day without you (1,200), all in
-    the four fields and with the decisions left out of the limit; then the closing report,
-    a document of its own, and the hand-back between agents. A direct answer, a clarifying
-    question and a trivial step have no fields unless a numbered decision is open.
+    nothing changes for you (400), an explanation, which is any answer of more than 400
+    characters (2,000), and the program state, asked for or due after more than a day without
+    you (1,200), all in the four fields and with the decisions left out of the limit; then the
+    closing report and the panel, pages of their own, and the hand-back between agents. An
+    answer of up to 400 characters has no fields unless a numbered decision is open.
   - **Decisions:** a numbered list, or `None`. A new one is explained once, in up to 700
     characters: the question, its context, the options, the recommendation and what happens
     if it waits. Every later message gives it one line,
     `Still open (since <date>): <the ask>? <recommendation>`, until
     `Answered (<the ask>): "<the reader's words>"` or `Withdrawn (<the ask>): <reason>`
-    closes it. **Ask** then names one of them, `Decision 1: ...?`, also when the host shows
-    the question in a next-step box.
+    closes it. **Ask** then puts the choice of one of them in a few words and says how many
+    others wait, `Decision 1: now or next week? (one more waits)`, also when the host shows the
+    question in a next-step box. A number holds only in its message.
   - **With a panel** (the `reader-reports` skill, below), a message explains the first
-    three new decisions, the panel holds the full text of the others, and each message ends
-    with the panel's link or path. Without one, all are explained in the message.
+    three new decisions, the panel holds the full text of the others, and each message of a
+    session that works on that program ends with the panel's link or path. Without one, all
+    are explained in the message.
   - **The check of the fields:** a hook reads each closing message and keeps what it finds
     wrong: a label missing, repeated or out of order, an `Ask` missing beside a new decision,
-    or a panel's link that earlier messages carried and this one does not. It says so once,
-    at the next prompt, for the next message; the one you already have is not written again.
-    A message without the fields is left alone.
+    a panel's link that earlier messages carried and this one does not, or a message of more
+    than 900 characters, code blocks apart, with no fields at all. It says so once, at the next
+    prompt, for the next message; the one you already have is not written again.
   - The labels, the limits and the number of decisions explained in full are settings:
     `skills/reader-reports/references/settings.md`.
 
@@ -41,8 +43,9 @@ tool-dogfooding feedback loop (capture + triage).
 
 - **reader-reports** — a panel per program (a long piece of work, in one repository or
   several): one page with its open questions, what is under way, documents and a glossary,
-  rendered by `scripts/panel.py` from `panel.json` and `panel.md`. A question closes only with
-  the reader's words or a reason, and nothing is sent anywhere unless `panel.link` is on. Due
+  rendered by `scripts/panel.py` from `panel.json` and `panel.md` after every command. A question
+  closes only with the reader's words or a reason, the session that put it is the one told, and
+  nothing is sent anywhere unless `panel.link` is on. Due
   when a series is planned or a second session joins the program, for a reader who chose the
   `step-digest` style (`"outputStyle": "session-workflow:step-digest"` in your user or project
   settings), or when asked for. Settings in `references/settings.md`.
@@ -244,20 +247,27 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
 - **SessionStart (startup/resume/clear/compact)** — the reader reports: a problem in their
   settings file; the settings that differ from the defaults, the labels first; each panel
   whose `panel.json` is lost or cannot be read; and each open panel that covers the
-  session's folder, with its title, page, link and number of open questions. It stops at 600
+  session's folder, with its title, page, link and number of open questions, for a session that
+  works on that program and no other. It stops at 600
   characters and names what it left out. With nothing to say it prints nothing. The switch
   of the field check, set to `0`, turns it off too.
 - **UserPromptSubmit / Stop** — the field check, in the two entries of the pending-asks gate.
   At a stop it stores what the message got wrong in its four fields (one missing, repeated or
   out of order), in place of what the message before did, and prints nothing. A report that
-  leaves out the panel's page or link, after an earlier message gave it, is a fault too. At
-  the next prompt, whoever wrote it, the session is told once, when you chose the
-  `step-digest` style: the faults and, when you typed after more than `away_hours`, that the
-  next message is the program state. Without the style nothing is said about fields; a fault
-  is recorded when a message carries three of the labels. With or without it, the session is
-  told once of each ask it had put that a panel closed since, with your words or the reason,
-  even if the panel itself was closed right after, and of each that moved to a register. The
-  length of each message is recorded and never named. State in
+  leaves out the panel's page or link, after an earlier message gave it, is a fault too, and so
+  is, with the style, a message of more than `limits.turn` characters, fenced code apart, that
+  does not have the form. At the next prompt, whoever wrote it, the session is told once, when
+  you chose the `step-digest` style: the faults and, when you typed after more than
+  `away_hours`, to answer you first and then give the program state. Without the style nothing
+  is said about fields; a fault is recorded when a message carries three of the labels. With or
+  without it, the session is told once of each question it had put on a panel that was closed
+  since, with your words or the reason, even if the panel itself was closed right after, and of
+  each that moved to a register. A question is of the session whose identifier the panel kept
+  with it (`CLAUDE_CODE_SESSION_ID`, which Claude Code gives to every command). Another session
+  that had asked the same words is told only that a question like its own was closed, by whom it
+  was put and where, and that its own is still open. Without the style and without a panel over
+  the folder, no text of an ask is kept. The length of each message is recorded and never
+  named. State in
   `CLAUDE_PLUGIN_DATA/report-form/`, or where
   `SESSION_WORKFLOW_REPORT_FORM_DIR` says. On by default:
   `SESSION_WORKFLOW_REPORT_FORM=observe` records the faults and does not tell them, and
@@ -279,13 +289,13 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   and a courtesy ("let me know if you want ...") are not asks; "let me know if we should ..."
   is one. When you chose the `step-digest` style and the message carries its fields, each
   numbered new decision of the second field is one ask too, whatever its words, with the
-  lines that explain it, and a sentence of the last field that only repeats one, by
-  `Decision N` or word for word, adds none; every other line, and every message without the
-  style, is read as before. An ask that a panel of the folder also holds, word for word,
-  is open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no
-  closing line does while the panel holds it, and `reopen` returns it. A panel is followed
-  after it is closed too; a question withdrawn from a panel that now shows a register stays
-  on the list. Elsewhere the detector guesses, and in a doubt it keeps the sentence, since a
+  lines that explain it, and a sentence of the last field that only repeats one, new or still
+  open, by `Decision N` or by its words, adds none; every other line, and every message without
+  the style, is read as before. An ask that this session also put on a panel of the folder, word
+  for word, is open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no
+  closing line does while the panel holds it, and `reopen` returns it; another session's
+  question with the same words changes nothing. A panel is followed after it is closed too; a
+  question withdrawn from a panel that now shows a register stays on the list. Elsewhere the detector guesses, and in a doubt it keeps the sentence, since a
   lost request costs more than a line. So one that asks nothing can enter the list: a
   `Withdrawn` line takes it off, as it does any ask. After `away_hours` (24 by default) without an owner-typed
   prompt, each ask is owed a line again. At a stop with nothing in flight (`background_tasks` empty or

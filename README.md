@@ -160,8 +160,8 @@ for you), **Decisions** (a numbered list, or `None`), **Next** and **Ask**. A ne
 is explained once, with its options, a recommendation and what happens if it waits; an
 open one takes one line until it is answered or withdrawn. A notice, an explanation and
 the state of a program use the same fields, each with its own limit, and a series of
-changes ends with a closing report. A long agent-driven run then reads back from its
-closing messages instead of its full transcript. Off by default — pick it under
+changes ends with a closing report; a short answer keeps no fields. A long agent-driven run
+then reads back from its closing messages instead of its full transcript. Off by default — pick it under
 `/config`, or set `"outputStyle": "session-workflow:step-digest"` in your user or
 project settings. (The plugin ships it under that namespaced name; the bare
 `step-digest` resolves only for a project-local `.claude/output-styles/` file.)

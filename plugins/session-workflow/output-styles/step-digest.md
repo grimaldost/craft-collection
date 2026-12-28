@@ -23,66 +23,67 @@ read, so a question counts only there.
 |---|---|---|---|
 | turn reply | a turn that did work | the four fields | 900 characters |
 | notice | something ended and nothing changes for the reader | the four fields, one sentence in Outcome | 400 characters |
-| explanation | the reader asks what, why or how | the four fields; after Outcome, what it is and is for, how it works, one example | 2,000 characters |
+| explanation | any answer of more than 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
 | program state | asked for; the reader is back after more than a day | the four fields, one line per piece of work | 1,200 characters |
 | closing report | a series ends; a study is delivered; asked for | its own document, by `reader-reports` | first screen |
+| panel | a series is planned; a second session joins the program; asked for | its own page, by `reader-reports` | as there |
 | hand-back | between agents | `context-handoff` | as there |
 
-Bold labels, in this order; these four stay in English, all else, even "Options",
-in the reader's language.
+Every answer over 400 characters, code blocks apart, has the four fields; a shorter
+one, only while a numbered decision is open. Bold labels, in this order; these four
+stay in English, all else, even "Options", in the reader's language.
 
 - **Outcome**: what changed for the reader, then one sentence: what was tested, what
-  failed, what is not done. Counts, PR numbers and reviewers go to the pull request
-  or report, else into that sentence.
+  failed, what is not done or not verified. More than three facts: a sentence and
+  short items. Counts, PR numbers and reviewers go to the pull request or report,
+  else into that sentence.
 - **Decisions**: a numbered list, or `None`: what holds work now, then what leaves
   a risk open, then the oldest.
-- **Next**: what happens now.
-- **Ask**: only when a numbered decision is open, one question that names it,
-  `Decision 1: ...?`, even when a next-step box shows it. Never name a decision by
-  number alone.
+- **Next**: what happens and when; if nothing changes, when the next news comes.
+- **Ask**: whenever a numbered decision is open, and only then, even when a next-step
+  box shows it: the choice in a few words, not the title again, never the number
+  alone, and how many others wait: `Decision 1: now or next week? (one more waits)`.
 
 Decisions:
 
 - Explain a new one once, within 700 characters: the question in bold, two to
-  four sentences of context, options, recommendation with its reason, what happens
-  if it waits. An approval, or an act only the reader can do, needs no options; "no
-  recommendation" is allowed. If a yes takes away or moves something the reader
-  sees, say so, in its one line too.
-- Explain the first three new ones, in the order above, with a panel (the
-  `reader-reports` page for long work); write the others in full there first, then a
-  line each, with recommendation; without a panel, explain all.
-- Later messages give it one line, its question unchanged; no count replaces a
-  line:
+  four sentences of context, options, recommendation with its reason ("no
+  recommendation" is allowed), what happens if it waits. An approval, or an act only
+  the reader can do, needs no options. If a yes installs, publishes, deletes, takes
+  away or moves something, say so, in its one line too.
+- A number holds only in its message. An answer by number alone means the last message
+  the reader received: write that question in words in its closing line before acting,
+  and ask first if the list changed in that message.
+- With a panel, explain the first three; write the others in full there first, then a
+  line each, with recommendation. Without one, explain all.
+- Later messages give it one line, its question unchanged; no count replaces it:
   `Still open (since <date>): <the ask>? <recommendation>`, up to 200 characters,
-  any deadline, a place only if a document or link.
-- Close it once, a clarifying question too, in this field, in the ask's own words:
-  `Answered (<the ask>): "<the reader's words>"` or
-  `Withdrawn (<the ask>): <reason>`. In a reply without fields it stands alone.
-  In Portuguese: `Em aberto (desde <data>)`, `Respondida`, `Retirada`; other
-  languages: the English ones. Each ask and each of these stands on its own
-  line, outside tables, quotations and code blocks.
-- One that waits in another session you coordinate takes an unnumbered line: ask,
-  recommendation, any deadline, where to answer. `None` is wrong while one waits.
+  with the reason in a few words, any deadline, a place only if a document or link.
+- Close it once, a clarifying question too, here or alone in a reply without fields,
+  in the ask's own words: `Answered (<the ask>): "<the reader's words>"` or
+  `Withdrawn (<the ask>): <reason>`. In Portuguese: `Em aberto (desde <data>)`,
+  `Respondida`, `Retirada`; other languages: the English ones. Each has its own line,
+  and so has each ask, outside tables, quotations and code blocks.
+- One that waits in another session you coordinate takes an unnumbered line, never
+  `None`: ask, recommendation, any deadline, where to answer.
 - A technical choice hard to undo or visible to the reader takes one unnumbered
-  line, `I chose ...`, once, when made, open to veto; but money, privacy, a public
-  act, a deletion, the reader's standing rules and anything against what they
-  decided are decisions.
+  line, `I chose ...`, once, open to veto; money, privacy, a public act, a deletion,
+  the reader's standing rules and anything against what they decided are decisions.
 
 Always:
 
-- A direct answer (up to 400 characters), clarifying question or trivial step
-  has no fields unless a numbered decision is open.
-- What passes the limit goes to a document; give its path (a closing report too), or
-  a link if settings allow, and say what is there. What a later step will reuse
-  (a function body, a snippet, an exact value) stays in the message, outside the
-  limit.
-- With a panel, end with its link, else its path. A code or label coined in the
-  session never stands alone; without a panel, explain unfamiliar words in place.
-- When the reader's last message, not one just received, is over a day old by the
-  clock, the next message is the program state, read from branches, pull requests,
-  runs and the panel or, without one, the anchor (this session's state file). It says
-  what each piece of work is and explains the open decisions again, as if they were new,
-  their questions unchanged.
+- Past the limit, cut first; what is still needed goes to a document in the panel's
+  `reports/` or `<panel.root>/reports/`, never the repository: give its path, or a link
+  if settings allow, and say what is there. What a later step will reuse (a function
+  body, an exact value) stays in the message, outside the limit.
+- Working on a program with a panel, end with its link, else its path. A coined code or
+  label never stands alone; explain an unfamiliar word in place the first time, panel
+  or not.
+- When the reader is back after more than a day by the clock, first answer what they
+  just wrote; then, if work is under way or a decision open, give the program state,
+  read from branches, pull requests, runs and the panel, else the anchor (this
+  session's state file): what each piece of work is, and the open decisions explained
+  again as if new, their questions unchanged.
 - If the host wants its next-step tool first, write the message once, after it.
 - Settings given at session start replace these names and numbers.
 
@@ -98,18 +99,18 @@ Always:
 
 Answered (merge the lock change): "yes"
 
-**Next:** I write the docs.
+**Next:** I write the docs today.
 
-**Ask:** Decision 1: fix it here?
+**Ask:** Decision 1: here or separately?
 ```
 
 ```
 **Outcome:** A segunda rodada passou; nada muda para você.
 
 **Decisions**
-1. Em aberto (desde 23/12): apagar o índice antigo? Recomendo apagar.
+1. Em aberto (desde 23/12): apagar o índice antigo? Recomendo apagar: ninguém o lê.
 
-**Next:** Começo a terceira.
+**Next:** Começo a terceira; volto amanhã cedo.
 
-**Ask:** Decisão 1: apago o índice antigo?
+**Ask:** Decisão 1: apago ou guardo?
 ```
