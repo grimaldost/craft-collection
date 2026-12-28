@@ -105,7 +105,7 @@ The behaviour each section keeps when a part is missing. No row may fail in sile
 
 | Missing | What happens |
 |---|---|
-| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one, the field check names no fault, and the pending-asks gate reads a message as 0.34.0 did but for the differences that §3 names. Both READMEs give the exact setting in their first mention of the forms |
+| The output style is not selected | Replies do not change, no panel is opened unless the reader asks for one or a project report brings it (§4), the field check names no fault, and the pending-asks gate reads a message as 0.34.0 did but for the differences that §3 names. Both READMEs give the exact setting in their first mention of the forms |
 | A tool that sends a page to a private link | The page and the report are local files. The message ends with the panel's path instead of a link |
 | Settings that allow sending | The same: sending is off by default, whatever tools exist |
 | keel, or a register in use | The panel keeps the questions itself |
@@ -316,7 +316,8 @@ names the empty ones, as it does the parts found nowhere.
 **The skill** `reader-reports` (`plugins/session-workflow/skills/reader-reports/SKILL.md`) says:
 
 - when a panel is due: a series is planned or a second session works on the same program, for a reader who
-  chose the style; or whenever the reader asks for one;
+  chose the style; whenever the reader asks for one; or, whatever the style, when a project report is due on a
+  project that goes on (§4);
 - what is written first: `What it is` and `Under way`, when the panel is opened; and, in the turn that a
   message or a question first uses it, each name the reader may not know, in the glossary;
 - how it changes: the question by its command, named as the message puts it, word for word, its fields
@@ -331,7 +332,7 @@ names the empty ones, as it does the parts found nowhere.
 - what stays elsewhere: with a panel, a session's anchor holds the panel's path and not its questions, and
   "under way" is one line per piece of work, never a session's cursor.
 
-Its body stays under 700 words and its description under 500 characters.
+Its body stays under 700 words and its description within the 640 characters of §4.
 `plugins/session-workflow/skills/reader-reports/references/settings.md` holds the table of §1 with one
 example file, and a test compares its keys and defaults with the loader's. The skill ships with
 `evals/trigger/reader-reports.json` and `evals/trigger/holdout/reader-reports.json`, the second written by a
@@ -643,7 +644,9 @@ as the only place of the final question, which Ask now repeats; the lines of the
 the message, which now stand in Decisions; a direct answer of any length without fields, now only up to 400
 characters and only while no decision is open; an explanation of any length, now up to 2,000 characters with the
 rest in a document; the program state while the reader is away for more than a day, now only once they are back
-and write; the closing report, whose place the project report takes: it situates the reader first, how the work was checked goes to its annexes, and it comes with each series, a study, a stop or a change of direction, and no longer when a program closes, since each of its series has its own; and the program state when a series closes, which that report replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence,
+and write; the closing report, whose place the project report takes: it situates the reader first, how the work was
+checked goes to its annexes, and it comes with each series, a study, a stop or a change of direction, and no
+longer when a program closes, since each of its series has its own; and the program state when a series closes, which that report replaces. A reviewer who did not write the style compares it with the 0.34.0 text sentence by sentence,
 and any other sentence that lost its rule is either put back or added to this list and to the maintainer's.
 
 **What changes together:** the style's description, so `AGENTS.md`; the root README (the session-workflow
@@ -745,54 +748,54 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:579` | yes |
-| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:381` | yes |
-| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:580` | yes |
+| FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
+| FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:368` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:672` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:463` | yes |
-| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:705` | yes |
-| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:675` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:464` | yes |
+| FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:406` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:708` | yes |
+| FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:416` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
-| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
-| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
+| FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:363` | yes |
+| FM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:406` | yes |
+| FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:383` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:596` | yes |
-| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:344` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:446` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:597` | yes |
+| FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:345` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:447` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
-| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
+| FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:410` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:690` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:693` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:631` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:601` | yes |
-| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:632` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:602` | yes |
+| AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:423` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
-| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
-| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
+| AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:404` | yes |
+| AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:385` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:590` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:596` | yes |
-| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:591` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:597` | yes |
+| AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:392` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
-| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
-| AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:423` | yes |
-| AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:397` | yes |
-| AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
-| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:443` | yes |
-| AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
-| AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
+| AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
+| AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:424` | yes |
+| AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:398` | yes |
+| AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:394` | yes |
+| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:444` | yes |
+| AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:389` | yes |
+| AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
 | AM-24 | §1 | `docs/specs/2026-12-27-reader-reports.md:176` | yes |
-| AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:412` | yes |
-| AM-26 | §4 | `docs/specs/2026-12-27-reader-reports.md:490` | yes |
+| AM-25 | §3 | `docs/specs/2026-12-27-reader-reports.md:413` | yes |
+| AM-26 | §4 | `docs/specs/2026-12-27-reader-reports.md:491` | yes |
