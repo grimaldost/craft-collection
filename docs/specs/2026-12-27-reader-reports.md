@@ -422,17 +422,19 @@ lost or cannot be read is named here, for a session that works on it to tell the
   second field is one ask, whatever words it uses, with the lines that explain it. When that field has a
   numbered item, new or still open, or opens by saying that there is none, its lines without a number put no ask
   of this session: that is where the style names what waits in another session. It says so when its first
-  sentence, up to a period or the end of the line, opens with that word and asks nothing: `Nothing blocks it:
-  may I publish?` is an ask. The three exact lines count there too. With neither, the field is read as today,
-  and so is everything outside it. A sentence of the last field that only repeats a numbered item, a new
-  decision or one still open, by `Decision N`, `Decisão N` anywhere in it, several of them at once, or its text
-  word for word, is no ask of its own, and neither is one that only asks for a yes; when there is no item N, or
-  the sentence holds another ask, it is read as today. It holds another when a word that the items lack follows
-  an "and", or when it has two such words and puts no alternative with "or": the choice in a few words is what
-  the style asks for. In a doubt it holds one: a false ask costs a line, a lost one costs a decision. An open
-  item that names no ask on the list puts its own there, so that none is lost. A numbered new decision is an ask
-  already on the list only word for word: the longer text of another does not take its place. The three exact
-  lines count inside an item too, nested or not, each on its own line.
+  sentence opens with `None` or `Nenhuma`, or with `Nothing`, `Nada` or `No` alone or beside a word of the kind
+  (`Nothing to decide`, `No new decisions`), and asks nothing. `Nothing blocks it: may I publish?` is an ask,
+  and so is `No convoy o CI está verde. Posso fazer o merge?`, where `No` is Portuguese for "in the". The three
+  exact lines count there too. With neither, the field is read as today, and so is everything outside it. A
+  sentence of the last field that only repeats a numbered item, a new decision or one still open, by `Decision
+  N`, `Decisão N` anywhere in it, several of them at once, or its text word for word, is no ask of its own, and
+  neither is one that only asks for a yes; when there is no item N, or the sentence holds another ask, it is
+  read as today. It holds another when a word that the items lack follows an "and", or when it has two such
+  words and puts no alternative with "or": the choice in a few words is what the style asks for. In a doubt it
+  holds one: a false ask costs a line, a lost one costs a decision. An open item that names no ask on the list
+  puts its own there, so that none is lost. A numbered new decision is an ask already on the list only word for
+  word: the longer text of another does not take its place. The three exact lines count inside an item too,
+  nested or not, each on its own line.
 - An ask of this session that a panel also holds, recorded from this session and word for word, is open or
   closed as the panel says; any other question says nothing of it, however close, and neither does one with the
   same words from another session. A panel closed since still says what it closed. A closing in the panel takes
@@ -686,17 +688,17 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:258` | yes |
 | FM-2 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | FM-3 | §1 | `docs/specs/2026-12-27-reader-reports.md:160` | yes |
-| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:521` | yes |
+| FM-4 | §5 | `docs/specs/2026-12-27-reader-reports.md:523` | yes |
 | FM-5 | §3 | `docs/specs/2026-12-27-reader-reports.md:381` | yes |
 | FM-6 | §3 | `docs/specs/2026-12-27-reader-reports.md:367` | yes |
 | FM-7 | §2 | `docs/specs/2026-12-27-reader-reports.md:199` | yes |
 | FM-8 | Without the other parts | `docs/specs/2026-12-27-reader-reports.md:114` | yes |
 | FM-9 | §2 | `docs/specs/2026-12-27-reader-reports.md:211` | yes |
 | FM-10 | §2 | `docs/specs/2026-12-27-reader-reports.md:276` | yes |
-| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:616` | yes |
-| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:461` | yes |
+| FM-11 | PR ↔ section manifest | `docs/specs/2026-12-27-reader-reports.md:618` | yes |
+| FM-12 | §3 | `docs/specs/2026-12-27-reader-reports.md:463` | yes |
 | FM-13 | §3 | `docs/specs/2026-12-27-reader-reports.md:405` | yes |
-| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:646` | yes |
+| FM-14 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:648` | yes |
 | FM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:415` | yes |
 | FM-16 | Context | `docs/specs/2026-12-27-reader-reports.md:23` | yes |
 | FM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:362` | yes |
@@ -704,34 +706,34 @@ register's page lacks is named, never dropped. AM-2: a panel moves to a register
 | FM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:382` | yes |
 | FM-20 | §1 | `docs/specs/2026-12-27-reader-reports.md:158` | yes |
 | FM-21 | §1 | `docs/specs/2026-12-27-reader-reports.md:190` | yes |
-| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:538` | yes |
+| FM-22 | §5 | `docs/specs/2026-12-27-reader-reports.md:540` | yes |
 | FM-23 | §2 | `docs/specs/2026-12-27-reader-reports.md:344` | yes |
-| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:444` | yes |
+| FM-24 | §3 | `docs/specs/2026-12-27-reader-reports.md:446` | yes |
 | FM-25 | §2 | `docs/specs/2026-12-27-reader-reports.md:223` | yes |
 | FM-26 | §3 | `docs/specs/2026-12-27-reader-reports.md:409` | yes |
 | FM-27 | §2 | `docs/specs/2026-12-27-reader-reports.md:230` | yes |
-| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:634` | yes |
+| FM-28 | Definition of Done (this spec) | `docs/specs/2026-12-27-reader-reports.md:636` | yes |
 | AM-1 | §2 | `docs/specs/2026-12-27-reader-reports.md:304` | yes |
 | AM-2 | §2 | `docs/specs/2026-12-27-reader-reports.md:264` | yes |
 | AM-3 | §2 | `docs/specs/2026-12-27-reader-reports.md:206` | yes |
 | AM-4 | §2 | `docs/specs/2026-12-27-reader-reports.md:305` | yes |
-| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:573` | yes |
-| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:543` | yes |
+| AM-5 | §5 | `docs/specs/2026-12-27-reader-reports.md:575` | yes |
+| AM-6 | §5 | `docs/specs/2026-12-27-reader-reports.md:545` | yes |
 | AM-7 | §3 | `docs/specs/2026-12-27-reader-reports.md:422` | yes |
 | AM-8 | §2 | `docs/specs/2026-12-27-reader-reports.md:293` | yes |
 | AM-9 | §3 | `docs/specs/2026-12-27-reader-reports.md:403` | yes |
 | AM-10 | §3 | `docs/specs/2026-12-27-reader-reports.md:384` | yes |
 | AM-11 | §1 | `docs/specs/2026-12-27-reader-reports.md:164` | yes |
 | AM-12 | §2 | `docs/specs/2026-12-27-reader-reports.md:217` | yes |
-| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:532` | yes |
-| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:538` | yes |
+| AM-13 | §5 | `docs/specs/2026-12-27-reader-reports.md:534` | yes |
+| AM-14 | §5 | `docs/specs/2026-12-27-reader-reports.md:540` | yes |
 | AM-15 | §3 | `docs/specs/2026-12-27-reader-reports.md:391` | yes |
 | AM-16 | §2 | `docs/specs/2026-12-27-reader-reports.md:232` | yes |
 | AM-17 | §3 | `docs/specs/2026-12-27-reader-reports.md:387` | yes |
 | AM-18 | §3 | `docs/specs/2026-12-27-reader-reports.md:423` | yes |
 | AM-19 | §3 | `docs/specs/2026-12-27-reader-reports.md:397` | yes |
 | AM-20 | §3 | `docs/specs/2026-12-27-reader-reports.md:393` | yes |
-| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:441` | yes |
+| AM-21 | §3 | `docs/specs/2026-12-27-reader-reports.md:443` | yes |
 | AM-22 | §3 | `docs/specs/2026-12-27-reader-reports.md:388` | yes |
 | AM-23 | §3 | `docs/specs/2026-12-27-reader-reports.md:402` | yes |
 | AM-24 | §1 | `docs/specs/2026-12-27-reader-reports.md:176` | yes |
