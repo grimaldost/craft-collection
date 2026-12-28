@@ -42,8 +42,8 @@ tagged.
   part of the page has one heading. Nothing is sent anywhere: `panel.link` is off by default, and a
   session sends the page with its own tool. `references/settings.md` lists every setting;
   `docs/adr/0016-reader-panel.md` records the choices behind the panel. The new `reader-reports`
-  skill says when a panel is due, who changes it and who sends it; its trigger dataset ships
-  unmeasured. Nothing was taken out.
+  skill says when a panel is due, who changes it and who sends it; its trigger dataset was run
+  once, as the item on the project report says. Nothing was taken out.
 - **The project report has a template: `reader-reports`, `references/project-report.md`.** It is a
   document for a reader who comes back after days, and places them: what the project is, where it
   stands, how it works, what the cycle did and what to decide. It is due when a series ends, a study
@@ -62,8 +62,10 @@ tagged.
   when the harness can make one and `panel.link` is true, and a Markdown file in the panel's
   `reports/` folder, or in one beside the panels, otherwise; never a file of the repository. A study
   that ends there is read for its answer, with its findings in place of the phases. The
-  `reader-reports` skill says when it is due and its description names it. On the project's trigger
-  cases the description was not measured. In `context-handoff`, the phase briefs now ask a design
+  `reader-reports` skill says when it is due and its description names it. Each visible trigger case
+  was run once, on Opus 5.6 in an empty folder: with the style selected, 11 of the 12 requests that
+  should call the skill did, and none of the 11 others; without the style, 4 of the 12, and none of
+  the 11. In `context-handoff`, the phase briefs now ask a design
   that takes away or moves something its reader sees to list it apart before approval, and the
   closing block's artifacts name the project report and the panel.
 - **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a stop
