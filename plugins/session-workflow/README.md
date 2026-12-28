@@ -280,8 +280,8 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   the same turn (`hooks/prompt_kind.py` is the rule). An ask is carried by the same ask put again,
   by a `Still open (since <date>): <the ask>?` line, or, in the turn that raised it, by two of its
   words. Only `Answered (<the ask>): "<words>"` and `Withdrawn (<the ask>): <reason>` take an ask
-  off; one that fits two asks equally, even one already closed, or none, closes nothing,
-  and the ask is owed again in the next round. The labels are also read in Portuguese (`Em aberto`,
+  off; one that fits two asks equally, even one already closed, or none, closes nothing, and the ask
+  is owed again in the next round. The labels are also read in Portuguese (`Em aberto`,
   `Respondida`, `Retirada`). A list heading above its items and a courtesy ("let me know if you want
   ...") are not asks; "let me know if we should ..." is one. When you chose the `step-digest` style
   and the message carries its fields, each numbered new decision of the second field is one ask too,
@@ -306,12 +306,11 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   turns the advice on and `SESSION_WORKFLOW_FINAL_BLOCK_GATE=0` turns the hook off; `python
   hooks/final_block_gate.py --health` prints the counts and each ask that left the list, with why:
   answered or withdrawn, by a line or on the panel, joined to a longer text of the same ask, or cut
-  by the cap of 40. The quotation and the reason of a closing line are not stored, only a short
-  digest that says whether two quotations are the same; a line that lacks them is no closing line,
-  and is read, and may be stored, as any other sentence. Since 0.29.0 there is no hook on the
-  desktop next-step box (`mcp__ccd_turn__wrap_up`): the collection hooks none of the desktop app's
-  own tools, so a question shown only in the box does not count as carried, and the style keeps it
-  in the message.
+  by the cap of 40. The quotation and the reason of a closing line are not stored; a line that lacks
+  them is no closing line, and is read, and may be stored, as any other sentence. Since 0.29.0 there
+  is no hook on the desktop next-step box (`mcp__ccd_turn__wrap_up`): the collection hooks none of
+  the desktop app's own tools, so a question shown only in the box does not count as carried, and
+  the style keeps it in the message.
 - **PostToolUse / PreToolUse (Bash/PowerShell)** — series guard: the owner's rule that a
   series of two or more PR-sized changes goes through keel's Definition of Ready and runs
   with convoy's gate as the judge of each change, enforced at the moment a session turns
