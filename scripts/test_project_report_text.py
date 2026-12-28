@@ -180,7 +180,7 @@ def test_the_two_places_a_report_may_live():
         _section('Where it lives'),
         'Where the harness has a tool that makes private documents and `panel.link` is true, the '
         'report is a document there',
-        "Otherwise it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, "
+        "Without the tool or the setting, it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, "
         'or in `<panel.root>/reports/` when there is no panel',
         "It never goes in the project's repository",
         'A panel lists it',
@@ -222,7 +222,7 @@ def test_the_skill_says_what_may_leave():
         "a question leaves the panel only with the reader's words or the reason it is no longer "
         'asked',
         'With `panel.link` true (off by default) and a tool for private links',
-        "Never share it: opening it to anyone else is the reader's act.",
+        'Never share it: only the reader opens it to others.',
     )
 
 

@@ -324,8 +324,8 @@ names the empty ones, as it does the parts found nowhere.
   plain text; or the section by an edit, in the same turn as the fact, then `page` once, at the end of the
   turn;
 - who sends it: the session that changed it. When `panel.link` is true and the harness has a tool that sends
-  a page to a private link, it sends `index.html` to the same link and runs `sent`; otherwise it gives the
-  path;
+  a page to a private link, it sends `index.html` to the same link and runs `sent`; it never shares the page,
+  since opening it to anyone else is the reader's act; otherwise it gives the path;
 - who keeps the sections: the session that coordinates, and when none does, the session that works;
 - with a register: `panel.md` holds only what its page lacks: a whole section, a line of work outside its
   series, or what followed a question;
@@ -547,7 +547,7 @@ Where the harness has no agents, the session does the three readings itself, one
 nobody else read it.
 
 **Where it lives.** Where the harness has a tool that makes private documents and `panel.link` is true, the report is
-a document there; otherwise it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or in
+a document there, which the session never shares; otherwise it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or in
 `<panel.root>/reports/` when there is no panel, and never in the repository. So does any text that passes the limit of
 a message, after it was cut. A panel lists it. A corrected report keeps its place and says in the header what it
 replaces.

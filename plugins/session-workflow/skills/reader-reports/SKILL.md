@@ -84,8 +84,8 @@ What followed a question: an item of `panel.md` under `Waiting for you` or
 
 The session that changed it. With `panel.link` true (off by default) and a tool for private
 links (only the reader's account opens one), send `index.html` to the same link, then run
-`sent`; a report needs its own link. Never share it: opening it to anyone else is the reader's
-act. Otherwise end the message with the panel's path.
+`sent`; a report needs its own link. Never share it: only the reader opens it to
+others. Without a link, end the message with the panel's path.
 
 ## What stays elsewhere
 

@@ -145,9 +145,9 @@ annex on how it was checked that nobody else read it.
 ## Where it lives
 
 Where the harness has a tool that makes private documents and `panel.link` is true, the report is a
-document there: one that only the reader's account opens. The session never shares it. Otherwise it
-is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or in
-`<panel.root>/reports/` when there is no panel. It never goes in the project's repository: it is
+document there: one that only the reader's account opens. The session never shares it. Without the
+tool or the setting, it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, or
+in `<panel.root>/reports/` when there is no panel. It never goes in the project's repository: it is
 written for one reader. What a message still needs past its limit, once it was cut, goes to the same
 place. The keys are in [`settings.md`](settings.md).
 
