@@ -32,13 +32,12 @@ four different non-blank labels, and a file that is not JSON are each a problem 
 key or the file named. That key keeps its default and the others still count. A file that
 `$READER_REPORTS_FILE` names and that does not exist is a problem too.
 
-The style decides what a session hears. Without it, faults are recorded and not told, nothing
-is said when the reader comes back, and the pending-asks gate reads a message as it did
-before the fields. What a panel closed is told either way, unless `check` is `"off"`. Whether the style is selected is read
-from the harness settings and not from this file:
-`outputStyle` is `step-digest` or `session-workflow:step-digest` in the first of the
-project's `settings.local.json`, the project's `settings.json` and the user's
-`settings.json` that has the key.
+The style decides what a session hears. Without it, faults are recorded and not told, nothing is
+said when the reader comes back, and the pending-asks gate reads a message as it did before the
+fields. What a panel closed is told either way, unless `check` is `"off"`. Whether the style is
+selected is read from the harness settings and not from this file: `outputStyle` is `step-digest` or
+`session-workflow:step-digest` in the first of the project's `settings.local.json`, the project's
+`settings.json` and the user's `settings.json` that has the key.
 
 ## Example
 

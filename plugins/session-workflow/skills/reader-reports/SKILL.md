@@ -5,9 +5,10 @@ description: Keep a reader panel for a long piece of work — one page with its 
 
 # Reader reports: the panel
 
-A panel shows the reader of long agent work what waits for them and what the words mean, one per program (a long piece of work, in one or several repositories). Wording and
-layout are yours. Two rules are fixed: a question leaves the panel only with the reader's own
-words or the reason it is no longer asked, and the page is rendered, never edited.
+A panel shows the reader of long agent work what waits for them and what the words mean, one per
+program (a long piece of work, in one or several repositories). Wording and layout are yours. Two
+rules are fixed: a question leaves the panel only with the reader's own words or the reason it is no
+longer asked, and the page is rendered, never edited.
 
 ## When a panel is due
 

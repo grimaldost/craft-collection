@@ -19,33 +19,34 @@ tagged.
   Outcome, Decisions, Next and Ask fields, the ones missing, repeated or out of order, and
   the numbered decisions. The check of the fields was run over 4533 closing messages of
   sessions that had not selected the style and named none. Nothing was taken out.
-- **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder
-  under `panel.root` with the open questions of a long piece of work (`panel.json`, written only
-  by the commands), its sections (`panel.md`: what it is, under way, what changed, reports and
+- **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder under
+  `panel.root` with the open questions of a long piece of work (`panel.json`, written only by
+  the commands), its sections (`panel.md`: what it is, under way, what changed, reports and
   documents, glossary) and one page rendered from the two (`index.html`). The commands are
-  `open`, `ask`, `answer`, `withdraw`, `reopen`, `show`, `page`, `sent`, `source` and `close`. A question is closed
-  only with the reader's words or a reason. A panel covers its folders and what is below them, a
-  linked git worktree counting as its main checkout. A program that keeps its questions in a
-  register opens the panel with `--source`, or moves it there later with `source`: the panel
-  then keeps no questions of its own, shows the register's page and the answers it had recorded,
-  and names at the end each part that neither has. The register says which part a heading opens
-  with a comment before it (`<!-- keel:section now -->`), or else by the heading's words. What
-  followed a question, written in `panel.md` as an item that opens with its number or code
-  (`- PARSE-D3: carried out at 18:06`), is shown beside that question, and each part of the
-  page has one heading. Nothing is sent
-  anywhere: `panel.link` is off by default, and a session sends the page with its own tool.
-  `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
-  choices behind the panel. The new `reader-reports` skill says when a panel is due, who
-  changes it and who sends it; its trigger dataset ships unmeasured. Nothing was taken out.
-- **The closing report has a template: `reader-reports`, `references/closing-report.md`.** It is
-  due when a series ends, a study is delivered or it is asked for, and only when asked for with
-  `closing_report` set to `"asked"`. It opens with the four fields, then says what was promised,
-  what went wrong, how it was checked, what was left out, what was chosen without the reader and
-  what each name means. It is a private document when the harness can make one and `panel.link`
-  is true, and a Markdown file in a `reports/` folder otherwise. In `context-handoff`, the phase
-  briefs now ask a design that takes away or moves something its reader sees to list it apart
-  before approval, and the closing block's artifacts name the report and the panel. Nothing was
-  taken out; two sentences of the `reader-reports` skill were shortened without losing a rule.
+  `open`, `ask`, `answer`, `withdraw`, `reopen`, `show`, `page`, `sent`, `source` and `close`.
+  A question is closed only with the reader's words or a reason. A panel covers its folders and
+  what is below them, a linked git worktree counting as its main checkout. A program that keeps
+  its questions in a register opens the panel with `--source`, or moves it there later with
+  `source`: the panel then keeps no questions of its own, shows the register's page and the
+  answers it had recorded, and names at the end each part that neither has. The register says
+  which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by
+  the heading's words. What followed a question, written in `panel.md` as an item that opens
+  with its number or code (`- PARSE-D3: carried out at 18:06`), is shown beside that question,
+  and each part of the page has one heading. Nothing is sent anywhere: `panel.link` is off by
+  default, and a session sends the page with its own tool. `references/settings.md` lists every
+  setting; `docs/adr/0016-reader-panel.md` records the choices behind the panel. The new
+  `reader-reports` skill says when a panel is due, who changes it and who sends it; its trigger
+  dataset ships unmeasured. Nothing was taken out.
+- **The closing report has a template: `reader-reports`, `references/closing-report.md`.** It
+  is due when a series ends, a study is delivered or it is asked for, and only when asked for
+  with `closing_report` set to `"asked"`. It opens with the four fields, then says what was
+  promised, what went wrong, how it was checked, what was left out, what was chosen without the
+  reader and what each name means. It is a private document when the harness can make one and
+  `panel.link` is true, and a Markdown file in a `reports/` folder otherwise. In
+  `context-handoff`, the phase briefs now ask a design that takes away or moves something its
+  reader sees to list it apart before approval, and the closing block's artifacts name the
+  report and the panel. Nothing was taken out; two sentences of the `reader-reports` skill were
+  shortened without losing a rule.
 - **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a
   stop it stores what a report got wrong (a field missing, repeated or out of order, or the
   panel's page left out after an earlier message gave it) and prints nothing; the next prompt
@@ -66,22 +67,22 @@ tagged.
 
 ### Changed
 
-- **`step-digest` has the four labelled fields again.** Every report to the reader has
-  Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in
-  English and all else in the reader's language. Outcome says what was tested, what failed and
-  what is not done. The forms are a turn reply (900 characters), a notice
-  (400), an explanation (2,000), the program state (1,200), the closing report and the
-  hand-back; the limits leave the decisions out. Decisions is a numbered list. A new one is
-  explained once, with two to four sentences of context, and later takes one line of up to 200
-  characters, which was about 160; with a panel a message explains the first three, and the
-  others are written in full on the panel first. A numbered decision brings Ask, and gives
-  fields to a direct answer. A decision that waits in another session takes an unnumbered line,
-  only from the session that coordinates that one. A decision whose yes takes something away
-  from the reader says so, in its one line too. `I chose ...` is one unnumbered line that the
-  reader may veto, never used for money, privacy, a public act, a deletion, a standing rule or
-  anything against what the reader had decided. What passes a limit goes to a document, given
-  by its path, or by a link when the settings allow one. The settings of `reader-reports` replace the names and the numbers. The
-  description changed with the style, which has 950 words, 751 before.
+- **`step-digest` has the four labelled fields again.** Every report to the reader has Outcome,
+  Decisions, Next and Ask, in bold and in that order, with those four labels in English and all
+  else in the reader's language. Outcome says what was tested, what failed and what is not
+  done. The forms are a turn reply (900 characters), a notice (400), an explanation (2,000),
+  the program state (1,200), the closing report and the hand-back; the limits leave the
+  decisions out. Decisions is a numbered list. A new one is explained once, with two to four
+  sentences of context, and later takes one line of up to 200 characters, which was about 160;
+  with a panel a message explains the first three, and the others are written in full on the
+  panel first. A numbered decision brings Ask, and gives fields to a direct answer. A decision
+  that waits in another session takes an unnumbered line, only from the session that
+  coordinates that one. A decision whose yes takes something away from the reader says so, in
+  its one line too. `I chose ...` is one unnumbered line that the reader may veto, never used
+  for money, privacy, a public act, a deletion, a standing rule or anything against what the
+  reader had decided. What passes a limit goes to a document, given by its path, or by a link
+  when the settings allow one. The settings of `reader-reports` replace the names and the
+  numbers. The description changed with the style, which has 950 words, 751 before.
 
   Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
   900, and the 900 of a decision, now 700; every open decision in full after a day away, now
