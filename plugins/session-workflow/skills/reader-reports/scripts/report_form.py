@@ -112,10 +112,11 @@ DEFAULTS = {
         'program_state': 1200,
         'new_decision': 700,
         'open_decision': 200,
+        'project_report_words': 1800,
     },
     'full_decisions': 3,
     'away_hours': 24,
-    'closing_report': 'series',
+    'project_report': 'due',
     'check': 'on',
     'panel': {'root': _panel_root(), 'link': False},
 }
@@ -146,7 +147,7 @@ _RULES = {
         lambda value: type(value) in (int, float) and 0 < value < math.inf,
         'a number above 0',
     ),
-    'closing_report': (lambda value: value in ('series', 'asked'), '"series" or "asked"'),
+    'project_report': (lambda value: value in ('due', 'asked'), '"due" or "asked"'),
     'check': (lambda value: value in ('on', 'observe', 'off'), '"on", "observe" or "off"'),
     'panel': {
         'root': (

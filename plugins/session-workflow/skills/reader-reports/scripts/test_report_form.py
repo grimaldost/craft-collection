@@ -13,6 +13,7 @@ import contextlib
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -95,9 +96,10 @@ def test_the_defaults_hold_without_a_settings_file():
             'program_state': 1200,
             'new_decision': 700,
             'open_decision': 200,
+            'project_report_words': 1800,
         }
         assert (found['full_decisions'], found['away_hours']) == (3, 24)
-        assert (found['closing_report'], found['check']) == ('series', 'on')
+        assert (found['project_report'], found['check']) == ('due', 'on')
         assert found['panel']['link'] is False
         assert Path(found['panel']['root']) == root / '.local/share/session-workflow/panels'
         assert found['style_selected'] is False
@@ -139,10 +141,10 @@ def test_a_settings_file_overrides_key_by_key():
             root / '.claude/reader-reports.json',
             {
                 'fields': ['Result', 'Choices', 'Then', 'Question'],
-                'limits': {'turn': 500},
+                'limits': {'turn': 500, 'project_report_words': 2500},
                 'full_decisions': 0,
                 'away_hours': 1.5,
-                'closing_report': 'asked',
+                'project_report': 'asked',
                 'check': 'off',
                 'panel': {'root': '~/boards', 'link': True},
             },
@@ -150,9 +152,10 @@ def test_a_settings_file_overrides_key_by_key():
         found, problems = load(root)
         assert problems == []
         assert found['fields'] == ['Result', 'Choices', 'Then', 'Question']
-        assert found['limits'] == {**rf.DEFAULTS['limits'], 'turn': 500}
+        changed = {'turn': 500, 'project_report_words': 2500}
+        assert found['limits'] == {**rf.DEFAULTS['limits'], **changed}
         assert (found['full_decisions'], found['away_hours']) == (0, 1.5)
-        assert (found['closing_report'], found['check']) == ('asked', 'off')
+        assert (found['project_report'], found['check']) == ('asked', 'off')
         assert Path(found['panel']['root']) == root / 'boards'
         assert found['panel']['link'] is True
         assert rf.DEFAULTS['limits']['turn'] == 900
@@ -215,7 +218,7 @@ def test_a_half_wrong_file_keeps_the_keys_that_are_right():
                 'limits': {'turn': '900', 'notice': 300, 'colour': 1},
                 'full_decisions': True,
                 'away_hours': 12,
-                'closing_report': 'never',
+                'project_report': 'never',
                 'check': 'observe',
                 'panel': {'root': 5, 'link': True},
                 'speed': 1,
@@ -225,11 +228,11 @@ def test_a_half_wrong_file_keeps_the_keys_that_are_right():
         assert found['limits'] == {**rf.DEFAULTS['limits'], 'notice': 300}
         assert found['fields'] == rf.DEFAULTS['fields']
         assert (found['full_decisions'], found['away_hours']) == (3, 12)
-        assert (found['closing_report'], found['check']) == ('series', 'observe')
+        assert (found['project_report'], found['check']) == ('due', 'observe')
         assert found['panel']['link'] is True
         assert found['panel']['root'] == rf.load_settings(root / 'none')[0]['panel']['root']
         keys = ('fields', 'limits.turn', 'limits.colour', 'full_decisions')
-        keys += ('closing_report', 'panel.root', 'speed')
+        keys += ('project_report', 'panel.root', 'speed')
         assert len(problems) == len(keys), problems
         for key in keys:
             assert any(f' {key} ' in problem and str(path) in problem for problem in problems), key
@@ -237,6 +240,19 @@ def test_a_half_wrong_file_keeps_the_keys_that_are_right():
         found, problems = load(root)
         assert found['check'] == 'off' and found['limits'] == rf.DEFAULTS['limits']
         assert len(problems) == 1 and ' limits ' in problems[0], problems
+
+
+def test_the_settings_page_names_every_key_and_its_example_loads():
+    page = (Path(__file__).parent.parent / 'references' / 'settings.md').read_text(encoding='utf-8')
+    keys = []
+    for key, value in rf.DEFAULTS.items():
+        keys += [f'{key}.{inner}' for inner in value] if isinstance(value, dict) else [key]
+    assert re.findall(r'^\| `([a-z_.]+)` \|', page, re.M) == keys
+    assert 'counts words and says so in its name' in ' '.join(page.split())
+    (example,) = re.findall(r'(?ms)^```json\n(.*?)^```', page)
+    with home() as root:
+        write(root / '.claude/reader-reports.json', example)
+        assert load(root)[1] == []
 
 
 def test_the_environment_wins_over_the_check_of_the_file():
@@ -880,7 +896,12 @@ def test_each_problem_says_what_the_key_takes():
         ({'check': True}, 'check takes "on", "observe" or "off"'),
         ({'away_hours': 0}, 'away_hours takes a number above 0'),
         ({'fields': ['A', 'A', 'B', 'C']}, 'fields takes four different labels'),
-        ({'closing_report': 'never'}, 'closing_report takes "series" or "asked"'),
+        ({'project_report': 'series'}, 'project_report takes "due" or "asked"'),
+        ({'closing_report': 'asked'}, 'closing_report is not a setting'),
+        (
+            {'limits': {'project_report_words': '1800'}},
+            'limits.project_report_words takes a whole number above 0',
+        ),
         ({'limits': {'turn': '900'}}, 'limits.turn takes a whole number above 0'),
         ({'full_decisions': -1}, 'full_decisions takes a whole number, 0 or more'),
     ):

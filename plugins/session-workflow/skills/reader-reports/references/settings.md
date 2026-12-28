@@ -7,21 +7,25 @@ inside `panel`.
 
 | Key | Default | What it rules |
 |---|---|---|
-| `fields` | `["Outcome", "Decisions", "Next", "Ask"]` | the four labels of a report, in order |
+| `fields` | `["Outcome", "Decisions", "Next", "Ask"]` | the four labels of a closing message, in order |
 | `limits.turn` | `900` | characters of a turn reply, the decisions left out; a longer message without the four fields is a fault, whatever it is |
 | `limits.notice` | `400` | characters of the reply to a notice, the decisions left out |
 | `limits.explanation` | `2000` | characters of an explanation, the decisions left out |
 | `limits.program_state` | `1200` | characters of a program state, the decisions left out |
 | `limits.new_decision` | `700` | characters of each new decision |
 | `limits.open_decision` | `200` | characters of each decision still open |
+| `limits.project_report_words` | `1800` | words of a project report, Terms and names and the annexes left out; the first report on a new design takes 200 more |
 | `full_decisions` | `3` | how many new decisions a message explains in full when a panel holds the others |
 | `away_hours` | `24` | after how many hours without the reader a message of theirs is first answered and then followed by the program state, and each open decision is owed a line again |
-| `closing_report` | `"series"` | `"series"`: a closing report when a series ends, a study is delivered or it is asked for; `"asked"`: only when asked for |
+| `project_report` | `"due"` | `"due"`: a project report when a series ends, a study is delivered, a line of work stops or changes direction, or it is asked for; `"asked"`: only when asked for |
 | `check` | `"on"` | the check of the four fields: `"on"`, which tells the faults of a message to a session whose reader chose the style; `"observe"`, which records them and says nothing; or `"off"` |
 | `panel.root` | `$XDG_DATA_HOME/session-workflow/panels`, else `~/.local/share/session-workflow/panels` | the folder of the panels, as an absolute path; `~` is your home folder |
 | `panel.link` | `false` | whether a session may send a panel's page to a private link: one that only the reader's account opens |
 
-`limits`, `full_decisions` and `closing_report` reach the model as text. No check enforces
+`limits.project_report_words` counts words and says so in its name: every other key of
+`limits` counts characters.
+
+`limits`, `full_decisions` and `project_report` reach the model as text. No check enforces
 them but one: `limits.turn`, its fenced code left out, tells a message that should have had the
 four fields from one that needed none.
 
@@ -54,7 +58,7 @@ Portuguese labels, a panel folder inside the home folder, and leave to send a pa
 {
   "fields": ["Resultado", "Decisões", "A seguir", "Pergunta"],
   "away_hours": 48,
-  "closing_report": "asked",
+  "project_report": "asked",
   "panel": {"root": "~/panels", "link": true}
 }
 ```
