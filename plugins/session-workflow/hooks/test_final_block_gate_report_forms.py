@@ -996,8 +996,8 @@ def test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line():
         'give it one line, its question unchanged; no count replaces it',
         '`Still open (since <date>): <the ask>? <recommendation>`',
         'any deadline, a place only if a document or link',
-        'in another session you coordinate takes an unnumbered line, never `None`: ask, '
-        'recommendation, any deadline, where to answer',
+        'in another session you coordinate takes an unnumbered line, after `None here.` when '
+        'this session has none: ask, recommendation, any deadline, where to answer',
     ):
         assert rule in flat, rule
     for old in ('`Should I ...?`', 'has no field labels', 'every open decision in full'):

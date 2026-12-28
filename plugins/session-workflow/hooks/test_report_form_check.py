@@ -1796,7 +1796,43 @@ def _second(body: str) -> str:
 def test_what_waits_in_another_session_is_no_ask_of_this_one():
     line = f'- {MERGE} I recommend yes; answer in session B.'
     cache = 'No servidor antigo, posso apagar o cache?'
+    # `No` is "in the" in Portuguese, and `Nothing` with a verb is news: the question is kept.
+    kept = [
+        (body, [body[body.index(ask) :]])
+        for body, ask in (
+            ('No convoy o CI est\u00e1 verde. Posso fazer o merge do PR 12?', 'Posso'),
+            ('No report_form.py, posso trocar o nome da fun\u00e7\u00e3o?', 'No'),
+            ('No v0.35.0, posso incluir a corre\u00e7\u00e3o do hook?', 'No'),
+            ('Nothing blocks v0.35.0: may I publish?', 'Nothing'),
+            ('Nothing changed since Friday. May I publish?', 'May'),
+            ('Nada mudou desde sexta. Posso publicar hoje?', 'Posso'),
+            ('No one reads the old index. Should I drop it?', 'Should'),
+        )
+    ]
+    none = [
+        (body, [])
+        for said in (
+            'None here.',
+            'None from this session.',
+            'None right now.',
+            'Nothing.',
+            'Nothing from this session.',
+            'Nothing to decide here.',
+            'No decision from this session.',
+            'No new decisions.',
+            'No open questions here.',
+            'Nenhuma.',
+            'Nenhuma desta sess\u00e3o.',
+            'Nenhuma decis\u00e3o nova.',
+            'Nada desta sess\u00e3o.',
+            'Nada a decidir aqui.',
+            '**None here.**',
+        )
+        for body in (f'{said} In session B: {MERGE}', f'{said}\n{line}')
+    ]
     for body, own in (
+        *kept,
+        *none,
         (f'None from this session. In the others:\n{line}', []),
         (f'None here. In session B: {MERGE}', []),
         (f'Nothing from this session.\n{line}', []),
@@ -1821,6 +1857,22 @@ def test_what_waits_in_another_session_is_no_ask_of_this_one():
         with rig(style=False) as r:
             r.stop(_second(body))
             assert any(MERGE in ask for ask in r.asks()) == (MERGE in body), (body, r.asks())
+            if (body, own) in kept:  # without the style the label stays before the ask
+                assert [ask.removeprefix('Decisions ') for ask in r.asks()] == own, r.asks()
+
+
+def test_a_line_before_the_panel_is_answered_hides_neither_a_fault_nor_the_answer():
+    line = f'Answered ({STAGING}): "yes"'
+    with rig() as r:
+        r.open()
+        r.ask(STAGING)
+        r.stop(f'{NO_NEXT}\n{line}')
+        told = r.prompt()
+        assert 'Next is missing' in told, told
+        assert r.state()['lines'] == [STAGING], r.state()['lines']
+        r.answer(1, 'yes')
+        r.stop(f'{PLAIN}\n{line}')
+        assert '"yes"' in r.prompt()
 
 
 def test_a_line_without_a_number_still_carries_and_closes_what_is_listed():

@@ -167,9 +167,29 @@ _SENTENCE = re.compile(r'(?<=[.!?])\s+|\n+')
 _NONE = re.compile(
     r'(?:\w+\s|[^:\u2013\u2014-]*[:\u2013\u2014-])\W*(none|nothing|nenhuma?|nada)\b', re.I
 )
-# How a second field says that no decision waits. A first sentence that asks says no such thing:
-# `Nothing blocks it: may I publish?`, or `No servidor antigo, posso apagar o cache?`.
-_NO_DECISION = re.compile(r'(?:none|nothing|nenhuma|nada|no)\b(?![^.?\n]*\?)', re.I)
+# How a second field says that no decision waits. `none` and `nenhuma` say it by themselves.
+# `no` and `nothing` (or `nada`) need more than the word: Portuguese `No` means "in the", as in
+# `No convoy o CI passou`, and `Nothing changed since Friday` is news before a question. So they
+# count alone, before punctuation or the end of the line, or before a word that keeps them about
+# decisions. And a first sentence that asks says no such thing: `Nothing blocks it: may I
+# publish?`. It ends at a period before a space or the end, so not inside `v0.35.0`.
+_ALONE = r'[ \t]*(?:[.,;:!(\u2013\u2014]|-[ \t]|$)'
+_ABOUT_DECIDING = (
+    r'[ \t]+(?:here|new|now|open|pending|from|for|to decide|'
+    r'aqui|novo|agora|desta|deste|nesta|neste|por|para|a decidir)\b'
+)
+_OF_DECISIONS = (
+    r'(?:[ \t]+(?:new|open|pending|other|further|more))*'
+    r'[ \t]+(?:decision|question|ask|approval)s?\b'
+)
+_ASKING_SENTENCE = r'(?:[^.?\n]|\.(?!\s|$))*\?'
+_NO_DECISION = re.compile(
+    rf'(?:(?:none|nenhuma)\b'
+    rf'|(?:nothing|nada)\b(?={_ALONE}|{_ABOUT_DECIDING})'
+    rf'|no\b(?={_ALONE}|{_OF_DECISIONS}))'
+    rf'(?!{_ASKING_SENTENCE})',
+    re.I | re.M,
+)
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
 # A sentence that names numbered decisions, one or several, as `Decisions 1, 2 and 3`.
@@ -1045,6 +1065,8 @@ def _read_closings(state: dict, own: list[dict], message: Message) -> None:
         state['lines'] = _distinct([*state['lines'], named['text'] if named else name])
         same = [question for question in own if _same(question['text'], name)]
         if len(same) != 1 or same[0]['history'] or _among(name, [*still_open, *before]):
+            continue
+        if same[0]['closed'] is None:  # open on the panel: no answer to count as told
             continue
         said, closed = _bare(_as_read(same[0]['said'])), _mark(same[0])
         if (same[0]['state'], said) == (kind, _bare(_as_read(words))):
