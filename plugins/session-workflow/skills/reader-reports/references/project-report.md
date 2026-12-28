@@ -10,7 +10,8 @@ saw nothing of the work, in their language.
 - A series ends: two or more pull requests planned together, where the project has no word for it.
 - A study is delivered.
 - A line of work stops or changes direction.
-- The reader asks for a report on the project.
+- The reader asks for a report or a document on the project. Asked how things stand, give the
+  program state, in a message.
 
 With `project_report` set to `"asked"`, only the last one counts. Smaller news is a message.
 
@@ -26,13 +27,16 @@ delivered and ends there opens none, and its header leaves that link out.
 
 In this order, each with a heading in the reader's language and no number. A limit is a ceiling, not
 a target. All of it, without Terms and names and the annexes, takes up to 1,800 words
-(`limits.project_report_words`), and 200 more in the first report on a new design. Explain each name
-in a few words where the text first uses it.
+(`limits.project_report_words`), and 200 more in the first report on a new design. When the
+decisions do not fit in that, shorten the other parts, never a decision. Explain each name in a few
+words where the text first uses it.
 
 A study that is delivered and ends there has neither phases nor a cycle, and is read for its
 answer: In short opens with it. The project gives the question, who asked it, and what the study
 does not answer. Where the project stands gives each finding, how sure it is and what it rests on,
-in place of the phases. How it works tells how it was done. Leave out This cycle of work.
+in place of the phases. How it works tells how it was done. Leave out This cycle of work, and
+questions 3, 4 and 6 of the first reading. Its decisions wait in the message that gives its link,
+and on a panel only if the program already has one.
 
 ### Header: three lines, no heading of its own
 
@@ -89,7 +93,11 @@ What it is, and say in the report that they were set now.
 - Does not: a question whose answer needs something that is only in another place.
 
 Each decision waits in one place, with the same question: on this project's panel, or in the
-register that it shows. Withdraw one that stood on a wider program's panel, with that reason.
+register that it shows. A wider program's panel may already hold some. Move there only a question
+that this session put: `ask` it on the project's panel, then `withdraw` it from the wider one, with
+that reason. One that another session put stays where it is, because only that session is told the
+answer: the report explains it and says where it waits. A panel that shows a register refuses
+`withdraw`: the question stays in that register, and the report says so.
 
 ### Risks and what is not known: up to 150 words
 

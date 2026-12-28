@@ -73,8 +73,8 @@ travelling `record.yaml` / `report.md` pair.
 `llm-signature`, `tool-feedback`, `feedback-triage`, `compaction-survival`, and
 `reader-reports`; the `/anchor` command; a live `scan_toolkit.py` inventory; the
 headless skill-eval engine in `scripts/`; the `step-digest` output style, which
-gives a closing message the same four fields, but for an answer of up to 400
-characters while no decision is open, and is off until you set
+gives a closing message the same four fields, but for a direct answer of up to
+400 characters while no decision is open, and is off until you set
 `"outputStyle": "session-workflow:step-digest"` in your user or project settings;
 and thirteen hook entry points (see the Hooks table and the plugin README):
 control-anchor re-injection, a stale skill-body check, an anchor-size warning

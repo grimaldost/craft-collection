@@ -875,20 +875,21 @@ FORMS = (
     ),
     (
         'explanation',
-        'any answer of more than 400 characters',
+        'an answer over 400 characters',
         'the four fields; Outcome is the answer itself: what it is and is for, how it works, '
         'one example',
         '2,000 characters',
     ),
     (
         'program state',
-        'asked for; the reader is back after more than a day',
+        'asked how things stand; back after more than a day',
         'the four fields, one line per piece of work',
         '1,200 characters',
     ),
     (
         'project report',
-        'a series ends; a study is delivered; work stops or changes direction; asked for',
+        'a series ends; a study is delivered; work stops or changes direction; a report or '
+        'document asked for',
         'its own document, by `reader-reports`, without the four fields',
         '1,800 words in all; 2,000 in the first on a new design',
     ),
@@ -952,8 +953,8 @@ def test_the_numbers_of_the_style_are_the_defaults_of_the_settings():
         assert forms[form] == f'{limits[key]:,} characters', form
     assert f'Explain a new one once, within {limits["new_decision"]} characters' in flat
     assert f'up to {limits["open_decision"]} characters, with the reason in a few words' in flat
-    assert report_form.DEFAULTS['full_decisions'] == 3 and 'explain the first three;' in flat
-    assert f'Every answer over {limits["notice"]} characters' in flat
+    assert report_form.DEFAULTS['full_decisions'] == 3 and 'explain the first three,' in flat
+    assert f'a direct answer or question of up to {limits["notice"]} characters' in flat
 
 
 def test_the_style_describes_the_reader():
@@ -964,8 +965,8 @@ def test_the_style_describes_the_reader():
 def test_the_style_says_what_each_field_holds():
     flat = _style()
     for rule in (
-        'Bold labels, in this order; these four stay in English, all else, even "Options", '
-        "in the reader's language",
+        'Bold labels, in this order and in English; all else, even "Options", in the '
+        "reader's language",
         '**Outcome**: what changed for the reader, then one sentence: what was tested, what '
         'failed, what is not done or not verified',
         'More than three facts: a sentence and short items',
@@ -991,8 +992,8 @@ def test_the_style_explains_a_new_decision_once_and_gives_an_old_one_a_line():
         'A number holds only in its message. An answer by number alone means the last message '
         'the reader received: write that question in words in its closing line before acting, '
         'and ask first if the list changed in that message',
-        'With a panel, explain the first three; write the others in full there first, then a '
-        'line each, with recommendation. Without one, explain all',
+        'With a panel, every new one goes there first, by `reader-reports`: explain the first '
+        'three, the others in a line each, with recommendation. Without one, explain all',
         'give it one line, its question unchanged; no count replaces it',
         '`Still open (since <date>): <the ask>? <recommendation>`',
         'any deadline, a place only if a document or link',
@@ -1024,8 +1025,8 @@ def test_the_style_shows_the_lines_in_both_languages():
 def test_the_style_states_the_gap_and_the_messages_without_fields():
     flat = _style()
     for rule in (
-        'Every answer over 400 characters, code blocks apart, has the four fields; a shorter '
-        'one, only while a numbered decision is open',
+        'Every message has the four fields, except a direct answer or question of up to 400 '
+        'characters, code blocks apart, while no numbered decision is open',
         'When the reader is back after more than a day by the clock, first answer what they '
         'just wrote; then, if work is under way or a decision open, give the program state, '
         'read from branches, pull requests, runs and the panel, else the anchor',
@@ -1448,7 +1449,7 @@ def test_the_style_can_be_followed_by_who_has_only_that_file():
     for rule in (
         'Close it once, a clarifying question too, here or alone in a reply without fields, '
         "in its question's own words, not Ask's",
-        'Each has its own line, and so has each ask, outside tables, quotations and code blocks',
+        'Each has its own line, as has each ask, outside tables, quotations and code blocks',
         "the anchor (this session's state file)",
         '**Recommendation:** here, since ',
     ):

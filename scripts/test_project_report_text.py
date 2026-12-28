@@ -106,6 +106,10 @@ def test_a_decision_brings_its_options_and_waits_in_one_place():
         'the recommendation, with its reason',
         'what happens if it waits',
         'Each decision waits in one place, with the same question',
+        # Only the session that put a question is told its answer.
+        'Move there only a question that this session put',
+        'One that another session put stays where it is',
+        'A panel that shows a register refuses `withdraw`',
     )
 
 
@@ -120,7 +124,9 @@ def test_a_study_that_ends_there_is_read_for_its_answer():
         'A study that is delivered and ends there has neither phases nor a cycle, and is read '
         'for its answer',
         'in place of the phases',
-        'Leave out This cycle of work.',
+        'Leave out This cycle of work, and questions 3, 4 and 6 of the first reading',
+        'Its decisions wait in the message that gives its link',
+        'shorten the other parts, never a decision',
     )
 
 
@@ -130,7 +136,8 @@ def test_when_a_report_is_due_and_when_it_brings_a_panel():
         'A series ends: two or more pull requests planned together',
         'A study is delivered.',
         'A line of work stops or changes direction.',
-        'The reader asks for a report on the project.',
+        'The reader asks for a report or a document on the project.',
+        'Asked how things stand, give the program state, in a message.',
         'With `project_report` set to `"asked"`, only the last one counts.',
         'Smaller news is a message.',
         'open one first if it has none, whatever the style',
@@ -180,7 +187,8 @@ def test_the_two_places_a_report_may_live():
         _section('Where it lives'),
         'Where the harness has a tool that makes private documents and `panel.link` is true, the '
         'report is a document there',
-        "Without the tool or the setting, it is a Markdown file, `<date>-<slug>.md`, in the panel's `reports/` folder, "
+        'Without the tool or the setting, it is a Markdown file, `<date>-<slug>.md`, in the '
+        "panel's `reports/` folder, "
         'or in `<panel.root>/reports/` when there is no panel',
         "It never goes in the project's repository",
         'A panel lists it',
@@ -206,10 +214,12 @@ def test_the_skill_says_when_a_report_is_due_and_names_the_template():
     _holds(
         body,
         'has no panel of its own, whatever the style',
+        'use it, only for work on its program',
         "if a wider program's panel covers the folder, add `--also`",
         'Not for a study delivered once.',
         '## The project report',
-        'a series ends, a study is delivered, work stops or changes direction, or on request',
+        'a series ends, a study is delivered, work stops or changes direction, or the reader '
+        'asks for one',
         'A document without the four fields',
         'A fresh agent reads it before the reader does.',
     )
@@ -222,9 +232,21 @@ def test_the_skill_says_what_may_leave():
         "a question leaves the panel only with the reader's words or the reason it is no longer "
         'asked',
         'With `panel.link` true (off by default) and a tool for private links',
-        'Never share it: only the reader opens it to others.',
+        'Never share it: only the reader may.',
         # `--moved` closes every open question of the panel: one the register lacks would be nowhere.
         '`source FILE --moved` once it has each open one',
+    )
+
+
+def test_the_skill_keeps_every_open_question_on_the_panel():
+    body = _flat(SKILL.read_text(encoding='utf-8'))
+    _holds(
+        body,
+        'Each new decision goes in by `ask` before its message',
+        'at opening, so does each that this session has open',
+        "is told the answer: never move another's",
+        'Asked what waits for them: each open question that `show NAME` lists',
+        'with no panel, the program state',
     )
 
 

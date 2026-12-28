@@ -15,10 +15,11 @@ tool-dogfooding feedback loop (capture + triage).
   Without it no reply changes.
   - **The forms:** a turn reply (up to 900 characters), a notice that something ended and
     nothing changes for you (400), an explanation, which is any answer of more than 400
-    characters (2,000), and the program state, asked for or due after more than a day without
-    you (1,200), all in the four fields and with the decisions left out of the limit; then the
-    project report and the panel, pages of their own, and the hand-back between agents. An
-    answer of up to 400 characters has no fields unless a numbered decision is open.
+    characters (2,000), and the program state, when you ask how things stand or are back
+    after more than a day (1,200), all in the four fields and with the decisions left out of
+    the limit; then the project report and the panel, pages of their own, and the hand-back
+    between agents. Only a direct answer or question of up to 400 characters has no fields,
+    while no numbered decision is open.
   - **Decisions:** a numbered list, or `None`. A new one is explained once, in up to 700
     characters: the question, its context, the options, the recommendation and what happens
     if it waits. Every later message gives it one line,
@@ -27,10 +28,10 @@ tool-dogfooding feedback loop (capture + triage).
     closes it. **Ask** then puts the choice of one of them in a few words and says how many
     others wait, `Decision 1: now or next week? (one more waits)`, also when the host shows the
     question in a next-step box. A number holds only in its message.
-  - **With a panel** (the `reader-reports` skill, below), a message explains the first
-    three new decisions, the panel holds the full text of the others, and each message of a
-    session that works on that program ends with the panel's link or path. Without one, all
-    are explained in the message.
+  - **With a panel** (the `reader-reports` skill, below), every new decision goes to the
+    panel, a message explains the first three and gives the others a line each, and each
+    message of a session that works on that program ends with the panel's link or path.
+    Without one, all are explained in the message.
   - **The check of the fields:** a hook reads each closing message and keeps what it finds
     wrong: a label missing, repeated or out of order, an `Ask` missing beside a new decision,
     a panel's link that earlier messages carried and this one does not, or a message of more

@@ -28,7 +28,9 @@ tagged.
   `answer`, `withdraw`, `reopen`, `folder`, `show`, `page`, `sent`, `source` and `close`. Every one
   that changes the panel renders the page, and says which sections are still empty; `page` is for
   after an edit of `panel.md`. A question is closed only with the reader's words or a reason, is
-  refused while one with the same words is open, and keeps the session that put it. `reopen` brings
+  refused while one with the same words is open, and keeps the session that put it; `withdraw` of
+  one that another session put says that this session will not hear an answer given elsewhere, and
+  how to undo it. `reopen` brings
   back a question, whose card then shows the earlier answer, or a panel that had been closed. A
   panel covers its folders and what is below them, a linked git worktree counting as its main
   checkout; `folder` adds and takes off one. A program that keeps its questions in a register opens
@@ -47,8 +49,9 @@ tagged.
 - **The project report has a template: `reader-reports`, `references/project-report.md`.** It is a
   document for a reader who comes back after days, and places them: what the project is, where it
   stands, how it works, what the cycle did and what to decide. It is due when a series ends, a study
-  is delivered, a line of work stops or changes direction, or it is asked for, and only when asked
-  for with `project_report` set to `"asked"`. Its parts, in order, each with a ceiling: a header of
+  is delivered, a line of work stops or changes direction, or the reader asks for a report or a
+  document, and only then with `project_report` set to `"asked"`. Its parts, in order, each with a
+  ceiling: a header of
   three lines; In short; The project; Where the project stands, with a table of all the phases; How
   it works, with one real case; This cycle of work; What you need to decide; Risks and what is not
   known; What comes next; Terms and names; and annexes. The whole, without Terms and names and the
@@ -58,10 +61,12 @@ tagged.
   it, a second looks for what the reader asked for and it does not do, a third checks each number,
   date, status and rule against the sources, and the session that coordinates the work, when there
   is one, reads it; where the harness has no agents, the session does the three readings itself and
-  says so. A report on a project that goes on brings that project's panel. It is a private document
+  says so. A report on a project that goes on brings that project's panel, where only the questions
+  that the session itself put move from a wider program's one. It is a private document
   when the harness can make one and `panel.link` is true, and a Markdown file in the panel's
   `reports/` folder, or in one beside the panels, otherwise; never a file of the repository. A study
-  that ends there is read for its answer, with its findings in place of the phases. The
+  that ends there is read for its answer, with its findings in place of the phases, and its
+  decisions wait in the message. The
   `reader-reports` skill says when it is due and its description names it. Each visible trigger case
   was run once, on Opus 5.6 in an empty folder: with the style selected, 11 of the 12 requests that
   should call the skill did, and none of the 11 others; without the style, 4 of the 12, and none of
@@ -99,15 +104,16 @@ tagged.
 
 - **`step-digest` has the four labelled fields again.** A closing message has the four fields,
   Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in English and
-  all else in the reader's language, but for an answer of up to 400 characters while no decision is
-  open; Ask is written only while a numbered decision is open. Outcome says what was tested, what
+  all else in the reader's language, but for a direct answer or question of up to 400 characters
+  while no decision is open; Ask is written only while a numbered decision is open. Outcome says
+  what was tested, what
   failed and what is not done or not verified. The forms are a turn reply (900 characters), a notice
   (400), an explanation, which is any answer of more than 400 characters (2,000), the program state
   (1,200), the project report (a document of its own, without the fields, up to 1,800 words, 2,000
   in the first on a new design), the panel and the hand-back; the limits of a message leave the
   decisions out. Decisions is a numbered list. A new one is explained once, with two to four
   sentences of context, and later takes one line of up to 200 characters, which was about 160; with
-  a panel a message explains the first three, and the others are written in full on the panel first.
+  a panel every one is written there first, and a message explains the first three.
   A number holds only in its message, and an answer by number alone is read by the last one the
   reader received. A numbered decision brings Ask, which puts the choice in a few words and says how
   many others wait, and gives fields to an answer of any length. A decision that waits in another
@@ -117,7 +123,7 @@ tagged.
   veto, never used for money, privacy, a public act, a deletion, a standing rule or anything against
   what the reader had decided. What passes a limit goes to a document, given by its path, or by a
   link when the settings allow one. The settings of `reader-reports` replace the names and the
-  numbers. The description changed with the style, which has 994 words, 675 before: 6148 characters
+  numbers. The description changed with the style, which has 999 words, 675 before: 6187 characters
   without the file's header, 4122 before. The description of the new skill adds 615 to what a
   session reads at its start.
 

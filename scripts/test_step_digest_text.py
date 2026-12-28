@@ -75,9 +75,31 @@ def test_ask_puts_the_question_beside_a_next_step_box():
     assert 'even when a next-step box shows it' in text, text
 
 
+def test_every_new_decision_goes_to_the_panel():
+    # With one or two decisions, a panel that takes only what the message cuts says that nothing
+    # waits for the reader.
+    assert 'With a panel, every new one goes there first' in _flat()
+
+
+def test_only_a_direct_answer_goes_without_the_fields():
+    text = _flat()
+    assert 'Every message has the four fields, except a direct answer or question' in text
+    notice = next(line for line in _parts()[1].splitlines() if line.startswith('| notice |'))
+    assert 'the four fields' in notice, notice
+
+
+def test_what_is_asked_for_tells_the_state_from_the_report():
+    rows = {line.split('|')[1].strip(): line for line in _parts()[1].splitlines() if '|' in line}
+    assert 'asked how things stand' in rows['program state'], rows['program state']
+    assert 'a report or document asked for' in rows['project report'], rows['project report']
+
+
 if __name__ == '__main__':
     test_frontmatter_keeps_the_coding_instructions()
     test_a_new_decision_carries_its_four_parts()
     test_interim_text_is_named_as_narration()
     test_ask_puts_the_question_beside_a_next_step_box()
+    test_every_new_decision_goes_to_the_panel()
+    test_only_a_direct_answer_goes_without_the_fields()
+    test_what_is_asked_for_tells_the_state_from_the_report()
     print('ok: step-digest keeps the four parts of a new decision and the Ask beside a box')

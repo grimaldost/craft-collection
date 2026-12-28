@@ -1,4 +1,4 @@
-"""Two checks around a message: the open asks, and the four fields of a report.
+"""Two checks around a message: the open asks, and the four fields of a closing message.
 
     python final_block_gate.py --prompt-submit   # UserPromptSubmit
     python final_block_gate.py --stop            # Stop
@@ -59,7 +59,7 @@ have advised and prints nothing, since the ask detector is a heuristic; `on` pri
 
 The field check. At Stop it stores what the message got wrong, in place of what the one before
 did, and prints nothing, because what a Stop hook says makes the model write a second message.
-A long message without the form is a fault, and so is a report that leaves out the panel's page
+A long message without the form is a fault, and so is a message that leaves out the panel's page
 after an earlier message gave it. At the next prompt, whoever wrote it, it tells once: each
 question of this session that a panel closed, with the reader's words or the reason, or that
 moved to a register, unless this session closed it, or said the same of it, word for word, in
@@ -1122,7 +1122,7 @@ def _fault_text(faults: list, settings: dict) -> str:
         wrong = 'was long and had none of the form'
     *always, last = settings['fields']
     return (
-        f'Your last report {wrong}. The reader already has that message: do not send it again. '
+        f'Your last closing message {wrong}. The reader already has it: do not send it again. '
         f'Write the next one in the full form: {", ".join(always)}, in this order, and {last} '
         'when a decision is open, the labels as they are in any language, unless the reader '
         'asked for another form.'

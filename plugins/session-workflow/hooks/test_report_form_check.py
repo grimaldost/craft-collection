@@ -1649,6 +1649,49 @@ def test_a_withdrawn_question_is_told_with_its_reason():
         assert INDEX in told and 'the index is gone' in told and 'act on' not in told, told
 
 
+def _said_beside(act) -> str:
+    """What a command says beside its result."""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        act()
+    return err.getvalue()
+
+
+def test_a_question_of_another_session_is_not_moved_in_silence():
+    # Session b opens the project's own panel under the program's and moves there what a had put:
+    # the answer would then reach b alone, while a is told not to ask again.
+    with rig() as r:
+        r.open('program')
+        r.ask(INDEX, name='program', session='a')
+        r.stop(report(INDEX))
+        r.open('project')
+        r.ask(INDEX, name='project', session='b')
+        said = _said_beside(lambda: r.withdraw(1, 'moved', name='program', session='b'))
+        assert 'someone else' in said and 'reopen program 1 --reason R --by WHO' in said, said
+        # What it says to run brings the reader's words to the session that asked.
+        r.panel('reopen', 'program', 1, '--reason', 'it is of a', '--by', 'b', session='b')
+        r.answer(1, 'yes, today', name='program', session='b')
+        told = r.prompt()
+        assert 'yes, today' in told and 'Do not ask it again' in told, told
+
+
+def test_a_withdrawal_of_its_own_question_or_of_no_session_says_nothing_more():
+    for asked, closed in (('a', 'a'), ('', 'b'), ('', '')):
+        with rig() as r:
+            r.open()
+            r.ask(INDEX, session=asked)
+            said = _said_beside(lambda: r.withdraw(1, 'gone', session=closed))  # noqa: B023
+            assert said == '', (asked, closed, said)
+
+
+def test_the_advice_names_a_message_and_not_a_report():
+    # A report is a document, and it never has the four fields.
+    with rig() as r:
+        r.stop('**Outcome**: done.\n**Next**: the docs.')
+        told = r.prompt()
+        assert 'Your last closing message was not whole' in told and 'report' not in told, told
+
+
 def test_a_question_closed_before_this_session_put_it_is_not_told():
     with rig() as r:
         r.open()

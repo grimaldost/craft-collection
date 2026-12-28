@@ -4,7 +4,7 @@ A library for the hook and the panel: nothing runs on import, and nothing here w
 
     load_settings(folder)              the settings merged over DEFAULTS, and the problems found
     read_fields(text, settings)        (label, body) of each field, in the order found
-    has_form(text, settings)           whether the message is a report in the four fields
+    has_form(text, settings)           whether the message is in the four fields
     faults(text, settings)             (kind, label) of what a message gets wrong
     new_decisions(text, settings)      the numbered items of the second field that ask for one
     numbered_decisions(text, settings) their titles

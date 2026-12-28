@@ -1511,6 +1511,13 @@ def _close_question(args: argparse.Namespace, settings: dict, state: str, **clos
         entry = _entry(panel, args.number, is_open=True)
         entry.update(closing, state=state, closed_by=by, closed_session=_session())
         entry['closed_at'] = _now()
+    if state == 'withdrawn' and entry['session'] not in (None, entry['closed_session']):
+        print(
+            f'panel.py: another session, {entry["by"]}, put question {args.number}. It is told not to '
+            'ask it again, and an answer given anywhere else does not reach it. If the question '
+            f'still waits for the reader: reopen {args.name} {args.number} --reason R --by WHO',
+            file=sys.stderr,
+        )
     line = f'{args.command} {args.name}: question {args.number} is {state}: {_name_of(entry)}'
     return '\n'.join([line, *page])
 

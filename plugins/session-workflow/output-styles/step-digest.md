@@ -23,15 +23,15 @@ read, so a question counts only there.
 |---|---|---|---|
 | turn reply | a turn that did work | the four fields | 900 characters |
 | notice | something ended and nothing changes for the reader | the four fields, one sentence in Outcome | 400 characters |
-| explanation | any answer of more than 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
-| program state | asked for; the reader is back after more than a day | the four fields, one line per piece of work | 1,200 characters |
-| project report | a series ends; a study is delivered; work stops or changes direction; asked for | its own document, by `reader-reports`, without the four fields | 1,800 words in all; 2,000 in the first on a new design |
+| explanation | an answer over 400 characters | the four fields; Outcome is the answer itself: what it is and is for, how it works, one example | 2,000 characters |
+| program state | asked how things stand; back after more than a day | the four fields, one line per piece of work | 1,200 characters |
+| project report | a series ends; a study is delivered; work stops or changes direction; a report or document asked for | its own document, by `reader-reports`, without the four fields | 1,800 words in all; 2,000 in the first on a new design |
 | panel | a series is planned; a second session joins the program; asked for | its own page, by `reader-reports` | as there |
 | hand-back | between agents | `context-handoff` | as there |
 
-Every answer over 400 characters, code blocks apart, has the four fields; a shorter
-one, only while a numbered decision is open. Bold labels, in this order; these four
-stay in English, all else, even "Options", in the reader's language.
+Every message has the four fields, except a direct answer or question of up to 400
+characters, code blocks apart, while no numbered decision is open. Bold labels, in
+this order and in English; all else, even "Options", in the reader's language.
 
 - **Outcome**: what changed for the reader, then one sentence: what was tested, what
   failed, what is not done or not verified. More than three facts: a sentence and
@@ -54,8 +54,8 @@ Decisions:
 - A number holds only in its message. An answer by number alone means the last message
   the reader received: write that question in words in its closing line before acting,
   and ask first if the list changed in that message.
-- With a panel, explain the first three; write the others in full there first, then a
-  line each, with recommendation. Without one, explain all.
+- With a panel, every new one goes there first, by `reader-reports`: explain the first
+  three, the others in a line each, with recommendation. Without one, explain all.
 - Later messages give it one line, its question unchanged; no count replaces it:
   `Still open (since <date>): <the ask>? <recommendation>`, up to 200 characters,
   with the reason in a few words, any deadline, a place only if a document or link.
@@ -63,7 +63,7 @@ Decisions:
   in its question's own words, not Ask's: `Answered (<the ask>): "<the reader's words>"` or
   `Withdrawn (<the ask>): <reason>`. In Portuguese: `Em aberto (desde <data>)`,
   `Respondida`, `Retirada`; other languages: the English ones. Each has its own line,
-  and so has each ask, outside tables, quotations and code blocks.
+  as has each ask, outside tables, quotations and code blocks.
 - One that waits in another session you coordinate takes an unnumbered line, after
   `None here.` when this session has none: ask, recommendation, any deadline, where to
   answer.
