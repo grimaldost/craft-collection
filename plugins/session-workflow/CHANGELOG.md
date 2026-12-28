@@ -29,8 +29,10 @@ tagged.
   register opens the panel with `--source`, or moves it there later with `source`: the panel
   then keeps no questions of its own, shows the register's page and the answers it had recorded,
   and names at the end each part that neither has. The register says which part a heading opens
-  with a comment before it (`<!-- keel:section now -->`), or else by the heading's words. Nothing
-  is sent
+  with a comment before it (`<!-- keel:section now -->`), or else by the heading's words. What
+  followed a question, written in `panel.md` as an item that opens with its number or code
+  (`- PARSE-D3: carried out at 18:06`), is shown beside that question, and each part of the
+  page has one heading. Nothing is sent
   anywhere: `panel.link` is off by default, and a session sends the page with its own tool.
   `references/settings.md` lists every setting; `docs/adr/0016-reader-panel.md` records the
   choices behind the panel. The new `reader-reports` skill says when a panel is due, who

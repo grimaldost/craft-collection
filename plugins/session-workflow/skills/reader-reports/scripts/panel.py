@@ -33,6 +33,7 @@ import shutil
 import sys
 import time
 import uuid
+from collections import defaultdict
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -532,6 +533,12 @@ _BULLET = re.compile(r'[-*+][ \t]+(.*)')
 _AS_TEXT = re.compile(r'\s|>|#|\d+[.)]\s|\|')  # what starts a block that is shown as it is
 _CELL_EDGE = re.compile(r'(?<!\\)\|')
 _INNER = re.compile(r'([ \t]+)[-*+][ \t]+(.*)')
+# A list item that opens with a question's number or code and a colon, and then its text.
+_NAMED = re.compile(
+    r'(?:\*\*|__|`)?([^\W_](?:[\w.-]*[^\W_])?)(?:\*\*|__|`)?[ \t]*:(?:\*\*|__|`)?(?=\s|$)[ \t]*(.*)'
+)
+_WRAP = r'[*_`\[]*'
+_DATE = r'(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?)(?:[ T]\d{1,2}:\d{2})?'
 _MARKER = re.compile(r'\s*(?:[-*+]|\d+[.)])\s')
 # What a register puts before a heading to say which part of the page it opens.
 _SECTION_MARK = re.compile(r'<!--\s*[\w-]+:section\s+([\w-]+)\s*-->')
@@ -614,9 +621,9 @@ def _table(rows: list[str]) -> str:
     return f'<table{two}><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table>'
 
 
-def _list(lines: list[str], fenced: list[bool], at: int) -> tuple[str, int]:
+def _list(lines: list[str], fenced: list[bool], at: int, inside: dict) -> tuple[str, int]:
     """The list that starts at `at`, with one level of items inside an item, and where it
-    ends."""
+    ends. `inside` has, by the line of an item, the notes that go after what it holds."""
     items: list[list] = []
     depth = 0  # the indent of the items inside the current item
     while at < len(lines) and not fenced[at]:
@@ -629,7 +636,7 @@ def _list(lines: list[str], fenced: list[bool], at: int) -> tuple[str, int]:
             continue
         inner = _INNER.match(line)
         if bullet := _BULLET.match(line):
-            items.append([bullet[1], []])
+            items.append([bullet[1], [], at])
             depth = 0
         elif inner and len(inner[1]) <= (depth or len(inner[1])) + 1:
             depth = depth or len(inner[1])
@@ -644,15 +651,17 @@ def _list(lines: list[str], fenced: list[bool], at: int) -> tuple[str, int]:
             break
         at += 1
     out = []
-    for text, under in items:
-        below = ''.join(f'<li>{_inline(each)}</li>' for each in under)
+    for text, under, start in items:
+        below = ''.join(f'<li>{_inline(each)}</li>' for each in under) + inside.get(start, '')
         out.append(f'<li>{_inline(text)}{f"<ul>{below}</ul>" if below else ""}</li>')
     return f'<ul>{"".join(out)}</ul>', at
 
 
-def _markdown(lines: list[str]) -> str:
+def _markdown(lines: list[str], inside: dict | None = None, ahead: dict | None = None) -> str:
     """Headings of level 2 and 3, paragraphs, lists and pipe tables; bold, inline code and
-    links inside them. Anything else is shown as the text it is."""
+    links inside them. Anything else is shown as the text it is. `inside` goes to the lists;
+    `ahead` has, by line, the notes to show before what starts there."""
+    inside, ahead = inside or {}, ahead or {}
     out: list[str] = []
     fenced = list(_fenced(lines))
 
@@ -667,6 +676,8 @@ def _markdown(lines: list[str]) -> str:
 
     at = 0
     while at < len(lines):
+        if at in ahead:
+            out.append(f'<ul>{ahead[at]}</ul>')
         line, start = lines[at], at
         at += 1
         if fenced[start]:
@@ -683,7 +694,7 @@ def _markdown(lines: list[str]) -> str:
                 at += 1
             out.append(_table(lines[start:at]))
         elif _BULLET.match(line):
-            listed, at = _list(lines, fenced, start)
+            listed, at = _list(lines, fenced, start, inside)
             out.append(listed)
         elif _AS_TEXT.match(line):
             while at < len(lines) and not starts_block(at):
@@ -693,6 +704,8 @@ def _markdown(lines: list[str]) -> str:
             while at < len(lines) and not starts_block(at) and not _AS_TEXT.match(lines[at]):
                 at += 1
             out.append(f'<p>{_inline(" ".join(each.strip() for each in lines[start:at]))}</p>')
+    if len(lines) in ahead:
+        out.append(f'<ul>{ahead[len(lines)]}</ul>')
     return '\n'.join(out)
 
 
@@ -752,7 +765,9 @@ def _parts_of(heading: str, mark: str | None) -> set[str]:
         return {mark}
     title = heading.lstrip('*_ ').casefold()
     names = [
-        (part, name) for words in _PAGE_TEXT.values() for part, name in _part_names(words).items()
+        (part, name)
+        for words in _PAGE_TEXT.values()
+        for part, name in (('waiting', words['waiting']), *_part_names(words).items())
     ]
     return {
         part
@@ -779,6 +794,94 @@ def _not_shown(panel: dict, content: tuple[str, str | None]) -> list[str]:
     return [f'not shown: {", ".join(missing)}'] if missing else []
 
 
+def _part_of(heading: str, mark: str | None) -> str | None:
+    known = {'waiting', *_part_names(_PAGE_TEXT['en'])}
+    return next(iter(_parts_of(heading, mark) & known), None)
+
+
+def _opens(text: str, code: str) -> bool:
+    """Whether an item or a heading of a register opens with `code`, whole, after a date or
+    not."""
+    date = rf'{_DATE}[*_`\])]*\s*(?:[-\u2013\u2014:,|\u00b7]\s*)?{_WRAP}'
+    whole = r'(?![^\W_]|-\w|\.\w|/\d|_[^\W_])'
+    return re.match(rf'{_WRAP}(?:{date})?{re.escape(code)}{whole}', text) is not None
+
+
+def _chunks(lines: list[str]) -> Iterator[tuple[str | None, list[str], list[str]]]:
+    """`lines` in pieces: each list item that names a question as (code, its lines, its
+    note), and every other line as (None, the line, nothing)."""
+    fenced = _fenced(lines)
+    at = 0
+    while at < len(lines):
+        bullet = None if fenced[at] else _BULLET.match(lines[at])
+        named = bullet and _NAMED.match(bullet[1])
+        end = at + 1
+        if not named:
+            yield None, lines[at:end], []
+        else:
+            while end < len(lines) and (not lines[end].strip() or lines[end][0].isspace()):
+                end += 1
+            while not lines[end - 1].strip():
+                end -= 1
+            yield named[1], lines[at:end], [named[2], *lines[at + 1 : end]]
+        at = end
+
+
+def _note(lines: list[str]) -> str:
+    """The list item of a note: its text, and its own items one level in."""
+    text, under = lines[0], []
+    for line in lines[1:]:
+        if inner := _INNER.match(line):
+            under.append(inner[2])
+        elif line.strip() and under:
+            under[-1] += f' {line.strip()}'
+        elif line.strip():
+            text += f' {line.strip()}'
+    below = ''.join(f'<li>{_inline(each)}</li>' for each in under)
+    return f'<li>{_inline(text.strip())}{f"<ul>{below}</ul>" if below else ""}</li>'
+
+
+def _put_in_source(code: str, note: str, sections: list, inside: dict, ahead: dict) -> bool:
+    """Put `note` in the item, or after the block under the heading, that opens with `code`
+    in one of `sections`, each as (its number, its lines)."""
+    for number, lines in sections:
+        fenced = _fenced(lines)
+        heads = [None if fenced[at] else _HEADING.match(line) for at, line in enumerate(lines)]
+        for at, line in enumerate(lines):
+            bullet = None if fenced[at] else _BULLET.match(line)
+            if bullet and _opens(bullet[1], code):
+                inside[number][at] += note
+                return True
+            if heads[at] and _opens(heads[at][2], code):
+                end = next((n for n in range(at + 1, len(lines)) if heads[n]), len(lines))
+                ahead[number][end] += note
+                return True
+    return False
+
+
+def _place(
+    lines: list[str], part: str, theirs: list, entries: list, inside: dict, ahead: dict, rows: dict
+) -> list[str]:
+    """What panel.md says of the part `part` without the items that name a question of that
+    part, which are put with their question: in the source, or in its card or row."""
+    sections = [(number, each) for number, (_, each, its) in enumerate(theirs) if its == part]
+    waiting = part == 'waiting'
+    numbers = {str(q['n']): q['n'] for q in entries if (q['state'] == 'open') == waiting}
+    kept: list[str] = []
+    for code, chunk, said in _chunks(lines):
+        if code is None:
+            kept += chunk
+            continue
+        note = _note(said)
+        if _put_in_source(code, note, sections, inside, ahead):
+            continue
+        if code in numbers:
+            rows[numbers[code]] += note
+        else:
+            kept += chunk
+    return kept
+
+
 def _item(label: str, value: str) -> str:
     return f'<li><strong>{label}:</strong> {value}</li>'
 
@@ -791,7 +894,7 @@ def _local(stamp: str, form: str) -> str:
         return stamp[:10]
 
 
-def _card(entry: dict, words: dict) -> str:
+def _card(entry: dict, words: dict, notes: str) -> str:
     question = entry['question']
     parts = []
     if 'options' in question:
@@ -813,11 +916,11 @@ def _card(entry: dict, words: dict) -> str:
     return (
         f'<section class="ask"><h3>{entry["n"]}. {_esc(question["name"])}</h3>\n'
         f'<p><span class="mute">{words["since"]} {_esc(_local(entry["at"], words["day"]))}.</span> '
-        f'{_esc(question["context"])}</p>\n<ul>{"".join(parts)}</ul></section>'
+        f'{_esc(question["context"])}</p>\n<ul>{"".join(parts)}{notes}</ul></section>'
     )
 
 
-def _closed_list(entries: list[dict], state: str, words: dict) -> str:
+def _closed_list(entries: list[dict], state: str, words: dict, rows: dict) -> str:
     """The answered or the withdrawn questions, newest first."""
     found = sorted(
         (q for q in entries if q['state'] == state),
@@ -827,19 +930,21 @@ def _closed_list(entries: list[dict], state: str, words: dict) -> str:
     items = []
     for entry in found:
         said = entry['answer'] if state == 'answered' else f'{words["reason"]}: {entry["reason"]}'
+        notes = rows.get(entry['n'])
         items.append(
             f'<li><strong>{entry["n"]}. {_esc(entry["question"]["name"])}</strong> '
-            f'({_esc(_local(entry["closed_at"], words["day"]))})<div class="text">{_esc(said)}</div></li>'
+            f'({_esc(_local(entry["closed_at"], words["day"]))})'
+            f'<div class="text">{_esc(said)}</div>{f"<ul>{notes}</ul>" if notes else ""}</li>'
         )
     return f'<ul>{"".join(items)}</ul>' if items else ''
 
 
-def _decided(entries: list[dict], words: dict) -> str:
+def _decided(entries: list[dict], words: dict, rows: dict) -> str:
     """The answers, then the questions withdrawn without one."""
-    withdrawn = _closed_list(entries, 'withdrawn', words)
+    withdrawn = _closed_list(entries, 'withdrawn', words, rows)
     if withdrawn:
         withdrawn = f'<h3>{words["withdrawn"]}</h3>{withdrawn}'
-    return _closed_list(entries, 'answered', words) + withdrawn
+    return _closed_list(entries, 'answered', words, rows) + withdrawn
 
 
 def _content(folder: Path, panel: dict) -> tuple[str, str | None]:
@@ -868,16 +973,45 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
         body.append(f'<h2 id="{anchor}">{_inline(heading)}</h2>\n{content}')
 
     empty = f'<p class="mute">{words["empty"]}</p>'
+    mine: dict[str, tuple[str, list[str]]] = {}  # panel.md on what waits and what was decided
+    slots = []  # its other sections, in its order
+    for heading, lines, mark in sections:
+        part = _part_of(heading, mark)
+        if part in ('waiting', 'decided'):
+            mine.setdefault(part, (heading, []))[1].extend(['', *lines])
+        else:
+            slots.append((heading, lines, part))
+    preamble, found = ([], []) if source is None else _split_sections(_after_title(source))
+    theirs = [(heading, lines, _part_of(heading, mark)) for heading, lines, mark in found]
+    held = {part for _, _, part in theirs if part}
+    entries = panel['questions']
+    inside, ahead = defaultdict(lambda: defaultdict(str)), defaultdict(lambda: defaultdict(str))
+    rows: dict[int, str] = defaultdict(str)
+    said = {
+        part: _markdown(_place(lines, part, theirs, entries, inside, ahead, rows))
+        for part, (_, lines) in mine.items()
+    }
+
+    def joined(*shown: str | None) -> str:
+        return '\n'.join(filter(None, shown))
+
+    def added(part: str) -> list[str]:
+        """What panel.json and panel.md say of a part that the source has."""
+        if part == 'decided':
+            return [_decided(entries, words, rows), said.get(part, '')]
+        if part == 'waiting':
+            return [said.get(part, '')]
+        return [_markdown(lines) for _, lines, its in slots if its == part]
 
     def written(part: list) -> None:
         # With a source an empty section is left out: the source may well hold that part.
-        for heading, lines, _ in part:
+        for heading, lines, its in part:
             shown = _markdown(lines)
-            if shown or source is None:
+            if its not in held and (shown or source is None):
                 add(heading, shown or empty)
 
     body.append(_markdown(before))
-    written(sections[:1])
+    written(slots[:1])
     if source is None:
         first = sorted(
             _open_questions(panel),
@@ -888,18 +1022,27 @@ def _page(panel: dict, content: tuple[str, str | None], rendered: str) -> str:
                 q['n'],
             ),
         )
-        cards = '\n'.join(_card(entry, words) for entry in first)
-        add(words['waiting'], cards or f'<p>{words["nothing"]}</p>')
-    else:
-        preamble, theirs = _split_sections(_after_title(source))
-        body.append(_markdown(preamble))
-        for heading, lines, _ in theirs:
-            add(heading, _markdown(lines))
-    written(sections[1:2])
-    decided = _decided(panel['questions'], words)
-    if decided or source is None:
-        add(words['decided'], decided or empty)
-    written(sections[2:])
+        cards = '\n'.join(_card(entry, words, rows.get(entry['n'], '')) for entry in first)
+        nothing = f'<p>{words["nothing"]}</p>'
+        add(words['waiting'], joined(cards, said.get('waiting')) or nothing)
+    elif 'waiting' not in held and said.get('waiting'):
+        add(mine['waiting'][0], said['waiting'])
+    body.append(_markdown(preamble))
+    merged: set[str] = set()
+    for number, (heading, lines, part) in enumerate(theirs):
+        shown = [_markdown(lines, inside[number], ahead[number])]
+        if part and part not in merged:  # the first heading of a part takes the rest
+            merged.add(part)
+            shown += added(part)
+        add(heading, joined(*shown))
+    written(slots[1:2])
+    if 'decided' not in held:
+        listed = _decided(entries, words, rows)
+        decided = joined(listed, said.get('decided'))
+        if decided or source is None:
+            title = words['decided'] if listed or source is None else mine['decided'][0]
+            add(title, decided or empty)
+    written(slots[2:])
     missing = _missing(panel, content)
     if missing:
         body.append(f'<p class="mute">{words["missing"].format(_esc("; ".join(missing)))}</p>')
