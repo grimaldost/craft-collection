@@ -251,12 +251,14 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   At a stop it stores what the message got wrong in its four fields (one missing, repeated or
   out of order), in place of what the message before did, and prints nothing. A report that
   leaves out the panel's page or link, after an earlier message gave it, is a fault too. At
-  the next prompt, whoever wrote it, the session is told once: the faults; each numbered
-  decision it had put that a panel closed since, with the reader's words or the reason; and,
-  when you chose the `step-digest` style and typed after more than `away_hours`, that the
-  next message is the program state. A message is judged only when it carries three of the
-  labels, or two with the style chosen. The length of each message is recorded and never
-  named. State in `CLAUDE_PLUGIN_DATA/report-form/`, or where
+  the next prompt, whoever wrote it, the session is told once, when you chose the
+  `step-digest` style: the faults and, when you typed after more than `away_hours`, that the
+  next message is the program state. Without the style nothing is said about fields; a fault
+  is recorded when a message carries three of the labels. With or without it, the session is
+  told once of each ask it had put that a panel closed since, with your words or the reason,
+  even if the panel itself was closed right after, and of each that moved to a register. The
+  length of each message is recorded and never named. State in
+  `CLAUDE_PLUGIN_DATA/report-form/`, or where
   `SESSION_WORKFLOW_REPORT_FORM_DIR` says. On by default:
   `SESSION_WORKFLOW_REPORT_FORM=observe` records the faults and does not tell them, and
   `SESSION_WORKFLOW_REPORT_FORM=0` turns the check off; both win over the `check` of the
@@ -275,13 +277,17 @@ carried survives as the on-demand `scan_toolkit.py --check-serving <transcript>`
   none, closes nothing, and the ask is owed again in the next round. The labels are also
   read in Portuguese (`Em aberto`, `Respondida`, `Retirada`). A list heading above its items
   and a courtesy ("let me know if you want ...") are not asks; "let me know if we should ..."
-  is one. When the second field of a report has a numbered new decision, those decisions are
-  the asks of that field, whatever their words, and a sentence of the last field that starts
-  with `Decision N` repeats that item. An ask that an open panel of the folder also holds is
-  open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no closing
-  line does, and `reopen` returns it. Elsewhere the detector guesses, and in a doubt it keeps the sentence, since a lost request
-  costs more than a line. So one that asks nothing can enter the list: a `Withdrawn` line
-  takes it off, as it does any ask. After `away_hours` (24 by default) without an owner-typed
+  is one. When you chose the `step-digest` style and the message carries its fields, each
+  numbered new decision of the second field is one ask too, whatever its words, with the
+  lines that explain it, and a sentence of the last field that only repeats one, by
+  `Decision N` or its words, adds none; every other line, and every message without the
+  style, is read as before. An ask that a panel of the folder also holds, in the same words,
+  is open or closed as the panel says: `panel.py answer` or `withdraw` takes it off, no
+  closing line does while the panel holds it, and `reopen` returns it. A panel is followed
+  after it is closed too; a question withdrawn from a panel that now shows a register stays
+  on the list. Elsewhere the detector guesses, and in a doubt it keeps the sentence, since a
+  lost request costs more than a line. So one that asks nothing can enter the list: a
+  `Withdrawn` line takes it off, as it does any ask. After `away_hours` (24 by default) without an owner-typed
   prompt, each ask is owed a line again. At a stop with nothing in flight (`background_tasks` empty or
   absent), the asks the message left out are recorded, once per ask and round, as an
   `observed` event; with `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` they are also returned as

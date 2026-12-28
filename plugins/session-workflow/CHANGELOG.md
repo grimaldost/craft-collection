@@ -49,17 +49,20 @@ tagged.
 - **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a
   stop it stores what a report got wrong (a field missing, repeated or out of order, or the
   panel's page left out after an earlier message gave it) and prints nothing; the next prompt
-  tells it once, with each numbered decision of the session that a panel closed since and, for
-  a reader who chose the style, that they are back after `away_hours`. This check is on by
-  default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the faults and `=0` all of it. A new
-  SessionStart entry, `panel.py session-start`, says in at most 600 characters what is wrong in
-  the settings file, which settings differ from the defaults, which panels are lost and which
-  open panels cover the folder; the same `=0` turns it off. In the pending-asks gate, which
-  still only observes by default, the numbered new decisions of the second field are asks
-  whatever their words, and an ask that an open panel of the folder also holds is open or
-  closed as the panel says. Taken out: after more than a day without the reader the gate no
-  longer asks for every open decision in full. Each is owed a line again, and the hours are the
-  setting `away_hours`.
+  tells it once to a session whose reader chose the style, and says when that reader is back
+  after `away_hours`. Without the style nothing is said about fields. In every session the
+  prompt also tells once each ask that a panel closed since, with the reader's words or the
+  reason. This check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the
+  faults and `=0` all of it. A new SessionStart entry, `panel.py session-start`, says in at
+  most 600 characters what is wrong in the settings file, which settings differ from the
+  defaults, which panels are lost and which open panels cover the folder; the same `=0` turns
+  it off. In the pending-asks gate, which still only observes by default, a message without
+  the style is read as in 0.34.0. With it, each numbered new decision of the second field is
+  an ask whatever its words, and the asks around the list are kept. An ask that a panel of
+  the folder also holds, in the same words, is open or closed as the panel says, and a panel
+  is still followed when it is closed. Taken out: after more than a day without the reader
+  the gate no longer asks for every open decision in full. Each is owed a line again, and
+  the hours are the setting `away_hours`.
 
 ### Changed
 

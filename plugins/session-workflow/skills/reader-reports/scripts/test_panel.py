@@ -547,6 +547,16 @@ def test_a_panel_covers_its_folders_and_below_oldest_first():
         assert names(h, deep) == ['alpha']
 
 
+def test_a_caller_may_ask_for_the_panels_closed_since_an_instant():
+    with home() as h:
+        h.open('zulu')
+        ok('close', 'zulu')
+        written = (h.root / 'zulu' / 'panel.json').stat().st_mtime
+        for since, found in ((None, []), (written - 1, ['zulu']), (written + 1, [])):
+            panels = panel.covering(h.project, h.settings(), since)
+            assert [each['name'] for each in panels] == found, since
+
+
 def linked_worktree(h: Home) -> tuple[Path, Path]:
     """A main checkout and a linked worktree beside it, as the files git keeps."""
     main, linked = h.tmp / 'repo', h.tmp / 'repo-wt'

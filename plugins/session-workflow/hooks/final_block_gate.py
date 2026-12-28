@@ -20,20 +20,23 @@ read, in English or Portuguese, and are never asks themselves:
     Answered (<the ask>): "<the reader's words>"               Respondida (...)
     Withdrawn (<the ask>): <reason>                            Retirada (...)
 
-- What an ask is. When the second field of the message has a numbered new decision, those
-  decisions are the asks of that field, whatever their words, and a sentence of the last field
-  that starts with `Decision N` repeats item N. Everywhere else asks are found lexically
-  (question marks with a second-person or permission marker, explicit requests, pending-list
-  markers), at a measured 82% recall. In a doubt a sentence is an ask: a false one costs a
-  line, a lost one costs a decision.
+- What an ask is. Asks are found lexically (question marks with a second-person or
+  permission marker, explicit requests, pending-list markers), at a measured 82% recall. In a
+  doubt a sentence is an ask: a false one costs a line, a lost one costs a decision. When the
+  reader chose the style and the message has its form, each numbered new decision of the
+  second field is one ask too, whatever its words, with the lines that explain it; and a
+  sentence of the last field that only puts one of them again, by `Decision N` or its words,
+  is none. Every other line is read as said above.
 - How it leaves. By an `Answered` or `Withdrawn` line, when a longer text of the same ask
   takes its place, or, the oldest first, past the cap of 40. A line that fits two asks
   equally, or none, closes nothing. The quotation is not checked: that would mean storing
   the prompts.
-- What a panel says. An ask that an open panel of the session's folder also holds is open or
-  closed as the panel says: closed there, it leaves the list if it was recorded before; open
-  there, no line takes it off; opened again, it returns. A question that fits two asks
-  equally says nothing of either.
+- What a panel says. An ask that a panel of the session's folder also holds, in the same
+  words, is open or closed as the panel says: closed there, it leaves the list if it was
+  recorded before, and is not listed again in the same round; open there, no line takes it
+  off; opened again, it returns. A panel closed since still says what it closed. A question
+  withdrawn from a panel that now shows a register is not closed: it lives in that file. A
+  question that fits two asks equally says nothing of either.
 - When it is owed. An ask is carried by the same question put again, by a `Still open` line,
   or, in the round that raised it, by two of its words in the rest of the text. At a stop
   with nothing in flight (`background_tasks` empty or absent), the asks nothing carried are
@@ -49,10 +52,10 @@ have advised and prints nothing, since the ask detector is a heuristic; `on` pri
 The field check. At Stop it stores what the message got wrong, in place of what the one before
 did, and prints nothing, because what a Stop hook says makes the model write a second message.
 A report that leaves out the panel's page, after an earlier message gave it, is a fault too. At
-the next prompt, whoever wrote it, it tells once: the faults; each numbered decision of this
-session that a panel closed, with the reader's words or the reason; and, for a reader who
-chose the style, that they are back after `away_hours`. It also records the length of each
-message, for a later measurement. The setting `check` rules it, on by default, and
+the next prompt, whoever wrote it, it tells once: each ask of this session that a panel closed,
+with the reader's words or the reason, or that moved to a register; and, for a reader who chose
+the style, the faults, and that they are back after `away_hours`. It also records the length of
+each message, for a later measurement. The setting `check` rules it, on by default, and
 `SESSION_WORKFLOW_REPORT_FORM` wins over the setting: `observe` silences the faults, `0`
 everything. Its state is in `report-form/`, beside the ledgers.
 
@@ -107,6 +110,7 @@ MAX_ASKS = 40
 MAX_EVENTS = 200
 AWAY_HOURS = 24  # without the settings
 TITLE_LIMIT = 200  # the same
+ANSWER_LIMIT = 400  # characters of the reader's words that are told
 
 _PT_MARK = re.compile(
     r'(voc[eê]|\bseu\b|\bsua\b|\bquer\b|prefere|\bposso\b|\bdevo\b|podemos|confirma|autoriza|'  # ascii-ok
@@ -150,9 +154,9 @@ _NONE = re.compile(
 )
 # The marks a line starts with: `#`, a list marker, an item number. Bold is taken out first.
 _LEAD = re.compile(r'^\s*(?:(?:#+|[-*+\u2022]|\(?\d{1,2}[.)])\s+)*')
-# The number of an item that is not one of another item's options.
-_NUMBER = re.compile(r'\s?(?:#+\s+)?(?:\*\*|__)?\(?(\d{1,2})[.)]')
-_REPEATS = re.compile('Decis(?:ion|[a\u00e3]o) (\\d{1,2})\\b', re.I)  # ascii-ok
+# A sentence that names a numbered decision, and what follows when the name is all it was for.
+_NAMED = re.compile('Decis(?:ion|[a\u00e3]o) (\\d{1,2}|[A-Z])\\b', re.I)  # ascii-ok
+_ITS_QUESTION = re.compile('\\s*(?:[-:.?(\u2013\u2014]|$)')  # ascii-ok
 # Each label of the three exact lines, its kind, and what has to follow its colon.
 _CLOSING = {  # the mark that closes each quotation mark
     '"': '"',
@@ -295,9 +299,19 @@ def _load_stdin_json() -> dict:
         return {}
 
 
+def _first_ask(session_id: object) -> float | None:
+    """When this session first put an ask that it still has on record."""
+    try:
+        asks = [*_load_check(session_id)['asks'], *load_ledger(session_id)['asks']]
+        return min(filter(None, (_instant(ask.get('ts')) for ask in asks)), default=None)
+    except Exception:
+        return None
+
+
 def _reports(payload: dict) -> tuple[dict | None, list[dict]]:
-    """The settings, and the open panels that cover the session's folder. No settings means a
-    partial install: the gate then reads a message as it did before the fields."""
+    """The settings, and the panels that cover the session's folder: the open ones, and those
+    closed since this session first asked. No settings means a partial install: the gate then
+    reads a message as it did before the fields."""
     if report_form is None:
         return None, []
     try:
@@ -308,7 +322,7 @@ def _reports(payload: dict) -> tuple[dict | None, list[dict]]:
         # Imported here and not above: it costs half as much as the whole of this script.
         from panel import covering
 
-        return settings, covering(folder, settings)
+        return settings, covering(folder, settings, _first_ask(payload.get('session_id')))
     except Exception:
         return None, []
 
@@ -366,13 +380,19 @@ def _instant(stamp: object) -> float | None:
         return None
 
 
-def _write_json(path: Path, data: dict) -> None:
-    """Whole-file replace through a temp file, so a crash leaves the old file, not a half one."""
-    with contextlib.suppress(Exception):
+def _write_json(path: Path, data: dict) -> bool:
+    """Whole-file replace through a temp file, so a crash leaves the old file, not a half one.
+    Says whether `path` now holds `data`."""
+    tmp = path.with_suffix(f'.{os.getpid()}.tmp')
+    try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f'.{os.getpid()}.tmp')
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
         os.replace(tmp, path)
+        return True
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        return False
 
 
 def save_ledger(session_id: object, ledger: dict) -> None:
@@ -402,16 +422,17 @@ class Message:
         (self.questions if sentence.endswith('?') else self.statements).append(sentence)
 
 
-def _strip_code(text: str) -> str:
+def _strip_code(text: str) -> list[str]:
+    """The lines of `text`, with those of code, quotations and tables emptied."""
     out, fence = [], False
     for line in text.split('\n'):
-        if line.strip().startswith('```'):
+        mark = line.strip().startswith('```')
+        if mark:
             fence = not fence
-            continue
-        if fence or line.lstrip().startswith('>') or line.count('|') >= 2:
-            continue
-        out.append(line)
-    return '\n'.join(out)
+        out.append(
+            '' if mark or fence or line.lstrip().startswith('>') or line.count('|') >= 2 else line
+        )
+    return out
 
 
 def _plain(line: str) -> str:
@@ -438,48 +459,30 @@ def _is_ask(sentence: str) -> bool:
     return bool((sentence.endswith('?') and asks_reader) or _IMPERATIVE.search(sentence))
 
 
-class _Fields:
-    """What the fields of a message say about its asks. Without settings, nothing."""
-
-    def __init__(self, text: str, lines: list[str], settings: dict | None) -> None:
-        self.titles: list[str] = []
-        self.labels: list[str | None] = [None] * len(lines)  # the field each line is in
-        if settings is None:
-            return
-        _, self.second, _, self.last = settings['fields']
-        self.titles = report_form.numbered_decisions(text, settings)
-        self.keys = [_key(title) for title in self.titles]
-        self.numbers = set()
-        label = None
-        for at, line in enumerate(lines):
-            opened = report_form.read_fields(line, settings)
-            if opened:
-                label, line = opened[0]
-            self.labels[at] = label
-            number = _NUMBER.match(line) if label == self.second else None
-            if number:
-                self.numbers.add(int(number[1]))
-
-    def explains(self, at: int) -> bool:
-        """Whether line `at` is of the second field, beside its new decisions."""
-        return bool(self.titles) and self.labels[at] == self.second
-
-    def in_title(self, sentence: str) -> bool:
-        return any(_key(sentence) in key for key in self.keys)
-
-    def repeats(self, at: int, sentence: str) -> bool:
-        """Whether `sentence`, of line `at`, is the last field putting a numbered item again."""
-        if self.labels[at] is None or self.labels[at] != self.last:
+def _repeats(said: str, decisions: list) -> bool:
+    """Whether a sentence of the last field only puts one of the message's `decisions` again.
+    One that names a decision holds another ask when a part of it asks something in words the
+    item lacks: any word, or, after `Decision N:`, no word of the item and two or more."""
+    name = _NAMED.match(said)
+    if name is None:
+        return any(_fit(said, decision.title) for decision in decisions)
+    item = [f'{d.title} {d.said}' for d in decisions if d.number == name[1].upper()]
+    said = said[name.end() :]
+    its_question = _ITS_QUESTION.match(said)
+    known = {word[:4] for word in _words(' '.join(item))}
+    for part in re.split(r'[,;:]|\b(?:and|e)\b', said):
+        words = {word[:4] for word in _words(part)}
+        other = len(words) > 1 and not words & known if its_question else words - known
+        if other and _is_ask(part.strip(' .?!') + '?'):
             return False
-        said = re.sub(rf'^{re.escape(self.last)}\W+', '', sentence)
-        item = _REPEATS.match(said)
-        return int(item[1]) in self.numbers if item else _key(said) in self.keys
+    return bool(item)
 
 
 def read_message(text: str, settings: dict | None = None) -> Message:
     """Sort the lines and sentences of `text`, leaving out code, quoted lines and tables.
 
-    With `settings`, the numbered new decisions of the second field are its asks.
+    With the `settings` of a reader who chose the style, and in a message that has its form, the
+    numbered new decisions are asks, and what explains one is not read for others.
 
     Waits on subagents, CI or documents ("aguardo o PR13") are not asks: only a wait
     addressed to the reader ("aguardo o seu sim") counts. A pending-list marker is an ask
@@ -487,9 +490,21 @@ def read_message(text: str, settings: dict | None = None) -> Message:
     one word "Decisions".
     """
     message = Message()
-    lines = [line for line in _strip_code(text or '').split('\n') if line.strip()]
-    fields = _Fields(text or '', lines, settings)
-    message.asks = list(dict.fromkeys(fields.titles))
+    text, decisions = text or '', []
+    form = settings and settings['style_selected'] and report_form.has_form(text, settings)
+    if form:
+        decisions = report_form.new_decisions(text, settings)
+        text = '\n'.join(text.splitlines())  # the lines that a decision counts
+    lines = _strip_code(text)
+    message.asks = list(dict.fromkeys(decision.title for decision in decisions))
+    for decision in decisions:
+        for sentence in filter(None, map(_plain, _SENTENCE.split(decision.said))):
+            message.add(sentence)
+        for at in decision.lines:
+            lines[at] = ''
+        lines[decision.lines[0]] = '1. '  # the heading above it still has an item
+    lines = [line for line in lines if line.strip()]
+    label = None
     for number, raw in enumerate(lines, 1):
         line = _plain(raw)
         exact = _exact_line(line)
@@ -505,12 +520,15 @@ def read_message(text: str, settings: dict | None = None) -> Message:
             mark, line = line.strip()[0], line.strip()[1:]
             line = ''.join(re.split(_CLOSING[mark] + r'(?!\w)', line, maxsplit=1)[1:])
         sentences = [_plain(part) for part in _SENTENCE.split(line)]
-        if fields.explains(number - 1):
-            for sentence in sentences:
-                if not fields.in_title(sentence):
-                    message.add(sentence)
-            continue
-        sentences = [s for s in sentences if not fields.repeats(number - 1, s)]
+        opened = report_form.read_fields(raw, settings) if form else []
+        if opened:
+            label, body = opened[0]
+            if body:  # an ask is named without the label before it
+                sentences = [_plain(part) for part in _SENTENCE.split(body)]
+        if label and label == settings['fields'][-1]:
+            others = [s for s in sentences if not _repeats(s, decisions)]
+            if others != sentences:
+                sentences, line = others, ' '.join(others)
         asks = [s for s in sentences if _is_ask(s)]
         below = ''.join(lines[number : number + 1]).replace('**', '')
         item = _plain(below)
@@ -578,11 +596,11 @@ def restated(ask: str, text: str) -> bool:
 
 
 def _fit(ask: str, name: str) -> int:
-    """How well a question of a panel is this ask, by the rule for the same ask: 3 for the
-    same text, 2 for the same words, 1 when one holds the words of the other, 0 for no."""
+    """2 for the same text, 1 for the same words when they are three or more, 0 for no. A
+    question that only holds the words of an ask may be a wider or a narrower one."""
     if _key(ask) == _key(name):
-        return 3
-    return 1 + (_words(ask) == _words(name)) if _same_ask(ask, name) else 0
+        return 2
+    return int(len(_words(ask)) >= 3 and _words(ask) == _words(name))
 
 
 def _named_by(asks: list[dict], name: str) -> dict | None:
@@ -619,18 +637,24 @@ def _open_gap(ledger: dict, hours: float) -> None:
 
 
 def _questions(panels: list[dict]) -> list[dict]:
-    """The questions of `panels`. `closed` is the instant of the closing, None while open."""
-    return [
-        {
-            'text': entry['question']['name'],
-            'number': f'{panel["name"]} {entry["n"]}',
-            'state': entry['state'],
-            'said': entry['answer'] or entry['reason'],
-            'closed': None if entry['state'] == 'open' else _instant(entry['closed_at']) or 0,
-        }
-        for panel in panels
-        for entry in panel['questions']
-    ]
+    """The questions of `panels`. `closed` is the instant of the closing, None while open. One
+    withdrawn from a panel that shows a register is `moved`: the register says if it is open."""
+    found = []
+    for panel in panels:
+        for entry in panel['questions']:
+            state, said = entry['state'], entry['answer'] or entry['reason']
+            if state == 'withdrawn' and panel['source'] is not None:
+                state, said = 'moved', panel['source']
+            question = {
+                'text': entry['question']['name'],
+                'number': f'{panel["name"]} {entry["n"]}',
+                'state': state,
+                'said': said,
+                'closed': None if state == 'open' else _instant(entry['closed_at']) or 0,
+                'page': panel['link'] or _page(panel),
+            }
+            found.append(question)
+    return found
 
 
 def _on_panel(asks: list[dict], questions: list[dict]) -> list[tuple[dict, list[dict]]]:
@@ -685,7 +709,10 @@ def _follow_panels(ledger: dict, panels: list[dict]) -> None:
         if held:
             ask['held'] = held['number']
             continue
-        last = max(found, key=lambda question: question['closed'])
+        closed = [question for question in found if question['state'] != 'moved']
+        if not closed:
+            continue
+        last = max(closed, key=lambda question: question['closed'])
         ledger['asks'].remove(ask)
         kind = f'{last["state"]} on the panel'
         _log_left(ledger, kind, ask['text'], panel=last['number'], asked=ask['ts'])
@@ -749,6 +776,17 @@ def _carry(ledger: dict, message: Message) -> list[str]:
     return [sentence for sentence in others if sentence in message.asks]
 
 
+def _closed_this_round(ledger: dict, sentence: str) -> bool:
+    """Whether `sentence` puts again an ask that the panel took off since the owner's last
+    prompt: the session was told, or closed it itself."""
+    return any(
+        entry.get('panel')
+        and (_instant(entry['ts']) or 0) >= (ledger['owner_at'] or 0)
+        and _fit(sentence, entry['text'])
+        for entry in ledger['left']
+    )
+
+
 def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: max(limit - 3, 0)].rstrip() + '...'
 
@@ -784,13 +822,13 @@ def _check_path(session_id: object) -> Path:
 
 
 def _load_check(session_id: object) -> dict:
-    """`decisions`: the numbered decisions this session has put, each at its first time. `told`:
-    the closings it heard of. `shown`: the panels its messages have given to the reader."""
+    """`asks`: what this session has asked, each at its first time. `told`: the closings it
+    heard of. `shown`: the panels its messages have given to the reader."""
     data = _read_json(_check_path(session_id))
     empty = {
         'owner_at': None,
         'faults': [],
-        'decisions': [],
+        'asks': [],
         'told': [],
         'shown': [],
         'messages': [],
@@ -803,14 +841,16 @@ def _page(panel: dict) -> str:
 
 
 def _shows(text: str, panel: dict) -> bool:
-    """Whether `text` gives the panel's link or the path of its page, with either slash."""
+    """Whether `text` gives the panel's link or the path of its page: on Windows with either
+    slash, and as Git Bash writes it, `/c/...`."""
     if panel['link'] and panel['link'] in text:
         return True
-    page, text = (_page(panel).replace('\\', '/'), text.replace('\\', '/'))
-    return os.path.normcase(page) in os.path.normcase(text)
+    text, page = os.path.normcase(text), os.path.normcase(_page(panel))
+    drive, rest = os.path.splitdrive(page)
+    return page in text or (drive[1:] == ':' and f'{os.sep}{drive[0]}{rest}' in text)
 
 
-def _check_message(payload: dict, settings: dict, panels: list[dict]) -> None:
+def _check_message(payload: dict, settings: dict, panels: list[dict], message: Message) -> None:
     """Store what this message got wrong, in place of what the one before did."""
     text = payload.get('last_assistant_message')
     if not isinstance(text, str) or not text.strip():
@@ -820,20 +860,20 @@ def _check_message(payload: dict, settings: dict, panels: list[dict]) -> None:
     decisions = sum(len(body) for label, body in fields if label == settings['fields'][1])
     form = report_form.has_form(text, settings)
     faults = [list(fault) for fault in report_form.faults(text, settings)]
+    panels = [panel for panel in panels if not panel['closed']]
     shown = [panel['name'] for panel in panels if _shows(text, panel)]
     owed = [panel for panel in panels if panel['name'] in state['shown']]
     if form and owed and not shown:
         faults.append(['panel', owed[0]['link'] or _page(owed[0])])
-    put = {_key(decision['text']) for decision in state['decisions']}
-    for title in report_form.numbered_decisions(text, settings):
-        if _key(title) not in put:
-            state['decisions'].append({'text': title, 'ts': _stamp()})
+    for ask in message.asks:
+        if not any(_fit(ask, put['text']) for put in state['asks']):
+            state['asks'].append({'text': ask, 'ts': _stamp()})
     record = {'ts': _stamp(), 'chars': len(text), 'without_decisions': len(text) - decisions}
     state['messages'].append({**record, 'form': form, 'faults': faults})
     state.update(
         faults=faults,
         shown=sorted({*state['shown'], *shown}),
-        decisions=state['decisions'][-MAX_EVENTS:],
+        asks=state['asks'][-MAX_EVENTS:],
         messages=state['messages'][-MAX_EVENTS:],
     )
     _write_json(_check_path(payload['session_id']), state)
@@ -853,28 +893,36 @@ def _fault_text(faults: list, settings: dict) -> str:
     return (
         f'Your last report was not whole: {said}. The reader already has that message: do not '
         f'send it again. Write the next one in the full form: {", ".join(always)}, in this '
-        f'order, and {last} when a decision is open.'
+        f'order, and {last} when a decision is open, unless the reader asked for another form.'
     )
 
 
 def _closing_text(question: dict, limit: int) -> str:
-    asked = f'The panel closed "{_cut(question["text"], limit)}" ({question["number"]}), '
+    """One line for one closing, whatever lines the question and the words were given in."""
+    text, said = (' '.join(question[key].split()) for key in ('text', 'said'))
+    asked = f'"{_cut(text, limit)}" ({question["number"]})'
+    if question['state'] == 'moved':
+        return f'The question {asked} now lives in {said}, which the panel shows: follow it there.'
+    if len(said) > ANSWER_LIMIT:
+        said = f'{_cut(said, ANSWER_LIMIT)} (the rest is in {question["page"]})'
     if question['state'] == 'answered':
-        said = f'with the reader\'s words: "{question["said"]}". Act on them.'
-    else:
-        said = f'which is no longer asked: {question["said"]}'
-    return f'{asked}{said} Do not ask it again.'
+        return (
+            f'The panel closed {asked}, with the reader\'s words: "{said}". Do not ask it again, '
+            'and act on them if this has not been done yet.'
+        )
+    return f'The panel withdrew {asked}. Do not ask it again. The reason: {said}'
 
 
 def _tell_at_prompt(payload: dict, settings: dict, panels: list[dict]) -> None:
-    """Say once what this session has to hear, and forget it only after it was written."""
+    """Say once what this session has to hear. It is forgotten first: a state that cannot be
+    replaced would have the same said at every prompt."""
     state = _load_check(payload['session_id'])
     parts = []
-    if state['faults'] and settings['check'] == 'on':
+    if state['faults'] and settings['style_selected'] and settings['check'] == 'on':
         parts.append(_fault_text(state['faults'], settings))
     closed = {
         f'{question["number"]} {question["closed"]}': question
-        for _, found in _on_panel(state['decisions'], _questions(panels))
+        for _, found in _on_panel(state['asks'], _questions(panels))
         for question in found
         if question['closed'] is not None
     }
@@ -889,21 +937,20 @@ def _tell_at_prompt(payload: dict, settings: dict, panels: list[dict]) -> None:
             parts.append(
                 f'The reader is back after {away:.0f} hours: the next message is the program state.'
             )
-    if parts:
-        given = {'hookEventName': 'UserPromptSubmit', 'additionalContext': '\n'.join(parts)}
-        emit_json({'hookSpecificOutput': given})
     state.update(faults=[], told=[*state['told'], *news])
     if typed:
         state['owner_at'] = now
-    _write_json(_check_path(payload['session_id']), state)
+    if _write_json(_check_path(payload['session_id']), state) and parts:
+        given = {'hookEventName': 'UserPromptSubmit', 'additionalContext': '\n'.join(parts)}
+        emit_json({'hookSpecificOutput': given})
 
 
-def _run_check(arm, payload: dict, settings: dict | None, panels: list[dict]) -> None:
+def _run_check(arm, payload: dict, settings: dict | None, *more: object) -> None:
     """One arm of the field check. An error in it leaves the pending-asks gate as it is."""
     if settings is None or settings['check'] == 'off' or not payload.get('session_id'):
         return
     with contextlib.suppress(Exception):
-        arm(payload, settings, panels)
+        arm(payload, settings, *more)
 
 
 # ------------------------------------------------------------------ handlers
@@ -949,22 +996,21 @@ def handle_stop(payload: dict, emit=None) -> dict | None:
     them pending for the next stop and returns None. Without it, the caller
     receives the advice and the asks count as advised. The field check says nothing here."""
     settings, panels = _reports(payload)
-    _run_check(_check_message, payload, settings, panels)
+    text = payload.get('last_assistant_message')
+    text = text if isinstance(text, str) else ''
+    message = read_message(text, settings)
+    _run_check(_check_message, payload, settings, panels, message)
     current_mode = mode()
     if current_mode == 'off':
         return None
     session_id = payload.get('session_id')
     if not session_id:
         return None
-    text = payload.get('last_assistant_message')
-    text = text if isinstance(text, str) else ''
     ledger = load_ledger(session_id)
     _open_gap(ledger, settings['away_hours'] if settings else AWAY_HOURS)
-    # Before the message is read: an ask put again after its closing is a new one.
     _follow_panels(ledger, panels)
-    message = read_message(text, settings)
     _close(ledger, message.closings)
-    new = _carry(ledger, message)
+    new = [ask for ask in _carry(ledger, message) if not _closed_this_round(ledger, ask)]
     missing = [a for a in ledger['asks'] if not a['advised'] and not a['restated']]
     tasks = payload.get('background_tasks')
     busy = isinstance(tasks, list) and len(tasks) > 0

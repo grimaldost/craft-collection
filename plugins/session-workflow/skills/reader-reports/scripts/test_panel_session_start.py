@@ -164,6 +164,14 @@ def test_the_settings_that_differ_come_with_the_labels_first():
         assert 'away_hours' not in told and 'notice' not in told, told
 
 
+def test_a_long_value_of_a_setting_is_cut():
+    with home() as h:
+        h.settings(json.dumps({'panel': {'root': str(h.root / ('p' * 700)), 'link': True}}))
+        told = h.start()
+        assert 'panel.root: ' in told and '...' in told, told
+        assert 'panel.link: true' in told, told
+
+
 def test_a_problem_in_the_settings_comes_first():
     with home() as h:
         h.settings('{"limits": {"turn": 1200}, "colour": 1}')
