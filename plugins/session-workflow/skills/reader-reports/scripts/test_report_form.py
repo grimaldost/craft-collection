@@ -711,7 +711,24 @@ def test_a_long_run_of_spaces_or_of_marks_is_read_in_linear_time():
     for head in ('## Next', '**Next', '## Next -', '**Next:', 'Next'):
         rf.read_fields(head + ' ' * 40_000 + 'x', settings())
     titles('**Decisions**\n1. ' + '*a ' * 20_000)
+    for symbol in '"\'(*[_\u201c\u2014':
+        rf.questions_missing(symbol * 40_000 + '1', [symbol * 40_000 + ' Which index stays?'])
     assert time.perf_counter() - start < 5
+
+
+def test_the_symbols_that_may_stand_before_the_first_word():
+    def before(text: str) -> int:
+        return rf._BEFORE.match(text).end()
+
+    # A symbol that is not in the list, such as `>`, `$` or `#`, is part of what is compared.
+    for symbol in map(chr, range(128)):
+        if not symbol.isspace():
+            assert before(symbol + 'a') == (symbol in '"\'(*[_'), repr(symbol)
+    for symbol in '\u00bf\u00ab\u2013\u2014\u201c\u2026\u2192\U0001f600':
+        assert before(symbol + 'a') == 1, ascii(symbol)
+    for word in '\u00e9\u00df\u4e2d':
+        assert before(word + 'a') == 0, ascii(word)
+    assert before('*"(a') == 3 and before('"1') == 0
 
 
 def test_an_endless_number_is_not_a_setting():

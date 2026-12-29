@@ -77,7 +77,8 @@ _QUESTION = re.compile(
 _UNSEEN = re.compile('[\0\u0300-\u036f\u200b-\u200d\u2060\ufe0f]')  # ascii-ok
 # a symbol before the first word, but not one that compares, as in `> 5 days`,
 _BEFORE = re.compile(
-    r'(?:(?:[^\w<>=\u2264\u2265]|_)*\s)?(?:(?:[*_\[(\'"]|[^\w\x00-\x7f])+(?=[^\W\d_]))?'
+    # with no space after it: `"`, `'`, `(`, `*`, `[`, `_` or one outside ASCII,
+    r'(?:(?:[^\w<>=\u2264\u2265]|_)*\s)?(?:(?:[^\w\x00-!#-&)+-Z\\-\x7f]|_)+(?=[^\W\d_]))?'
 )
 # a backslash that Markdown takes out, the `#` of `#12`, and the punctuation around a word.
 _UNREAD = re.compile(r'\\(?=[!-/:-@\[-`{-~])|(?<![^\s(\[])#(?=\d)')
