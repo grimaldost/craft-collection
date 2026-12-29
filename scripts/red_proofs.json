@@ -1,6 +1,10 @@
 {
   "_readme": "Every shipped script is classified here. proofs: a test that has been watched redden the check, named <test path>::<function> (the function must actually run under bare python - run_tests.py does not use pytest). gaps: it should have a red proof and does not, with why - this is a burn-down list, keep it shrinking. exempt: it is not a reject check at all, with why. An unclassified script fails evals/harness/test_red_proofs.py, which is the point: a new check cannot ship without someone deciding which bucket it is in.",
   "proofs": {
+    "plugins/session-workflow/skills/reader-reports/scripts/panel.py": [
+      "plugins/session-workflow/skills/reader-reports/scripts/test_panel.py::test_open_refuses_a_covered_folder_unless_also",
+      "plugins/session-workflow/skills/reader-reports/scripts/test_panel.py::test_close_is_refused_while_a_question_is_open"
+    ],
     "evals/harness/holdout_check.py": [
       "evals/harness/test_holdout_check.py::test_missing_holdout_returns_1"
     ],
@@ -64,7 +68,8 @@
       "plugins/humblepowers/skills/test-driven-development/scripts/test_check_red_exception.py::test_a_body_with_no_exception_reddens_the_check"
     ],
     "plugins/session-workflow/hooks/final_block_gate.py": [
-      "plugins/session-workflow/hooks/test_final_block_gate.py::test_later_stop_without_the_ask_advises_once"
+      "plugins/session-workflow/hooks/test_final_block_gate.py::test_later_stop_without_the_ask_advises_once",
+      "plugins/session-workflow/hooks/test_report_form_check.py::test_a_fault_is_told_once_at_the_next_prompt_and_never_at_stop"
     ],
     "plugins/session-workflow/hooks/owner_acts_gate.py": [
       "plugins/session-workflow/hooks/test_owner_acts_gate.py::test_a_generic_go_on_denies_each_family_and_logs_each"
@@ -84,6 +89,9 @@
     ],
     "plugins/session-workflow/skills/llm-signature/scripts/render_signature.py": [
       "plugins/session-workflow/skills/llm-signature/scripts/test_render_signature.py::test_cli_unresolvable_model_fails_loud"
+    ],
+    "plugins/session-workflow/skills/reader-reports/scripts/report_form.py": [
+      "plugins/session-workflow/skills/reader-reports/scripts/test_report_form.py::test_each_of_the_first_three_labels_is_a_fault_when_missing"
     ],
     "plugins/session-workflow/skills/tool-feedback/scripts/plugin_version.py": [
       "plugins/session-workflow/skills/tool-feedback/scripts/test_plugin_version.py::test_cli_refuses_an_unresolvable_plugin_and_names_nothing_plausible"

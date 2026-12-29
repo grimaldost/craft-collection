@@ -70,14 +70,18 @@ travelling `record.yaml` / `report.md` pair.
 
 **session-workflow** — skills `journaling-sessions`, `consolidate-knowledge`,
 `context-handoff`, `review-panel`, `evaluate-skill`, `toolkit-awareness`,
-`llm-signature`, `tool-feedback`, `feedback-triage`, and `compaction-survival`;
-the `/anchor` command; a live `scan_toolkit.py` inventory; the headless
-skill-eval engine in `scripts/`; a selectable `step-digest` output style; and
-twelve hook entry points (see the Hooks table and the plugin README): control-anchor
-re-injection, a stale skill-body check, an anchor-size warning that also records
-each anchor's owner session, a feedback-debt nudge, the series guard, the
-governance-change notice and the owner-acts gate, and the pending-asks gate, which
-runs in observe mode.
+`llm-signature`, `tool-feedback`, `feedback-triage`, `compaction-survival`, and
+`reader-reports`; the `/anchor` command; a live `scan_toolkit.py` inventory; the
+headless skill-eval engine in `scripts/`; the `step-digest` output style, which
+gives a closing message the same four fields, but for a direct answer of up to
+400 characters while no decision is open, and is off until you set
+`"outputStyle": "session-workflow:step-digest"` in your user or project settings;
+and thirteen hook entry points (see the Hooks table and the plugin README):
+control-anchor re-injection, a stale skill-body check, an anchor-size warning
+that also records each anchor's owner session, a feedback-debt nudge, the series
+guard, the governance-change notice, the owner-acts gate and the session-start
+line of the reader reports, and the pending-asks gate, which runs in observe
+mode.
 
 **humblepowers** — skills `choosing-tools`, `skill-authoring`, `brainstorming`,
 `test-driven-development`, `systematic-debugging`,
@@ -130,6 +134,7 @@ Opt-outs (and `=on` or `=deny` for an observe-mode hook) go in the `env` block o
 | session-workflow | Feedback-debt nudge: one line of context on the next owner-typed prompt, never a block (UserPromptSubmit; silent unless a feedback-targets file resolves) | on | `SESSION_WORKFLOW_FEEDBACK_NUDGE=0` |
 | session-workflow | Pending-asks gate: keeps the open asks and starts a new round on an owner-typed prompt (UserPromptSubmit) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off |
 | session-workflow | Pending-asks gate: records the open asks the final message left out, until an `Answered` or `Withdrawn` line closes each; with `=on`, names them as additionalContext (Stop) | observe by default | `SESSION_WORKFLOW_FINAL_BLOCK_GATE=on` advises, `=0` turns it off, the same switch |
+| session-workflow | Reader reports: names a problem in their settings, the settings that differ from the defaults and each open panel that covers the folder, in at most 600 characters (SessionStart). The same switch rules the check of a closing message's four fields, which has no entry of its own | on | `SESSION_WORKFLOW_REPORT_FORM=0` |
 | session-workflow | Series guard: records the repository of a PR a `gh pr create` printed (PostToolUse on Bash/PowerShell) | on | `SESSION_WORKFLOW_SERIES_GUARD=0`; `=observe` logs without denying |
 | session-workflow | Series guard: denies a second `gh pr create` in one repository and session unless it carries `KEEL_SERIES=<series file or spec>` or `KEEL_SERIES=none:<reason>`; a Bash command that opens with a `cd` out of the session's start folder is only logged, because most of the calls it matched had not moved the folder (PreToolUse on Bash/PowerShell) | on; the `cd` rule observes | `SESSION_WORKFLOW_SERIES_GUARD=0`, the same switch, for both rules; `SESSION_WORKFLOW_LEADING_CD_GUARD=deny` makes the `cd` rule refuse, `=0` turns it off alone |
 | session-workflow | Governance-change notice: records the hash of the governed `CLAUDE.md` once per session, so a compact or resume keeps the old baseline (SessionStart) | on | `SESSION_WORKFLOW_GOVERNANCE_NOTICE=0` |
@@ -151,13 +156,26 @@ tool: the collection hooks none of the desktop app's own tools.
 
 ## Optional output style
 
-`step-digest` (session-workflow) keeps working narration lean and gives the closing
-message one of five short forms: a new decision goes in full, once, and an open one
-takes one line until it is answered or withdrawn, so a long agent-driven run reads back
-from its closing messages instead of its full transcript. Off by default — pick it under
+`step-digest` (session-workflow) keeps working narration lean and ends each turn that
+did work with the same four bold fields, always in this order: **Outcome** (what changed
+for you), **Decisions** (a numbered list, or `None`), **Next** and **Ask**. A new decision
+is explained once, with its options, a recommendation and what happens if it waits; an
+open one takes one line until it is answered or withdrawn. A notice, an explanation and
+the state of a program use the same fields, each with its own limit, and a series of
+changes ends with a project report; a short answer keeps no fields. A long agent-driven run
+then reads back from its closing messages instead of its full transcript. Off by default — pick it under
 `/config`, or set `"outputStyle": "session-workflow:step-digest"` in your user or
 project settings. (The plugin ships it under that namespaced name; the bare
 `step-digest` resolves only for a project-local `.claude/output-styles/` file.)
+
+The style works on its own. For long work, the `reader-reports` skill keeps a panel, one
+page with the open decisions and a glossary. It also holds the template of the project report,
+a document that places a reader who comes back after days (what the project is, where it
+stands, how it works, what the cycle did, what to decide) when a series ends, a study is
+delivered, a line of work stops or changes direction, or you ask for one. Both are local files
+unless its settings allow a private link. The labels, the limits and the rest are optional
+settings, in
+`plugins/session-workflow/skills/reader-reports/references/settings.md`.
 
 ## Versioning
 

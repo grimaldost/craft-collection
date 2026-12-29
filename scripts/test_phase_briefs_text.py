@@ -27,6 +27,8 @@ What is pinned:
   versus relayed facts, and the questions only the owner decides;
 - a fixed constraint quotes the owner with a date or cites the rule's file, and the
   author's suggestions are labelled, stated once (T441a);
+- a design lists apart what it takes away or moves, and someone else compares it;
+- the closing block's artifacts name the project report and the panel;
 - `context-handoff/SKILL.md` points to the reference, and the path resolves.
 
 Stdlib-runnable: `python scripts/test_phase_briefs_text.py` prints `ok:`.
@@ -273,6 +275,22 @@ def test_a_receiver_without_an_instruction_file_gets_the_vocabulary():
     assert not missing, f'the last bullet does not say: {missing}'
 
 
+def test_a_design_lists_what_it_takes_away():
+    design = ' '.join(_sections(_reference())['Design'].split())
+    sentence = (
+        'A design that takes away or moves something its reader sees lists it apart, in plain '
+        'words, before it asks for approval, and someone who did not write the design compares '
+        'before with after.'
+    )
+    assert sentence in design, design
+
+
+def test_the_artifacts_of_the_closing_block_name_the_report_and_the_panel():
+    lines = [line for line in _reference().splitlines() if line.startswith('- artifacts:')]
+    assert len(lines) == 1, lines
+    assert 'the project report and the panel when the work has them' in lines[0], lines[0]
+
+
 if __name__ == '__main__':
     test_a_misspelled_name_fails_resolution()
     test_every_cited_name_resolves()
@@ -284,4 +302,6 @@ if __name__ == '__main__':
     test_a_fixed_constraint_names_its_source()
     test_a_brief_cannot_start_a_manual_only_skill()
     test_a_receiver_without_an_instruction_file_gets_the_vocabulary()
+    test_a_design_lists_what_it_takes_away()
+    test_the_artifacts_of_the_closing_block_name_the_report_and_the_panel()
     print('ok: phase-briefs cites only resolvable skills and carries its closing block')

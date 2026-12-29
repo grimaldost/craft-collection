@@ -17,6 +17,7 @@
   "cwd_fixture_of_skill": {},
   "plugin_of_skill": {
     "journaling-sessions": "session-workflow",
+    "reader-reports": "session-workflow",
     "context-handoff": "session-workflow",
     "data-engineering-discipline": "engineering-discipline",
     "python-engineering": "engineering-discipline",

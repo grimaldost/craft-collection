@@ -6,6 +6,161 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.35.0] - 2026-12-28
+
+### Added
+
+- **The settings of the reader reports, and a reading of the four fields.** The module
+  `skills/reader-reports/scripts/report_form.py` reads `$READER_REPORTS_FILE`, else
+  `reader-reports.json` in the harness's configuration folder: a JSON file, where every key has a
+  default and a wrong one is named and keeps it. `SESSION_WORKFLOW_REPORT_FORM` (`on`, `observe` or
+  `0`) wins over the file's `check`, which is `on` when neither says otherwise. In a message it
+  finds the Outcome, Decisions, Next and Ask fields, the ones missing, repeated or out of order,
+  and the numbered decisions. The check of the fields was run over 4533 closing messages of
+  sessions that had not selected the style and named none. With the style, a message of more than
+  900 characters without the four fields, fenced code apart, is a fault too: of 50 such messages
+  read in sessions that used the labels, all 50 were messages that should have had them. Two labels
+  make the form only when one of them is in bold or a heading. Nothing was taken out.
+- **A panel per program: `skills/reader-reports/scripts/panel.py`.** A panel is a folder under
+  `panel.root` with the open questions of a long piece of work (`panel.json`, written only by the
+  commands), its sections (`panel.md`: what it is, under way, what changed, reports and documents,
+  glossary) and one page rendered from the two (`index.html`). The commands are `open`, `ask`,
+  `answer`, `withdraw`, `reopen`, `folder`, `show`, `page`, `sent`, `source` and `close`. Every one
+  that changes the panel renders the page, and says which sections are still empty; `page` is for
+  after an edit of `panel.md`. A question is closed only with the reader's words or a reason, is
+  refused while one with the same words is open, and keeps the session that put it; `withdraw` of
+  one that another session put says that this session will not hear an answer given elsewhere, and
+  how to undo it. `reopen` brings
+  back a question, whose card then shows the earlier answer, or a panel that had been closed. A
+  panel covers its folders and what is below them, a linked git worktree counting as its main
+  checkout; `folder` adds and takes off one. A program that keeps its questions in a register opens
+  the panel with `--source`, or moves it there later with `source FILE --moved`, which is
+  refused while the register lacks one of its questions: the panel then keeps no questions of its
+  own, shows the register's page and the answers it had recorded, and
+  names at the end each part that neither has. A panel does not leave a register where a question
+  waits, for its own list or for another file that lacks it, unless a reason is given. The register
+  says which part a heading opens with a comment before it (`<!-- keel:section now -->`), or else by
+  the heading's words. What followed a question, written in `panel.md` as an item that opens with
+  its number or code (`- PARSE-D3: carried out at 18:06`), is shown beside that question, and each
+  part of the page has one heading. Nothing is sent anywhere: `panel.link` is off by default, and a
+  session sends the page with its own tool. `references/settings.md` lists every setting;
+  `docs/adr/0016-reader-panel.md` records the choices behind the panel. The new `reader-reports`
+  skill says when a panel is due, who changes it and who sends it; its trigger dataset was run
+  once, as the item on the project report says. Nothing was taken out.
+- **The project report has a template: `reader-reports`, `references/project-report.md`.** It is a
+  document for a reader who comes back after days, and places them: what the project is, where it
+  stands, how it works, what the cycle did and what to decide. It is due when a series ends, a study
+  is delivered, a line of work stops or changes direction, or the reader asks for a report or a
+  document, and only then with `project_report` set to `"asked"`. Its parts, in order, each with a
+  ceiling: a header of
+  three lines; In short; The project; Where the project stands, with a table of all the phases; How
+  it works, with one real case; This cycle of work; What you need to decide; Risks and what is not
+  known; What comes next; Terms and names; and annexes. The whole, without Terms and names and the
+  annexes, takes up to 1,800 words (`limits.project_report_words`), and 200 more in the first report
+  on a new design. It is without the four fields, which stay in the message that gives its link or
+  path. Before it reaches the reader, a fresh agent that has only its text answers nine questions on
+  it, a second looks for what the reader asked for and it does not do, a third checks each number,
+  date, status and rule against the sources, and the session that coordinates the work, when there
+  is one, reads it; where the harness has no agents, the session does the three readings itself and
+  says so. A report on a project that goes on brings that project's panel, where only the questions
+  that the session itself put move from a wider program's one. It is a private document
+  when the harness can make one and `panel.link` is true, and a Markdown file in the panel's
+  `reports/` folder, or in one beside the panels, otherwise; never a file of the repository. A study
+  that ends there is read for its answer, with its findings in place of the phases, and its
+  decisions wait in the message. The
+  `reader-reports` skill says when it is due and its description names it. Each visible trigger case
+  was run once, on Opus 5.6 in an empty folder: with the style selected, 11 of the 12 requests that
+  should call the skill did, and none of the 11 others; without the style, 4 of the 12, and none of
+  the 11. In `context-handoff`, the phase briefs now ask a design
+  that takes away or moves something its reader sees to list it apart before approval, and the
+  closing block's artifacts name the project report and the panel.
+- **The checks around a message.** `final_block_gate.py` now also reads the four fields. At a stop
+  it stores what a closing message got wrong (a field missing, repeated or out of order, or the
+  panel's page left out after an earlier message gave it) and prints nothing; the next prompt tells
+  it once to a session whose reader chose the style, and says when that reader is back after
+  `away_hours`: answer first what they wrote, then give the state of the work. Without the style
+  nothing is said about fields. In every session the prompt also tells once each question of its
+  own that a panel closed since, with the reader's words or the reason. A question is of the
+  session that ran `panel.py ask`, by `CLAUDE_CODE_SESSION_ID`; another session whose messages had
+  the same words is told that the question was closed, without the reader's words, that a line
+  which only repeated it goes, and that a question about some other thing is still open. A question
+  whose answer the session had heard, and that another session opened again, is told too. This
+  check is on by default; `SESSION_WORKFLOW_REPORT_FORM=observe` silences the faults and `=0` all
+  of it. A new SessionStart entry, `panel.py session-start`, says in at most 600 characters what is
+  wrong in the settings file and what the key takes, which settings differ from the defaults, which
+  panels are lost and which open panels cover the folder, for a session that works on that program;
+  the same `=0` turns it off. In the pending-asks gate, which still only observes by default, a
+  message without the style is read as in 0.34.0 but for the five differences named under Fixed and
+  here. With it, each numbered new decision of the second field is an ask whatever its words, and
+  the open line of a numbered item is also read as `Open since <date>:` or `Aberta desde <date>:`.
+  When that field has a numbered item or opens by saying that there is none, its lines without a
+  number put no ask, since that is where a question of another session is named; every other ask of
+  the message is kept. The last field repeats a decision of the same message, new or still open,
+  and adds none. An ask that the session also put on a panel, word for word, is open or closed as
+  the panel says, and a panel is still followed when it is closed. Taken out: after more than a day
+  without the reader the gate no longer asks for every open decision in full. Each is owed a line
+  again, and the hours are the setting `away_hours`.
+
+### Changed
+
+- **`step-digest` has the four labelled fields again.** A closing message has the four fields,
+  Outcome, Decisions, Next and Ask, in bold and in that order, with those four labels in English and
+  all else in the reader's language, but for a direct answer or question of up to 400 characters
+  while no decision is open; Ask is written only while a numbered decision is open. Outcome says
+  what was tested, what
+  failed and what is not done or not verified. The forms are a turn reply (900 characters), a notice
+  (400), an explanation, which is any answer of more than 400 characters (2,000), the program state
+  (1,200), the project report (a document of its own, without the fields, up to 1,800 words, 2,000
+  in the first on a new design), the panel and the hand-back; the limits of a message leave the
+  decisions out. Decisions is a numbered list. A new one is explained once, with two to four
+  sentences of context, and later takes one line of up to 200 characters, which was about 160; with
+  a panel every one is written there first, and a message explains the first three.
+  A number holds only in its message, and an answer by number alone is read by the last one the
+  reader received. A numbered decision brings Ask, which puts the choice in a few words and says how
+  many others wait, and gives fields to an answer of any length. A decision that waits in another
+  session takes an unnumbered line, after `None here.` when there is no other, only from the session
+  that coordinates that one. A decision whose yes installs, publishes, deletes, takes away or moves
+  something says so, in its one line too. `I chose ...` is one unnumbered line that the reader may
+  veto, never used for money, privacy, a public act, a deletion, a standing rule or anything against
+  what the reader had decided. What passes a limit goes to a document, given by its path, or by a
+  link when the settings allow one. The settings of `reader-reports` replace the names and the
+  numbers. The description changed with the style, which has 999 words, 675 before: 6187 characters
+  without the file's header, 4122 before. The description of the new skill adds 615 to what a
+  session reads at its start.
+
+  Taken away from 0.34.0: replies without labels; the 700-character limit of a turn reply, now
+  900, and the 900 of a decision, now 700; every open decision in full after a day away, now at
+  most three when a panel holds the others; the numbers and names of a check in the message when
+  a pull request or a report holds them; the fixed question forms (`Should I ...?`); a next-step
+  box as the only place of the final question, which Ask now repeats; the lines of the open
+  decisions as the end of the message, which now stand in Decisions; a direct answer of any
+  length without fields, now only up to 400 characters and only while no decision is open; an
+  explanation of any length, now up to 2,000 characters with the rest in a document; the program
+  state while the reader is away for more than a day, now only once they are back and write; the
+  closing report, whose place the project report takes: it situates the reader first, how the
+  work was checked goes to its annexes, and it comes with each series, a study, a stop or a
+  change of direction, and no longer when a program closes, since each of its series has its own;
+  and the program state when a series closes, which that report replaces.
+
+### Fixed
+
+- **Two ways an open ask left the list of the pending-asks gate**, with the style or without it.
+  An ask that a message carried word for word was replaced by a longer sentence of the same
+  message that held its words. A closing line repeated in a later message closed another ask
+  that held its words. Neither happens now. Three smaller differences come with them, also
+  without the style: a short closing line that fits a similar question closed before as well as
+  an open one closes neither; one question put as `Decision 1` and later as `Decision 2`, or in
+  another spelling, is one ask, while two with links to different addresses stay two; and after
+  a day away each ask is owed a line, not its full text.
+
+### Compatibility
+
+- The hooks digest changes. On opencode, 0.35.0 runs only under a toolframe bridge whose list
+  names this version. The form of the messages and the project report reach it; the check of
+  the fields and the session-start line do not, unless the bridge carries them.
+- Sessions of 0.34.0 and 0.35.0 can run side by side: each reads the list of open asks that
+  the other wrote.
+
 ## [0.34.0] - 2026-12-26
 
 ### Added
