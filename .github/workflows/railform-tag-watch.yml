@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   release-check:
-    uses: grimaldost/railform/.github/workflows/tag-watch.yml@3e6f27f8970700c5166b908fae65572c431b2571
+    uses: grimaldost/railform/.github/workflows/tag-watch.yml@9d4975c6834801005c416849fb01cc81e95659be
     permissions:
       contents: read
       pull-requests: read
