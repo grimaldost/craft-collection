@@ -60,6 +60,14 @@ The cursor is the one block guaranteed to survive a cut, so write it to stand
 alone: name the next action, its inputs and where to look, with no dependence on
 history the cut drops.
 
+The cursor is the section named `Cursor`, else the first heading that mentions one,
+a document title last; its subheadings are part of it, those below a title are not.
+When it shows nothing, the next heading that mentions one is read. A pointer shows
+the text directly below the heading; only without any, the first line of the "Next"
+(or "Próximo") subheading, else the highest numbered entry. Over budget, a cursor
+that does not fit whole leaves its largest subsections out, by name. `--set-cursor`
+refuses a cursor with subheadings.
+
 It holds the **newest two steps** in a run with one track. Older ones fold into
 the TAIL at each phase boundary.
 

@@ -269,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
                 'root, or omit it',
                 file=sys.stderr,
             )
+            # Whether the checkout is current is git's question, not the manifest's.
+            print(checkout_currency(tree_root))
             return 1
     copies = installed_versions(entry['install_path'], entry['version'])
     print(
