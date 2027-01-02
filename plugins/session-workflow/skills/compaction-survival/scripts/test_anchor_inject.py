@@ -1821,6 +1821,14 @@ def test_startup_reads_only_the_payload_cwd():
         assert 'moved-to mission' in ctx and str(start) not in ctx
 
 
+def test_a_relative_transcript_path_is_read_from_the_payload_cwd():
+    with tempfile.TemporaryDirectory() as d:
+        start, now, transcript = _two_dirs(d)
+        make_anchor(start, body=START_BODY)
+        ctx = _context(run_hook(now, transcript=f'../{transcript.name}'))
+        assert 'start-dir mission' in ctx, ctx
+
+
 def test_start_cwd_returns_the_first_cwd_and_skips_garbage():
     import anchor_inject as ai
 
@@ -2510,6 +2518,7 @@ if __name__ == '__main__':
     test_both_directories_reach_the_pointer_and_parked_tiers_too()
     test_an_unreadable_transcript_keeps_the_payload_cwd_lookup()
     test_startup_reads_only_the_payload_cwd()
+    test_a_relative_transcript_path_is_read_from_the_payload_cwd()
     test_start_cwd_returns_the_first_cwd_and_skips_garbage()
     test_ensure_gitignore_writes_a_lone_star_when_missing()
     test_ensure_gitignore_never_touches_an_existing_file()

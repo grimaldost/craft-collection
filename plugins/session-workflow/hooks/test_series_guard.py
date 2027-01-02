@@ -609,6 +609,9 @@ def test_hooks_json_wires_both_arms_on_bash_and_powershell():
         assert entry['type'] == 'command' and entry['command'] == 'uv', entry
         assert entry['args'] == [
             'run',
+            '--directory',
+            '${CLAUDE_PLUGIN_ROOT}',
+            '--no-env-file',
             '--no-project',
             '--',
             'python',

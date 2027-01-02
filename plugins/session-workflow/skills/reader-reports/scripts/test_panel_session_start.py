@@ -266,7 +266,8 @@ def test_the_hook_is_wired_for_the_four_sources():
         if hook['args'][-1] == 'session-start'
     ]
     script = '${CLAUDE_PLUGIN_ROOT}/skills/reader-reports/scripts/panel.py'
-    args = ['run', '--no-project', '--', 'python', script, 'session-start']
+    folder = ['--directory', '${CLAUDE_PLUGIN_ROOT}', '--no-env-file']
+    args = ['run', *folder, '--no-project', '--', 'python', script, 'session-start']
     assert wired == [('startup|resume|clear|compact', 'uv', args)], wired
 
 

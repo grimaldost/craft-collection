@@ -368,7 +368,7 @@ def _reports(payload: dict) -> tuple[dict | None, list[dict]]:
     if report_form is None:
         return None, []
     try:
-        folder = payload.get('cwd') or os.getcwd()
+        folder = payload.get('cwd') or os.environ.get('CLAUDE_PROJECT_DIR') or os.getcwd()
         settings, _ = report_form.load_settings(folder)
         if not os.path.isdir(settings['panel']['root']):
             return settings, []

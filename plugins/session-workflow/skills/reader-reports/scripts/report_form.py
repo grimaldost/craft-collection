@@ -161,8 +161,15 @@ _RULES = {
 }
 
 
-def _config_dir() -> Path:
-    return Path(os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude'))
+def _named(path: str, folder: str | os.PathLike | None) -> Path:
+    """A path a variable names. A relative one is read from the project, else from the
+    session's `folder`: a hook starts in the folder of its plugin."""
+    base = os.environ.get('CLAUDE_PROJECT_DIR') or folder or ''
+    return Path(base, os.path.expanduser(path))
+
+
+def _config_dir(folder: str | os.PathLike | None) -> Path:
+    return _named(os.environ.get('CLAUDE_CONFIG_DIR') or '~/.claude', folder)
 
 
 def _read_object(path: Path) -> tuple[dict | None, str]:
@@ -195,7 +202,7 @@ def _merge(into: dict, given: dict, rules: dict, prefix: str, path: Path, proble
 def _style_selected(folder: str | os.PathLike | None) -> bool:
     project = Path(os.environ.get('CLAUDE_PROJECT_DIR') or folder or os.curdir) / '.claude'
     files = (project / 'settings.local.json', project / 'settings.json')
-    for path in (*files, _config_dir() / 'settings.json'):
+    for path in (*files, _config_dir(folder) / 'settings.json'):
         data, _ = _read_object(path)
         if data is not None and 'outputStyle' in data:
             return data['outputStyle'] in STYLE_NAMES
@@ -208,7 +215,7 @@ def load_settings(folder: str | os.PathLike | None = None) -> tuple[dict, list[s
     settings['panel']['root'] = _panel_root()
     problems: list[str] = []
     named = os.environ.get('READER_REPORTS_FILE')
-    path = Path(os.path.expanduser(named)) if named else _config_dir() / 'reader-reports.json'
+    path = _named(named, folder) if named else _config_dir(folder) / 'reader-reports.json'
     given, why = _read_object(path)
     if named and given is None and not why:
         why = 'does not exist'
