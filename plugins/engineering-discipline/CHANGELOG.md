@@ -6,6 +6,33 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.5.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.7.2] - 2027-01-02
+
+### Security
+
+- **No file of the folder that is open chooses the Python, or the uv settings, of a hook**: not
+  a `.venv`, a `.python-version`, a `uv.toml` or a `pyproject.toml`. Each command in
+  `hooks.json` now names the plugin's folder to uv, with `--directory`, and the script starts
+  there. Update the plugin and restart the session. If you registered a hook by hand, add
+  `"--directory", "<path of the plugin>", "--no-env-file"` right after `"run"` in its `args`.
+- **For callers:** the variables of your session still count: an activated environment
+  (`VIRTUAL_ENV`) and the `UV_*` ones. The hooks read no environment file, so `UV_ENV_FILE` has
+  no effect on them. A relative path in `UV_PYTHON`, `UV_CONFIG_FILE`, `UV_PROJECT`,
+  `CLAUDE_PLUGIN_DATA` or `ENGINEERING_DISCIPLINE_STATE_DIR` now starts at the folder of the
+  plugin: write it whole. In the first three, a path that uv does not find there makes every
+  hook fail, and that blocks tool calls and prompts.
+- **`ruff_format` looks for `uvx` in the `PATH` alone, and starts it in the folder of the
+  plugin.** An entry of the `PATH` with no root (empty, `.`, relative) no longer leads to the
+  open folder; on Windows it is left out. The files of a project are still formatted by the
+  ruff settings of that project.
+
+### Fixed
+
+- **An event that names no folder is read in `CLAUDE_PROJECT_DIR`**, and only without it in
+  the folder of the process. The event's `cwd` still wins.
+- **`ruff_format` reads a relative file path from the folder of the session**, not of the
+  process.
+
 ## [0.7.1] - 2026-12-26
 
 ### Fixed

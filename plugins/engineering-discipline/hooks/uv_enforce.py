@@ -377,7 +377,7 @@ def _blocked_in_script(body: str) -> re.Match[str] | None:
 
 
 def cwd_is_uv_project(cwd: str | None) -> bool:
-    d = Path(cwd) if cwd else Path.cwd()
+    d = Path(cwd or os.environ.get('CLAUDE_PROJECT_DIR') or os.getcwd())
     if (d / 'uv.lock').is_file():
         return True
     pyproject = d / 'pyproject.toml'
