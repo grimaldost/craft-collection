@@ -239,6 +239,14 @@ where a frozen record cannot name its own commit sha before that commit exists.
   right only when every case of that class is meant. It is reviewed as evidence, as a
   red proof is. It holds for that release alone: after the next one the harness prints
   it as stale, and it is removed.
+- **A hook or a server that starts uv names the folder of its plugin.** A hook has
+  `--directory "${CLAUDE_PLUGIN_ROOT}"` right after `uv run`, then `--no-env-file`, and no
+  option that names another folder, Python or settings file. It reads the session's
+  folder from its event: `cwd`, else `CLAUDE_PROJECT_DIR`, else the folder of the
+  process. A server has that `--directory`, or, in a plugin with a `pyproject.toml`,
+  `--project "${CLAUDE_PLUGIN_ROOT}"` without `--no-project`, which keeps the folder it
+  was called from. Either one runs a module as `python -P -m`.
+  `scripts/validate_plugins.py` fails otherwise (`start_errors` says why the two differ).
 - **A documented env-gate default must match its guard.**
   `scripts/check_gate_claims.py` reads each hook's default from the guard
   itself — `os.environ.get(GATE) == '0'` ships on, `== '1'` ships off, and a

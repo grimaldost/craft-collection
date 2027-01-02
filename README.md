@@ -110,6 +110,15 @@ the `.py` files edited in that turn whose project declares ruff (`ruff.toml`,
 local `hook-log.ndjson` with no command text; nothing is sent over the network
 (the plugin README gives the fields and where the file lives).
 
+Every hook starts as `uv run --directory "${CLAUDE_PLUGIN_ROOT}" --no-env-file ...`, in the
+folder of its plugin: no file of the folder that is open (`.venv`, `.python-version`, `uv.toml`,
+`pyproject.toml`) chooses the Python or the uv settings of a hook, unless the plugin itself is
+loaded from inside that folder. The variables of your session still count: an activated
+environment (`VIRTUAL_ENV`) and the `UV_*` ones, where a relative path starts at the folder of
+the plugin. A hook you registered by hand needs the same two options, with the path of the
+plugin, right after `run`. The hooks do trust your own uv cache: whoever can write there can
+already write to the rest of your files.
+
 The rule for every other hook here: **it ships on with a documented opt-out, or
 it ships in observe mode, or it does not ship.** A hook behind a variable nobody
 sets has never run, which reads as enforcement in the manifest and is absent in
