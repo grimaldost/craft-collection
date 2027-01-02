@@ -8,6 +8,28 @@ and the honest-cross-tool-references + MIT-license pass (0.3.1).
 Tags start at 0.13.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.20.2] - 2027-01-02
+
+### Security
+
+- **No file of the folder that is open chooses the Python, or the uv settings, of the dispatch
+  hook**: not a `.venv`, a `.python-version`, a `uv.toml` or a `pyproject.toml`. Its command in
+  `hooks.json` now names the plugin's folder to uv, with `--directory`, and the script starts
+  there. Update the plugin and restart the session. If you registered the hook by hand, add
+  `"--directory", "<path of the plugin>", "--no-env-file"` right after `"run"` in its `args`.
+- **For callers:** the variables of your session still count: an activated environment
+  (`VIRTUAL_ENV`) and the `UV_*` ones. The hooks read no environment file, so `UV_ENV_FILE` has
+  no effect on them. A relative path in `UV_PYTHON`, `UV_CONFIG_FILE`, `UV_PROJECT`,
+  `CLAUDE_PLUGIN_DATA` or `HUMBLEPOWERS_DISPATCH_STATE_DIR` now starts at the folder of the
+  plugin: write it whole. In the first three, a path that uv does not find there makes the hook
+  fail, and that blocks prompts.
+
+### Fixed
+
+- **An event that names no folder is read in `CLAUDE_PROJECT_DIR`**, and only without it in
+  the folder of the process, when the router leaves the names of the folders out of a
+  prompt. The event's `cwd` still wins.
+
 ## [0.20.1] - 2026-12-27
 
 ### Fixed

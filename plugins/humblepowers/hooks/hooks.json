@@ -1,5 +1,5 @@
 {
-  "description": "One hook. UserPromptSubmit runs the lexical dispatch router (router_rules.json) over a substantive human prompt and injects a short <toolkit-dispatch> block naming at most two candidate skills; ON by default and silent on no match; opt out with HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0, or disable the router (and thus the hook) with HUMBLEPOWERS_DISPATCH_ROUTER=0. See the plugin README for the opt-outs; read the router telemetry back with `inject_dispatch.py --health`.",
+  "description": "One hook. UserPromptSubmit runs the lexical dispatch router (router_rules.json) over a substantive human prompt and injects a short <toolkit-dispatch> block naming at most two candidate skills; ON by default and silent on no match; opt out with HUMBLEPOWERS_DISPATCH_PROMPT_INJECT=0, or disable the router (and thus the hook) with HUMBLEPOWERS_DISPATCH_ROUTER=0. See the plugin README for the opt-outs; read the router telemetry back with `inject_dispatch.py --health`. Each command names the plugin's folder to uv (--directory), so no file of the open folder chooses the Python or the uv settings it runs with. It reads no environment file (--no-env-file), which may not exist there.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -9,6 +9,9 @@
             "command": "uv",
             "args": [
               "run",
+              "--directory",
+              "${CLAUDE_PLUGIN_ROOT}",
+              "--no-env-file",
               "--no-project",
               "--",
               "python",
