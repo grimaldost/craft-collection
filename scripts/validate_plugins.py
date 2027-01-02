@@ -2,7 +2,8 @@
 """Structural validator for the craft-collection marketplace.
 
 Checks marketplace.json, each plugin.json, each SKILL.md (frontmatter,
-description budget, line budget, reference resolution), and any hooks.json.
+description budget, line budget, reference resolution), any hooks.json, and how
+each hook and server starts uv and Python (`start_errors`).
 A fallback for `claude plugin validate` that needs no Claude Code CLI.
 
 PyYAML is optional: without it the frontmatter YAML checks are skipped (with a
@@ -20,6 +21,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 try:
@@ -54,6 +56,143 @@ KNOWN_HOOK_EVENTS = {
     'PostToolUseFailure',
     'MessageDisplay',
 }
+PLUGIN_FOLDER = '${CLAUDE_PLUGIN_ROOT}'
+_PYTHON = re.compile(r'(?:py|pythonw?|pypy)[\d.]*')
+# A version that `--python` asks for, and not the path of an interpreter.
+_VERSION = re.compile(r'[=~!]*(?:(?:c?python|pypy)@?)?[=~!]*\d[\w.+*,=-]*')
+# The options of `uv run` that name a folder, a Python or a file of settings.
+CHOOSES = ('--directory', '--project', '--python', '--config-file', '--env-file')
+
+
+def _commands(node: object) -> Iterator[dict]:
+    """Every object under `node` that starts a program: a hook, or a server."""
+    if isinstance(node, dict):
+        if isinstance(node.get('command'), str):
+            yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for item in node:
+            yield from _commands(item)
+
+
+def _program(word: str) -> str:
+    return re.split(r'[\\/]', word)[-1].lower().removesuffix('.exe')
+
+
+def _module_from_open_folder(options: list[str]) -> bool:
+    """Whether a Python started with these words looks for modules in the folder it starts
+    in before any other: `-m`, or `-c`, without `-P` or `-I` before it."""
+    words = iter(options)
+    for word in words:
+        if not re.match(r'-[^-]', word):
+            return False  # the script, whose own options follow
+        for k, letter in enumerate(word[1:], 2):
+            if letter in 'PI':
+                return False
+            if letter in 'mc':
+                return True
+            if letter in 'WX':  # takes a value: the rest of the word, or the next one
+                if not word[k:]:
+                    next(words, None)
+                break
+    return False
+
+
+def _uv_options(words: list[str]) -> Iterator[tuple[str, str]]:
+    """The options of `uv run` itself, each with its value: those before the Python or the script
+    that it opens. A word that is the value of another option comes out as an option, harmless."""
+    left = iter(words)
+    for word in left:
+        if word == '--' or word.endswith('.py') or _PYTHON.fullmatch(_program(word)):
+            return
+        name, given, value = word.partition('=')
+        if short := re.match(r'-\w*?p(.*)', word):  # -p 3.13, -p3.13, -qp 3.13
+            name, given, value = '--python', short[1], short[1]
+        elif re.match(r'-\w*m', word):
+            name = '--module'
+        if name in CHOOSES and not given:
+            value = next(left, '')
+        yield name, value
+
+
+def _in_the_plugin(value: str) -> bool:
+    return value == PLUGIN_FOLDER or (
+        value.startswith(f'{PLUGIN_FOLDER}/') and '..' not in value.split('/')
+    )
+
+
+def _uv_faults(words: list[str], server: bool, own_project: bool) -> list[str]:
+    """What is wrong with the words that follow `uv`, one phrase for each fault."""
+    folders = ('--directory', '--project') if server else ('--directory',)
+    if words[:1] != ['run'] or words[1:2] not in ([f] for f in folders):
+        return ['does not name the folder of the plugin right after `run`']
+    if words[2:3] != [PLUGIN_FOLDER]:
+        return [f'gives {words[1]} another folder']
+    options = list(_uv_options(words[3:]))
+    names = [name for name, _ in options]
+    if not server:
+        lacks = [] if '--no-env-file' in names else ['lacks --no-env-file']
+        return lacks + [f'has {name}' for name in CHOOSES if name in names]
+    faults = []
+    if words[1] == '--project' and '--no-project' in names:
+        faults.append('has --no-project beside --project')
+    if words[1] == '--project' and not own_project:
+        faults.append('has --project, and the plugin has no pyproject.toml')
+    for name, value in options:
+        outside = name in CHOOSES and name != '--env-file' and not _in_the_plugin(value)
+        if outside and not (name == '--python' and _VERSION.fullmatch(value)):
+            faults.append(f'has {name} {value}, out of the plugin')
+    return faults
+
+
+def start_errors(where: Path, node: object, server: bool, plugin_dir: Path) -> list[str]:
+    """What is wrong with how the hooks, or the servers, under `node` start uv and Python.
+
+    Both start in the folder the session has open, and no file of that folder is to choose the
+    Python. The two rules differ, and should not be made alike. A hook learns the session's
+    folder from its event, so it starts in its plugin's, `--directory`, and reads no environment
+    file: a `UV_ENV_FILE` of the session names one that is not there, and uv would stop. A server
+    may need the folder it was called from, to find data or read the `.env` of the user:
+    `--directory` would change it, and `--project` keeps it and runs the plugin's own
+    environment, when the plugin is a project and `--no-project` is not there too.
+
+    Without `-P` or `-I`, a Python that runs a module looks for it in the current folder first."""
+    wanted = f'`uv run --directory "{PLUGIN_FOLDER}" --no-env-file ...`'
+    if server:
+        wanted = f'`uv run --directory "{PLUGIN_FOLDER}" ...`, or --project in its place'
+    own_project = (plugin_dir / 'pyproject.toml').is_file()
+    errors: list[str] = []
+    for entry in _commands(node):
+        args = entry.get('args')
+        given = [entry['command'], *(args if isinstance(args, list) else [])]
+        text = ' '.join(str(arg) for arg in given)
+        words = re.findall(r'[^\s"\'`;&|()<>]+', text)
+        for k, word in enumerate(words):
+            program, rest = _program(word), words[k + 1 :]
+            if program in ('uv', 'uvw'):
+                faults = _uv_faults(rest, server, own_project)
+                module = '--module' in [name for name, _ in _uv_options(rest)]
+            elif program == 'uvx':
+                faults, module = ['starts uvx, which has no option for it'], False
+            else:
+                faults = []
+                module = bool(_PYTHON.fullmatch(program)) and _module_from_open_folder(rest)
+            errors += [f'{where}: "{text}" {fault}; write {wanted}' for fault in faults]
+            if module:
+                errors.append(
+                    f'{where}: "{text}" runs a module without -P: use `python -P -m`, or the '
+                    'path of a script'
+                )
+    return errors
+
+
+def _declared(plugin_dir: Path, value: object) -> Iterator[tuple[Path | None, object]]:
+    """What a manifest field declares: each file it names, or the object written in it."""
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, str):
+            yield plugin_dir / item, None
+        elif item is not None:
+            yield None, item
 
 
 def validate() -> list[str]:
@@ -95,16 +234,25 @@ def validate() -> list[str]:
         for field in ('name', 'version', 'description'):
             if field not in pdata:
                 errors.append(f'{manifest}: missing "{field}"')
-        hooks_ref = pdata.get('hooks')
-        if hooks_ref:
-            hp = plugin_dir / hooks_ref
-            if not hp.is_file():
-                errors.append(f'{manifest}: hooks file missing: {hooks_ref}')
-            else:
+        declared = [
+            *((False, *each) for each in _declared(plugin_dir, pdata.get('hooks'))),
+            *((True, *each) for each in _declared(plugin_dir, pdata.get('mcpServers'))),
+        ]
+        if (plugin_dir / '.mcp.json').is_file():
+            declared.append((True, plugin_dir / '.mcp.json', None))
+        for server, file, node in declared:
+            if file is None:
+                errors += start_errors(manifest, node, server, plugin_dir)
+            elif not file.is_file():
+                kind = 'servers' if server else 'hooks'
+                errors.append(f'{manifest}: {kind} file missing: {file.name}')
+            elif file.resolve() != (plugin_dir / 'hooks' / 'hooks.json').resolve():
                 try:
-                    json.loads(hp.read_text(encoding='utf-8'))
+                    node = json.loads(file.read_text(encoding='utf-8'))
                 except json.JSONDecodeError as e:
-                    errors.append(f'{hp}: invalid JSON: {e}')
+                    errors.append(f'{file}: invalid JSON: {e}')
+                else:
+                    errors += start_errors(file, node, server, plugin_dir)
 
     # Validate every hooks.json Claude Code auto-discovers (plugins/<name>/hooks/hooks.json),
     # not just manifest-declared ones — no plugin.json declares a `hooks` field, so the
@@ -116,6 +264,7 @@ def validate() -> list[str]:
             errors.append(f'{hooks_file}: invalid JSON: {e}')
             continue
         plugin_root = hooks_file.parent.parent
+        errors += start_errors(hooks_file, hdata, False, plugin_root)
         # The only shape Claude Code reads is {"hooks": {<Event>: [...]}}. A
         # top-level array, or events sitting at the top level without the
         # "hooks" wrapper, used to coerce to {} here — the file skipped every

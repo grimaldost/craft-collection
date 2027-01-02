@@ -147,7 +147,8 @@ def test_valid_plugin_has_no_errors():
         pdir = _make_plugin(
             base,
             hooks_json='{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"uv",'
-            '"args":["run","${CLAUDE_PLUGIN_ROOT}/hooks/ok.py"]}]}]}}',
+            '"args":["run","--directory","${CLAUDE_PLUGIN_ROOT}","--no-env-file",'
+            '"${CLAUDE_PLUGIN_ROOT}/hooks/ok.py"]}]}]}}',
         )
         (pdir / 'hooks' / 'ok.py').write_text('x = 1\n', encoding='utf-8')
         errs = _run(base)
