@@ -68,11 +68,11 @@ jobs:
 
   # >>> railform: owned by `railform adopt`; `railform adopt --check` fails on any edit
   railform:
-    uses: grimaldost/railform/.github/workflows/python-ci.yml@9d4975c6834801005c416849fb01cc81e95659be
+    uses: grimaldost/railform/.github/workflows/python-ci.yml@e26520ed85b5572323379f73e3bc709bc963b8fd
     permissions:
       contents: read
     with:
-      railform-sha: 9d4975c6834801005c416849fb01cc81e95659be
+      railform-sha: e26520ed85b5572323379f73e3bc709bc963b8fd
   gate:
     if: always()
     needs: [railform, plugins, release-discipline, hook-differential]
