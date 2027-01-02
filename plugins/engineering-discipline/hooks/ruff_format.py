@@ -30,6 +30,9 @@ The legacy single-payload shape (a top-level `tool_input`, as produced by a
 manual invocation or an older PostToolUse registration) is still accepted,
 with the same scope, so this script keeps working if re-registered on PostToolUse.
 
+A relative path is read from the event's `cwd`, else from `CLAUDE_PROJECT_DIR`, else
+from the folder the script runs in.
+
 ALWAYS exits 0 — formatting is mechanical and must never block the session.
 Stdlib-only; shells out to uv.
 
@@ -42,10 +45,11 @@ is complete.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import hook_log
 from tool_call import read_call
@@ -197,6 +201,21 @@ def ruff_commands(file_path: str) -> list[list[str]]:
     return [['uvx', 'ruff', 'format', file_path]]
 
 
+def search_the_path_alone() -> None:
+    """Make this process, and what it starts, look for a program in the PATH alone.
+
+    Windows searches the current folder first unless this variable is set, and an entry
+    of the PATH with no root (empty, `.`, relative) leads there too. An entry with a
+    root and no drive, in quotes or on a network stays."""
+    if os.name != 'nt':
+        return
+    os.environ['NODEFAULTCURRENTDIRECTORYINEXEPATH'] = '1'  # Windows ignores the case
+    entries = os.environ.get('PATH', '').split(';')
+    os.environ['PATH'] = ';'.join(
+        entry for entry in entries if PureWindowsPath(entry.strip('" ')).root
+    )
+
+
 def main(stop_at: str | None = None) -> int:
     """Hook entry point. `stop_at` bounds the config walk (tests only)."""
     try:
@@ -206,18 +225,29 @@ def main(stop_at: str | None = None) -> int:
     if not isinstance(payload, dict):
         return 0
 
+    cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else None
+    folder = cwd or os.environ.get('CLAUDE_PROJECT_DIR') or os.getcwd()
     if 'tool_calls' in payload:
-        paths = declared_ruff_files(existing_files(batch_files(payload)), stop_at)
+        named = [os.path.join(folder, f) for f in batch_files(payload)]
+        paths = declared_ruff_files(existing_files(named), stop_at)
         commands = batch_command(paths)
     else:
         f = target_file(payload)
+        f = f and os.path.join(folder, f)
         in_scope = f and Path(f).is_file() and declares_ruff(f, stop_at)
         paths = [f] if in_scope else []
         commands = ruff_commands(f) if in_scope else []
 
+    if commands:
+        search_the_path_alone()
+        # uvx stops when it does not find the file this names, and the formatter needs none.
+        os.environ.pop('UV_ENV_FILE', None)
+    # Outside Windows an entry of the PATH with no root is read from the folder uvx starts in,
+    # so that is this one. Ruff takes its settings from the folder of each file.
+    here = Path(__file__).resolve().parent
     for args in commands:
         try:
-            subprocess.run(args, capture_output=True, check=False)  # noqa: S603
+            subprocess.run(args, capture_output=True, check=False, cwd=here)  # noqa: S603
         except FileNotFoundError:
             # uv/uvx not on PATH — formatting is best-effort, never fatal.
             print('ruff_format hook: uv not found; skipping', file=sys.stderr)
