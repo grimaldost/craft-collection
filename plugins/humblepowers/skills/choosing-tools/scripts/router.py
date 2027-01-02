@@ -17,6 +17,7 @@ Stdlib only (Python 3.10+). ASCII-only output strings.
 from __future__ import annotations
 
 import json
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -90,7 +91,7 @@ def cwd_noise_tokens(cwd: str | Path | None = None) -> tuple[str, ...]:
     that names it, for the life of that project -- a permanent false-fire class,
     not a one-off. Only the whole directory name is removed, so a standalone
     'pipeline' in the same prompt still matches."""
-    p = Path(cwd) if cwd else Path.cwd()
+    p = Path(cwd or os.environ.get('CLAUDE_PROJECT_DIR') or os.getcwd())
     names = [p.name, p.parent.name]
     return tuple(n.lower() for n in names if len(n) > 3)
 
