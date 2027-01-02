@@ -18,11 +18,13 @@ feedback dir: each routed row names that report's path, absolute or relative to
 the registered `feedback_dir` of a target the row names (every registered dir
 when it names none; `$FEEDBACK_TARGETS_FILE`, else
 `~/.claude/feedback-targets.toml`), and a row none of whose paths exists fails.
-A routed row is a bullet or table row under `## Routed out` (a bullet that opens
-"Nothing" or "None" routes nothing), a cluster heading whose disposition says
-ROUTE OUT (with the body up to the next heading), or a row of any id prefix whose
-status opens "routed" or "route out". Route-outs used to be recorded in the triage
-doc only, where the target's own loop never reads them.
+A routed row is an entry under `## Routed out` (a list item with its sub-items, a
+table row, or a line that opens with an id and holds an arrow; one that opens
+"Nothing" or "None" routes nothing), a cluster heading whose disposition says ROUTE
+OUT (with the body up to the next heading), or a row of any id prefix whose status
+opens "routed" or "route out". A heading or a status row may instead be delivered
+by an entry of its cluster. Route-outs used to be recorded in the triage doc only,
+where the target's own loop never reads them.
 
 **open-rows** -- every promotion row any triage doc has ever proposed, with the
 status the newest doc gives it. Rows orphan: a whole document's rows were never
@@ -151,7 +153,7 @@ def uncovered(doc: Path, feedback_dir: Path) -> tuple[list[str], list[str]]:
             # a section ref. Match the whole id; the coverage claim is exact by
             # design, because a fuzzy match is how a stem fragment reads as
             # covered when nothing dispositioned it.
-            if ref not in text:
+            if not re.search(rf'{re.escape(ref)}(?!\d)', text):  # `#1` is not in `#10`
                 missing.append(ref)
     return stems, missing
 
@@ -506,6 +508,8 @@ _ITEM_LEAD = re.compile(r'[\s*]+|an?\s', re.IGNORECASE)  # bold markers, spaces,
 _ROUTE_OUT_ITEM = re.compile(r'route[ds]?[\s-]+out\b', re.IGNORECASE)
 _ROUTED_STATUS = re.compile(r'^rout(?:ed|e)[\s-]+out\b|^routed\b', re.IGNORECASE)
 _NOTHING_ROUTED = re.compile(r'^[-*\s]*(?:nothing|none)\b', re.IGNORECASE)
+_LIST_MARKER = re.compile(r'^(?:[-*+]|\d+[.)])\s+')
+_ARROW = re.compile(r'->|\u2192')
 # Path candidates in a row: a backticked span, a markdown link target, or a bare
 # token ending in `.md`. A finding id or a prose word is never a path (no `.md`,
 # no separator), so it is never tried.
@@ -551,12 +555,45 @@ def _is_route_out_heading(heading: str) -> bool:
     return False
 
 
-def routed_rows(text: str) -> list[str]:
-    """The ROUTE OUT rows of a triage doc, each as its own text (see the module
-    docstring for the three shapes). Fence-aware."""
-    rows: list[list[str]] = []
+def _indent(line: str) -> int:
+    wide = line.expandtabs(4)
+    return len(wide) - len(wide.lstrip())
+
+
+def _entry_ids(entry: str) -> tuple[str, ...]:
+    """The ids an entry under `## Routed out` opens with."""
+    line = entry.split('\n', 1)[0].strip()
+    if line.startswith('|'):
+        return _leading_ids(next(iter(_cells(line)), ''))
+    return _leading_ids(_LIST_MARKER.sub('', line))
+
+
+def _paths(text: str) -> list[str]:
+    found = (next(filter(None, m.groups()), '').strip() for m in _CANDIDATE.finditer(text))
+    return [raw for raw in found if raw.endswith('.md') or '/' in raw or '\\' in raw]
+
+
+def _entries(item: list[str]) -> list[list[str]]:
+    """The entries of one item under `## Routed out`. A label (no id, no report) over
+    sub-items that open with ids is a group, and each of those is an entry; any other
+    item is one entry, its sub-items included."""
+    subs = [i for i in range(1, len(item)) if _LIST_MARKER.match(item[i].strip())]
+    if not subs or _entry_ids(item[0]) or _paths('\n'.join(item[: subs[0]])):
+        return [item]
+    depth = min(_indent(item[i]) for i in subs)
+    starts = [i for i in subs if _indent(item[i]) == depth]
+    parts = [item[a:b] for a, b in zip(starts, [*starts[1:], len(item)], strict=True)]
+    return [part for part in parts if _entry_ids(part[0])] or [item]
+
+
+def _route_outs(text: str) -> list[tuple[str, bool]]:
+    """(text, whether it is an entry under `## Routed out`) of each ROUTE OUT row of a
+    triage doc, in document order. Fence-aware."""
+    rows: list[tuple[list[str], bool]] = []
     block: list[str] | None = None  # a ROUTE OUT cluster: every line to the next heading
-    item: list[str] | None = None  # a Routed-out bullet and its indented continuation
+    item: list[str] | None = None  # an entry of Routed out, sub-items and wrapped lines too
+    depth = 0  # the indentation of `item`'s first line
+    gap = False  # a blank line stands between `item` and the line being read
     header: str | None = None
     statuses: list[int] = []  # the status columns of the table being read
     above = ''
@@ -573,14 +610,15 @@ def routed_rows(text: str) -> list[str]:
         if in_fence or fence:
             for target in (block, item):
                 if target is not None:
-                    target.append(stripped)
+                    target.append(line)
             continue
         if stripped.startswith('#'):
             block = item = None
-            in_routed = bool(_ROUTED_SECTION.match(stripped))
+            if not stripped.startswith('###'):  # a subheading does not end the section
+                in_routed = bool(_ROUTED_SECTION.match(stripped))
             if _is_route_out_heading(stripped):
                 block = [stripped]
-                rows.append(block)
+                rows.append((block, False))
             continue
         if block is not None:
             block.append(stripped)
@@ -589,37 +627,57 @@ def routed_rows(text: str) -> list[str]:
         # a report nobody writes.
         if (
             block is None
+            and not in_routed
             and cells
             and _ROW_ID.fullmatch(cells[0])
             and any(_ROUTED_STATUS.match(cells[i]) for i in (*statuses, -1) if i < len(cells))
         ):
-            rows.append([stripped])
+            rows.append(([stripped], False))
             continue
-        if not in_routed:
+        if not in_routed or block is not None:
+            continue
+        if not stripped:
+            gap = True
             continue
         if _TABLE_RULE.match(stripped):
-            if rows and rows[-1] == [header]:
+            if rows and rows[-1] == ([header], True):
                 rows.pop()  # the row above a table rule is the table's header
             continue
-        if stripped.startswith(('- ', '|')):
+        marker = _LIST_MARKER.match(stripped)
+        # A sub-item is indented past the marker above it; wrapped text by any amount.
+        nested = item is not None and _indent(line) >= depth + (2 if marker else 1)
+        table = stripped.startswith('|')
+        plain = _leading_ids(stripped) and _ARROW.search(stripped)  # the template's line
+        if not nested and (table or marker or plain):
             header = stripped
-            item = None if _NOTHING_ROUTED.match(stripped[1:]) else [stripped]
-            if item is not None:
-                rows.append(item)
-        elif item is not None and stripped and line[:1].isspace():
-            item.append(stripped)
+            item = None
+            rest = stripped[1:] if table else stripped[marker.end() if marker else 0 :]
+            if not _NOTHING_ROUTED.match(rest):
+                rows.append(([stripped if table else line], True))
+                if not table:  # a table row is the whole entry
+                    item, depth = rows[-1][0], _indent(line)
+        elif nested or (item is not None and not gap):
+            item.append(line)
         else:
             item = None
-    return ['\n'.join(r) for r in rows]
+        gap = False
+    return [
+        ('\n'.join(line.strip() for line in part), entry)
+        for lines, entry in rows
+        for part in (_entries(lines) if entry else [lines])
+    ]
+
+
+def routed_rows(text: str) -> list[str]:
+    """The ROUTE OUT rows of a triage doc, each as its own text (see the module
+    docstring for the three shapes). Fence-aware."""
+    return [row for row, _ in _route_outs(text)]
 
 
 def _delivered(row: str, dirs: dict[str, Path]) -> bool:
     named = [d for name, d in dirs.items() if re.search(rf'\b{re.escape(name)}\b', row)]
     bases = named or list(dirs.values())
-    for m in _CANDIDATE.finditer(row):
-        raw = (m.group(1) or m.group(2) or m.group(3) or '').strip()
-        if not raw or not (raw.endswith('.md') or '/' in raw or '\\' in raw):
-            continue
+    for raw in _paths(row):
         path = Path(raw).expanduser()
         try:
             if path.is_absolute():
@@ -633,10 +691,69 @@ def _delivered(row: str, dirs: dict[str, Path]) -> bool:
     return False
 
 
+def _first_tool(text: str, dirs: dict[str, Path]) -> str | None:
+    """The registered target `text` names first, None when it names none."""
+    found = ((re.search(rf'\b{re.escape(name)}\b', text), name) for name in dirs)
+    return min(((m.start(), name) for m, name in found if m), default=(0, None))[1]
+
+
+def _cluster_of(row_id: str) -> str:
+    prefix, number, _ = _id_parts(row_id)
+    return f'{prefix}{number}'
+
+
+def _cites(entry: str, cluster: str) -> bool:
+    """`(cluster T4)` in the entry. A bare id in the text delivers nothing."""
+    plain = re.sub(r'[`*]', '', entry)
+    return bool(re.search(rf'\([^()]*\bcluster\s+{cluster}\b[^()]*\)', plain, re.IGNORECASE))
+
+
+def _goes_to(entry: str, tool: str | None, dirs: dict[str, Path]) -> bool:
+    """Whether a cluster's entry delivers a row routed to `tool`. The entry's target is
+    named after its arrow, else first; with no target, its report is in `tool`'s dir."""
+    if tool is None:
+        return True
+    target = _first_tool(_ARROW.split(entry, maxsplit=1)[-1], dirs) or _first_tool(entry, dirs)
+    return target == tool if target else _delivered(entry, {tool: dirs[tool]})
+
+
+def _delivered_by_entry(row: str, sent: list[str], dirs: dict[str, Path]) -> bool:
+    """Whether one of the delivered entries of `## Routed out` is the delivery of a
+    route-out heading, or of a routed table row, written elsewhere in the doc."""
+    head = row.split('\n', 1)[0]
+    if head.startswith('#'):
+        clusters = {_cluster_of(i) for i in _leading_ids(head.lstrip('#'))}
+        return any(
+            clusters & {_cluster_of(i) for i in _entry_ids(entry)}
+            or any(_cites(entry, cluster) for cluster in clusters)
+            for entry in sent
+        )
+    cells = [_plain(cell) for cell in _cells(head)]
+    row_id, cluster = cells[0], _cluster_of(cells[0])
+    # The row's tool: what its status names, else the cell nearest the end that names one.
+    order = [c for c in cells if _ROUTED_STATUS.match(c)] + cells[::-1]
+    tool = next(filter(None, (_first_tool(cell, dirs) for cell in order)), None)
+    for entry in sent:
+        ids = _entry_ids(entry)
+        if row_id != cluster and row_id in ids:
+            return True
+        cited = cluster not in {_cluster_of(i) for i in ids} and _cites(entry, cluster)
+        if (cluster in ids or cited) and _goes_to(entry, tool, dirs):
+            return True
+    return False
+
+
 def undelivered_route_outs(doc_text: str, dirs: dict[str, Path] | None = None) -> list[str]:
-    """The routed rows of a triage doc none of whose paths names an existing report."""
+    """The routed rows of a triage doc with no delivered report: none of their paths names
+    an existing one and, for a heading or a status row, no entry of theirs does."""
     dirs = registered_feedback_dirs() if dirs is None else dirs
-    return [row for row in routed_rows(doc_text) if not _delivered(row, dirs)]
+    found = _route_outs(doc_text)
+    sent = [row for row, entry in found if entry and _delivered(row, dirs)]
+    return [
+        row
+        for row, entry in found
+        if not _delivered(row, dirs) and (entry or not _delivered_by_entry(row, sent, dirs))
+    ]
 
 
 def cmd_coverage(doc: Path, feedback_dir: Path) -> int:

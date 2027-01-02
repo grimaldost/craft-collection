@@ -30,12 +30,18 @@ other. A route-out now ships with its report: a short tool-feedback-format file
 written into the target's registered feedback dir (the finding, its evidence ids,
 and the triage doc it came from), and the routed row names that file's path,
 absolute or relative to the target's `feedback_dir`. `triage_audit.py coverage`
-reads three shapes as routed rows: a bullet or table row under `## Routed out`
-(a bullet opening "Nothing" or "None" routes nothing), a cluster heading whose
-disposition says ROUTE OUT, with its body to the next heading, and a row of any
-id prefix whose status opens "routed". A relative path is tried against the
-feedback dir of each registered target the row names, or of every registered
-target when it names none. A row none of whose paths exists fails coverage.
+reads three shapes as routed rows: an entry under `## Routed out` (a list item
+with its sub-items, a table row, or a line opening with an id and holding an
+arrow; `###` subheadings stay inside the section, and one opening "Nothing" or
+"None" routes nothing), a cluster heading whose disposition says ROUTE OUT, with
+its body to the next heading, and a row of any id prefix whose status opens
+"routed". A relative path is tried against the feedback dir of each registered
+target the row names, or of every registered target when it names none. A heading
+or a status row that names no existing report is delivered by an entry that does:
+one opening with its cluster's id (`T4`) or citing `(cluster T4)`; for a row, its
+own id too, and a cluster's entry delivers only the rows of the tool it goes to.
+A heading also takes an entry opening with a row's id (`T4a`). A row with no
+delivery fails coverage.
 
 ## Later passes — the delta form
 

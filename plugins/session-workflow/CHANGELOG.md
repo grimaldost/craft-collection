@@ -6,6 +6,35 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.35.1] - 2027-01-02
+
+### Fixed
+
+- **A cursor written under subheadings survives a cut.** The subsections of the Cursor are
+  reserved with it; before, they were dropped as other sections. When the whole does not fit,
+  the text below the heading and the next action are kept, then the other subsections, smallest
+  first; those left out are named.
+- **A section named `Cursor` is the cursor, also below a title or another section that mentions
+  one**, for the reserve, the pointer, `--step` and the size report. With no such section, the
+  first heading that mentions a cursor still is, a document title last.
+- **`--step` numbers past the entries under the cursor's subheadings**, not only those above
+  them. The fold candidates of the size warning count them too, the next-action ones aside.
+- **A pointer and `--list-dormant` show the next action of a cursor written under subheadings**,
+  when nothing stands directly below its heading: the first line of the "Next" or "Próximo"
+  subheading, else the highest numbered entry.
+- **`triage_audit.py coverage` counts a finding only by its whole id**: `stem#10` no longer
+  covers `stem#1`.
+- **Coverage reads a sub-item as part of its bullet**, not as a route-out of its own. Sub-items
+  with ids under a bare label are still judged one by one.
+- **A `###` subheading no longer ends `## Routed out`**, so the entries below it are checked.
+- **Coverage checks a route-out under any list marker, or on the template's plain line**
+  (`T2 -> keel, ...`); before, only `- ` and table rows were seen.
+- **A `(ROUTE OUT)` heading, and a `routed out` row without a path, are delivered by the entry of
+  their cluster** under `## Routed out`; a cluster's entry delivers a row only of the tool it
+  goes to.
+- **`plugin_version.py --tree` with no manifest still prints the checkout-currency line**, and
+  still exits 1.
+
 ## [0.35.0] - 2026-12-28
 
 ### Added

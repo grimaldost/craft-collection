@@ -12,10 +12,11 @@ Lifecycle gates (T22a hardening):
 - FULL tier (anchor updated within STALE_AFTER_S, or the session's own anchor at any
   age, which then names its age): the HEAD — content above
   the `<!-- anchor:tail -->` marker; whole file when marker-less. Over budget,
-  the cursor section is reserved first and the rest of the HEAD is spent
-  top-down on whole sections, with the dropped ones named: document order is the
-  drop order for everything except the one section a resuming session cannot do
-  without. Measure a draft against that budget with `--head-fit <anchor>`.
+  the cursor section, its subsections included, is reserved first (its largest subsections
+  left out when the whole does not fit) and the rest of the HEAD is spent top-down on whole
+  sections, with the dropped ones named: document order is the drop order for everything
+  except the one section a resuming session cannot do without. Measure a draft against that
+  budget with `--head-fit <anchor>`.
 - POINTER tier (older, and not the session's own): path + title + age + the cursor the anchor still
   asserts + a confirm-to-expand line + the close command. A dead track costs a
   paragraph, never 8K chars, until a session confirms it — and it is never
@@ -406,7 +407,7 @@ def is_anchor_shaped(text: str) -> bool:
     head, _ = split_head(text)
     if any(_FORMAT_LINE.match(line) for line in _frontmatter_lines(head)):
         return True
-    return any(_is_cursor_section(name) for name, _ in split_sections(head))
+    return bool(cursor_indexes(split_sections(head)))
 
 
 def _frontmatter_lines(head: str) -> list[str]:
@@ -534,11 +535,106 @@ class HeadFit(NamedTuple):
     cursor_reserved: str
 
 
-def _is_cursor_section(name: str) -> bool:
-    """The one matcher for "this heading is the cursor", shared by the reserve
-    and by `anchor_cursor` so the two can never disagree about which section
-    the protocol's load-bearing one is."""
+# A heading that opens with the word, not with a longer one (`Nextcloud`, `Next.js`).
+_NEXT_ACTION = re.compile(r'[*_` ]*(?:next|pr[o\u00f3]xim[oa]s?)(?![^\W_]|-|\.\w)', re.IGNORECASE)
+
+
+def _names_cursor(name: str) -> bool:
     return 'cursor' in name.lower()
+
+
+def _cursor_order(
+    headings: list[tuple[int, str]], preface: int = 0
+) -> tuple[list[int], int | None]:
+    """(indexes of the (level, name) headings that name a cursor, in the order the readers
+    try them; the index of the document title or None). A heading named `Cursor` comes
+    first, then the others in document order, the title last. The title is the first
+    heading after the frontmatter's `preface` of them, of level 1, over deeper ones only."""
+    below = [level for level, _ in headings[preface + 1 :]]
+    title = preface if below and min(below) > 1 and headings[preface][0] == 1 else None
+    order = sorted(
+        (i for i, (_, name) in enumerate(headings) if _names_cursor(name)),
+        key=lambda i: (i == title, headings[i][1].strip(' *_`#').lower() != 'cursor', i),
+    )
+    return order, title
+
+
+def _cursor_spans(sections: list[tuple[str, str]]) -> list[range]:
+    """The sections of each cursor, in the order of `_cursor_order`: its heading's and those
+    of its subheadings. What stands below a title is not part of it."""
+    headed = [
+        (i, _heading_level(block.split('\n', 1)[0]), name)
+        for i, (name, block) in enumerate(sections)
+        if name
+    ]
+    frontmatter = _frontmatter_lines('\n'.join(block for _, block in sections))
+    preface = sum(1 for line in frontmatter if HEADING_RE.match(line))
+    order, title = _cursor_order([(level, name) for _, level, name in headed], preface)
+    spans = []
+    for k in order:
+        start, level, _ = headed[k]
+        stop = start + 1
+        if k != title:
+            # Indexed, not sliced: a slice per cursor is quadratic in a file of many.
+            later = (headed[j] for j in range(k + 1, len(headed)))
+            stop = next((i for i, depth, _ in later if depth <= level), len(sections))
+        spans.append(range(start, stop))
+    return spans
+
+
+def _body(sections: list[tuple[str, str]], i: int) -> list[str]:
+    """The lines below a section's heading."""
+    return sections[i][1].splitlines()[1:]
+
+
+def cursor_indexes(sections: list[tuple[str, str]]) -> range:
+    """Which of `sections` are the cursor that is kept and measured: the first of
+    `_cursor_spans` with any text, else the first. Empty when the HEAD names no cursor."""
+    spans = _cursor_spans(sections)
+    written = (s for s in spans if any(line.strip() for i in s for line in _body(sections, i)))
+    return next(written, spans[0] if spans else range(0))
+
+
+def _cursor_lines(head: str) -> list[str]:
+    sections = split_sections(head)
+    return [line for i in cursor_indexes(sections) for line in _body(sections, i)]
+
+
+def _is_next_action(name: str) -> bool:
+    return bool(_NEXT_ACTION.match(name))
+
+
+def _size(sections: list[tuple[str, str]], indexes) -> int:
+    return sum(len(sections[i][1]) + 1 for i in indexes)
+
+
+def _trim_cursor(sections: list[tuple[str, str]], cursor: range) -> list[int]:
+    """What is reserved of a cursor that does not fit whole: what stands directly below its
+    heading and the next action, then its other subsections, smallest first, while they
+    fit. A deeper heading goes with the one above it."""
+    groups: list[list[int]] = []
+    top = 0  # the level of the last group's own heading
+    for i in cursor[1:]:
+        level = _heading_level(sections[i][1].split('\n', 1)[0])
+        if groups and level > top:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+            top = level
+    kept = [cursor.start]
+    others = []
+    for group in groups:
+        if any(_is_next_action(sections[i][0]) for i in group):
+            kept += group
+        else:
+            others.append(group)
+    used = _size(sections, kept)
+    for group in sorted(others, key=lambda g: _size(sections, g)):
+        used += _size(sections, group)
+        if used > MAX_CONTEXT_CHARS:
+            break
+        kept += group
+    return sorted(kept)
 
 
 def fit_head(head: str) -> HeadFit:
@@ -560,6 +656,9 @@ def fit_head(head: str) -> HeadFit:
     its own document position — the reserve changes what survives, not where it
     appears.
 
+    The subsections of the cursor are the cursor: they are reserved with it, and when
+    the whole does not fit, `_trim_cursor` says which of them are.
+
     The byte cut survives as the floor, for the cases sections cannot help: an
     anchor with no headings to cut on, a first section that alone overruns, and a
     cursor that alone overruns (kept and cut, because a bloated cursor still beats
@@ -572,25 +671,33 @@ def fit_head(head: str) -> HeadFit:
     sections = split_sections(head)
     if len(sections) < 2:
         return HeadFit(head[:MAX_CONTEXT_CHARS], [], True, '')
-    cursor_idx = next((i for i, (name, _) in enumerate(sections) if _is_cursor_section(name)), None)
-    if cursor_idx is not None:
-        cursor_name, cursor_block = sections[cursor_idx]
-        if len(cursor_block) + 1 > MAX_CONTEXT_CHARS:
-            others = [n or '(preamble)' for i, (n, _) in enumerate(sections) if i != cursor_idx]
-            return HeadFit(cursor_block[:MAX_CONTEXT_CHARS], others, True, cursor_name)
-    return _spend_budget(head, sections, cursor_idx)
+    cursor = cursor_indexes(sections)
+    kept = list(cursor)
+    if _size(sections, kept) > MAX_CONTEXT_CHARS:
+        kept = _trim_cursor(sections, cursor)
+    if _size(sections, kept) <= MAX_CONTEXT_CHARS:
+        return _spend_budget(head, sections, cursor, kept)
+    block = '\n'.join(sections[i][1] for i in kept)
+    at, whole = 0, set()  # the reserved sections that begin before the cut
+    for i in kept:
+        if at < MAX_CONTEXT_CHARS:
+            whole.add(i)
+        at += len(sections[i][1]) + 1
+    lost = [n or '(preamble)' for i, (n, _) in enumerate(sections) if i not in whole]
+    return HeadFit(block[:MAX_CONTEXT_CHARS], lost, True, sections[cursor.start][0])
 
 
-def _spend_budget(head: str, sections: list[tuple[str, str]], cursor_idx: int | None) -> HeadFit:
-    """Fill the budget in document order, with the cursor section (if any) already
-    paid for. Kept sections are re-joined in document order, so the injected HEAD
+def _spend_budget(
+    head: str, sections: list[tuple[str, str]], cursor: range, reserved: list[int]
+) -> HeadFit:
+    """Fill the budget in document order, with the `reserved` sections of the cursor
+    already paid for. Kept sections are re-joined in document order, so the injected HEAD
     still reads as the file it came from."""
-    reserved = 0 if cursor_idx is None else len(sections[cursor_idx][1]) + 1
-    kept: set[int] = set() if cursor_idx is None else {cursor_idx}
-    used = reserved
+    kept: set[int] = set(reserved)
+    used = _size(sections, reserved)
     overran = False
     for i, (_name, block) in enumerate(sections):
-        if i == cursor_idx:
+        if i in cursor:
             continue
         cost = len(block) + 1
         if overran or used + cost > MAX_CONTEXT_CHARS:
@@ -604,7 +711,7 @@ def _spend_budget(head: str, sections: list[tuple[str, str]], cursor_idx: int | 
         # it, and still name the sections beyond it that were lost whole.
         return HeadFit(head[:MAX_CONTEXT_CHARS], dropped[1:], True, '')
     text = '\n'.join(sections[i][1] for i in sorted(kept))
-    return HeadFit(text, dropped, False, '' if cursor_idx is None else sections[cursor_idx][0])
+    return HeadFit(text, dropped, False, sections[cursor.start][0] if cursor else '')
 
 
 def entry_id(line: str) -> str:
@@ -668,34 +775,49 @@ def numbered_entries(lines: list[str]) -> list[tuple[int, str]]:
 
 def anchor_cursor(text: str) -> str:
     """The cursor entry a reader needs to judge whether a dormant anchor's claim is
-    still true: the numbered entry with the highest N (a chronological cursor ends with
-    the newest, so its first line is the oldest), else the first content line, which in
-    a cursor of tracks is the one that acts next. A pointer that shows only path, title
-    and age cannot be acted on; one that shows "Phase 1 IN PROGRESS" against a
-    four-day-old file can. '' when the HEAD names no cursor."""
+    still true. A pointer that shows only path, title and age cannot be acted on; one
+    that shows "Phase 1 IN PROGRESS" against a four-day-old file can. The first cursor
+    of `_cursor_spans` that shows something. '' when none does."""
     head, _ = split_head(text)
-    for name, block in split_sections(head):
-        if not _is_cursor_section(name):
-            continue
-        lines = block.splitlines()[1:]
-        numbered = numbered_entries(lines)
-        for line in [max(numbered, key=lambda e: e[0])[1]] if numbered else lines:
-            stripped = line.strip().lstrip('-*').strip()
-            if stripped:
-                return stripped[:160]
-    return ''
+    sections = split_sections(head)
+    shown = (_span_shown(sections, span) for span in _cursor_spans(sections))
+    return next(filter(None, shown), '')
+
+
+def _span_shown(sections: list[tuple[str, str]], span: range) -> str:
+    """What one cursor shows: the text directly below its heading and, only without any,
+    the first line of the next action, else the highest numbered entry of its
+    subsections. Never a finished item because it came first."""
+    direct = _entry_shown(_body(sections, span.start))
+    if direct:
+        return direct
+    named = next((i for i in span[1:] if _is_next_action(sections[i][0])), None)
+    if named is not None:
+        return _first_text(_body(sections, named))
+    entries = [e for i in span[1:] for e in numbered_entries(_body(sections, i))]
+    return _first_text([max(entries, key=lambda e: e[0])[1]]) if entries else ''
+
+
+def _entry_shown(lines: list[str]) -> str:
+    """The numbered entry with the highest N (a chronological cursor ends with the newest,
+    so its first line is the oldest), else the first content line, which in a cursor of
+    tracks is the one that acts next."""
+    numbered = numbered_entries(lines)
+    return _first_text([max(numbered, key=lambda e: e[0])[1]] if numbered else lines)
+
+
+def _first_text(lines: list[str]) -> str:
+    return next(filter(None, (line.strip().lstrip('-*').strip()[:160] for line in lines)), '')
 
 
 def newest_step(head: str) -> int | None:
-    """The highest number among the cursor section's numbered entries, None when it has
-    none. Bullets only: a `[3]` in prose, or in another section, is not a cursor entry.
-    Pure, so the report and the writer share one reading."""
-    numbers = [
-        n
-        for name, block in split_sections(head)
-        if _is_cursor_section(name)
-        for n, _ in numbered_entries(block.splitlines()[1:])
-    ]
+    """The highest number among the numbered entries of the cursor, its subsections
+    included, and of the other sections that name one, None when there is none. Bullets
+    only: a `[3]` in prose, or elsewhere, is not a cursor entry. Pure, so the report and
+    the writer share one reading."""
+    sections = split_sections(head)
+    counted = {*cursor_indexes(sections), *(span.start for span in _cursor_spans(sections))}
+    numbers = (n for i in counted for n, _ in numbered_entries(_body(sections, i)))
     return max(numbers, default=None)
 
 
@@ -728,22 +850,23 @@ def _frontmatter_close(lines: list[str], end: int) -> int:
 
 
 def _cursor_span(lines: list[str], start: int, end: int) -> tuple[int, int]:
-    """(index of the cursor's heading, index after its last line) within start..end,
+    """(index of the cursor's heading, index of the next heading) within start..end,
     read as `split_sections` does. ValueError when the HEAD has no cursor."""
-    heading = None
+    headings = []  # (index, level, name)
     in_fence = False
     for j in range(start, end):
         raw = lines[j].rstrip('\r\n')
         if _is_fence(raw):
             in_fence = not in_fence
         match = None if in_fence else HEADING_RE.match(raw)
-        if match and heading is None and _is_cursor_section(match.group(1)):
-            heading = j
-        elif match and heading is not None:
-            return heading, j
-    if heading is None:
+        if match:
+            headings.append((j, _heading_level(raw), match.group(1).strip()))
+    order, _ = _cursor_order([(level, name) for _, level, name in headings])
+    if not order:
         raise ValueError('no Cursor section in the HEAD')
-    return heading, end
+    at = order[0]
+    stop = headings[at + 1][0] if at + 1 < len(headings) else end
+    return headings[at][0], stop
 
 
 def bump_step(text: str, entry: str) -> tuple[str, int]:
@@ -939,7 +1062,7 @@ def _only_cursor(lines: list[str], start: int, end: int) -> tuple[int, int]:
     named = [
         _shown(line)
         for i, line in enumerate(lines[:end])
-        if not fenced[i] and _heading_level(line) and _is_cursor_section(line.lstrip('#'))
+        if not fenced[i] and _heading_level(line) and _names_cursor(line.lstrip('#'))
     ]
     if len(named) > 1:
         raise ValueError(
@@ -1101,8 +1224,9 @@ def section_lines(head: str) -> list[str]:
     section or an entry."""
     out = []
     weights = []  # what a line is kept by: the size, the cursor above all
-    cursor_seen = False
-    for name, block in split_sections(head):
+    sections = split_sections(head)
+    cursor = cursor_indexes(sections)
+    for i, (name, block) in enumerate(sections):
         if not name and _is_blank_or_frontmatter(block):
             continue
         weights.append(len(block))
@@ -1110,10 +1234,10 @@ def section_lines(head: str) -> list[str]:
         if len(shown) > MAX_SECTION_NAME_CHARS:
             shown = shown[: MAX_SECTION_NAME_CHARS - 3] + '...'
         line = f'{shown}: {len(block)}'
-        if _is_cursor_section(name) and not cursor_seen:
-            cursor_seen = True
+        if i in cursor:
             weights[-1] = len(head) + 1
-            longest = longest_entry(block.splitlines()[1:])
+        if cursor and i == cursor.start:
+            longest = longest_entry(_cursor_lines(head))
             if longest:
                 line += f' (longest [{longest[0]}]: {longest[1]})'
         out.append(line)
@@ -1150,7 +1274,8 @@ def head_fit_lines(text: str) -> list[str]:
     lines.extend(section_lines(head))
     if has_tail:
         lines.append('tail: below the marker, on disk, not injected')
-    cursor = next((name for name, _ in split_sections(head) if _is_cursor_section(name)), '')
+    sections = split_sections(head)
+    cursor = next((sections[i][0] for i in cursor_indexes(sections)), '')
     if fit.cursor_reserved:
         lines.append(f'cursor reserved: {fit.cursor_reserved}')
     elif not cursor:
@@ -1774,31 +1899,29 @@ def fold_candidates(head: str) -> list[str]:
     first by N. Only top-level bullets that open with a number are offered: the position
     of a bullet says nothing about its age (a Done / In progress / Next cursor ends with
     the next action), and a track's line is live. The highest N is never offered, it is
-    the line a resuming session needs. Each is clipped to MAX_CANDIDATE_CHARS, and at
-    most MAX_FOLD_CANDIDATES are returned."""
-    for name, block in split_sections(head):
-        if _is_cursor_section(name):
-            entries = numbered_entries(block.splitlines()[1:])
-            numbered = sorted((e for e in entries if _TOP_BULLET.match(e[1])), key=lambda e: e[0])
-            older = [line.rstrip() for _, line in numbered[:-1][:MAX_FOLD_CANDIDATES]]
-            return [
-                b if len(b) <= MAX_CANDIDATE_CHARS else b[:MAX_CANDIDATE_CHARS] + '...'
-                for b in older
-            ]
-    return []
+    the line a resuming session needs, nor is one below a next-action subheading.
+    Each is clipped to MAX_CANDIDATE_CHARS, and at most MAX_FOLD_CANDIDATES are
+    returned."""
+    sections = split_sections(head)
+    cursor = cursor_indexes(sections)
+    entries = numbered_entries(
+        [
+            line
+            for i in cursor
+            if i == cursor.start or not _is_next_action(sections[i][0])
+            for line in _body(sections, i)
+        ]
+    )
+    numbered = sorted((e for e in entries if _TOP_BULLET.match(e[1])), key=lambda e: e[0])
+    older = [line.rstrip() for _, line in numbered[:-1][:MAX_FOLD_CANDIDATES]]
+    return [b if len(b) <= MAX_CANDIDATE_CHARS else b[:MAX_CANDIDATE_CHARS] + '...' for b in older]
 
 
 def _cursor_has_only_bullets_without_id(head: str) -> bool:
     """True when the cursor section holds bullets and none opens with an id: the one
     case where "nothing to fold" would be a claim about entries the ranking could not
     read."""
-    bullets = [
-        line
-        for name, block in split_sections(head)
-        if _is_cursor_section(name)
-        for line in block.splitlines()[1:]
-        if _BULLET.match(line)
-    ]
+    bullets = [line for line in _cursor_lines(head) if _BULLET.match(line)]
     return bool(bullets) and not any(entry_id(line) for line in bullets)
 
 
