@@ -460,6 +460,11 @@ harness (such as toolframe's opencode adapter) gives each payload the harness's 
 names, a `tool_profile` (the portable view of a call that the Agent Plugins draft defines)
 and an extension object, `toolframe`. What each hook does with such a payload:
 
+- **The session's folder** is the payload's `cwd`, and a relative path in the payload is
+  read from it. Without one, the anchor hooks, the owner-acts gate and the pending-asks
+  gate take `CLAUDE_PROJECT_DIR`, and the folder of the process only without both. Started
+  as `hooks.json` writes them the scripts run in the plugin's folder, so an adapter gives
+  the `cwd`.
 - **The owner-typed rule** (`hooks/prompt_kind.py`) has a payload form,
   `is_owner_typed_payload`: a prompt the adapter sent itself (`toolframe.prompt_origin`
   `adapter`) is never the owner's, and neither is one with any other origin, no origin, or a

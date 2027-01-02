@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from governed_home import governed_path
+    from governed_home import governed_path, read_from
 except Exception:  # a partial install cannot resolve the governed file: stay silent
     governed_path = None
 
@@ -139,9 +139,10 @@ def _write_baseline(path: Path, record: dict) -> None:
         os.replace(tmp, path)
 
 
-def _target() -> Path | None:
+def _target(payload: dict) -> Path | None:
     if governed_path is None:
         return None
+    read_from(payload.get('cwd'))
     return governed_path(GOVERNED_NAME)
 
 
@@ -151,7 +152,7 @@ def _target() -> Path | None:
 def handle_session_start(payload: dict) -> None:
     """Record the baseline only when this session has none: a compact keeps the old one."""
     session_id = payload.get('session_id')
-    target = _target()
+    target = _target(payload)
     if not enabled() or not session_id or target is None:
         return
     path = baseline_path(session_id, target)
@@ -176,7 +177,7 @@ def handle_prompt_submit(payload: dict, emit=None) -> dict | None:
     new hash recorded only when the write succeeded; a failed write leaves the
     change pending for the next prompt and returns None."""
     session_id = payload.get('session_id')
-    target = _target()
+    target = _target(payload)
     if not enabled() or not session_id or target is None:
         return None
     path = baseline_path(session_id, target)

@@ -89,6 +89,19 @@ def _load_stdin_json() -> dict:
         return {}
 
 
+def _cwd(payload: dict) -> str:
+    cwd = payload.get('cwd')
+    return cwd if isinstance(cwd, str) else ''
+
+
+def _transcript(payload: dict) -> str | None:
+    """The payload's `transcript_path`, a relative one read from the session's folder."""
+    path = payload.get('transcript_path')
+    if not isinstance(path, str) or not path:
+        return None
+    return os.path.join(_cwd(payload) or os.environ.get('CLAUDE_PROJECT_DIR') or '', path)
+
+
 def _state_dir() -> Path:
     override = os.environ.get(STATE_DIR_ENV)
     if override:
@@ -104,12 +117,15 @@ def _state_dir() -> Path:
     return Path(base) / 'feedback-nudge'
 
 
-def targets_file() -> Path | None:
+def targets_file(cwd: str = '') -> Path | None:
     """The registered feedback-targets file, or None when none resolves. The
     binding check that makes a default-on nudge safe: with nowhere to report to,
     the nudge has nothing to ask for."""
     override = os.environ.get(TARGETS_FILE_ENV)
-    candidate = Path(override) if override else DEFAULT_TARGETS_FILE
+    # A relative name is read from the project, else from the folder of the event: the
+    # hook starts in the plugin's.
+    project = os.environ.get('CLAUDE_PROJECT_DIR') or cwd
+    candidate = Path(project, override) if override else DEFAULT_TARGETS_FILE
     try:
         return candidate if candidate.is_file() else None
     except OSError:
@@ -397,10 +413,10 @@ def _write_state(path: Path, state: dict) -> None:
 def _prompt_nudge() -> int:
     if os.environ.get(NUDGE_GATE) == '0':
         return 0
-    targets = targets_file()
+    payload = _load_stdin_json()
+    targets = targets_file(_cwd(payload))
     if targets is None:
         return 0  # no registered tools: nothing to report to, so nothing to ask
-    payload = _load_stdin_json()
     is_owner = _owner_rule()
     is_owner_payload = _owner_payload_rule()
     if is_owner is None or is_owner_payload is None or not is_owner_payload(payload):
@@ -411,7 +427,7 @@ def _prompt_nudge() -> int:
         if marker.exists():
             return 0
     state_file = _state_dir() / f'{safe}.scan.json'
-    state = scan_transcript(payload.get('transcript_path'), _read_state(state_file), is_owner)
+    state = scan_transcript(_transcript(payload), _read_state(state_file), is_owner)
     if state is None:
         return 0
     _write_state(state_file, state)
@@ -580,8 +596,8 @@ def stale_body_lines(transcript_path: str) -> list[str]:
 def _stale_bodies() -> int:
     if os.environ.get(STALE_BODY_GATE) == '0':
         return 0
-    transcript = _load_stdin_json().get('transcript_path')
-    if not isinstance(transcript, str) or not transcript:
+    transcript = _transcript(_load_stdin_json())
+    if transcript is None:
         return 0
     lines = stale_body_lines(transcript)
     if lines:

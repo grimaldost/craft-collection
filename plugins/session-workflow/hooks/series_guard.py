@@ -605,6 +605,15 @@ def start_cwd(transcript_path: object) -> Path | None:
     return None
 
 
+def _transcript(payload: dict) -> object:
+    """The payload's `transcript_path`, a relative one read from the session's folder."""
+    path = payload.get('transcript_path')
+    if not isinstance(path, str) or not path:
+        return None
+    folder = _cwd(payload) or os.environ.get('CLAUDE_PROJECT_DIR') or ''
+    return os.path.join(folder, path)
+
+
 def _same_folder(one: Path, other: Path) -> bool:
     try:
         return os.path.samefile(one, other)
@@ -671,7 +680,7 @@ def leaving_cd(payload: dict) -> tuple[Path, Path] | None:
         here = _bash_cd_folder(arg, base)
         if here is None or arg is None or (cwd is not None and _within(here, cwd)):
             continue
-        start = start or start_cwd(payload.get('transcript_path')) or cwd
+        start = start or start_cwd(_transcript(payload)) or cwd
         if start is not None and not _within(here, start):
             return here, start
     return None

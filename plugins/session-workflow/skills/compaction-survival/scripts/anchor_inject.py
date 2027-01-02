@@ -1876,16 +1876,24 @@ MAX_FOLD_CANDIDATES = 5
 MAX_CANDIDATE_CHARS = 100
 
 
-def _is_open_anchor_path(raw: object) -> Path | None:
+def _session_folder(payload: dict) -> str:
+    """The payload's `cwd`, else the project's folder, else the one this process is in,
+    which for a hook is its plugin's. What the payload names by a relative path is there."""
+    return payload.get('cwd') or os.environ.get('CLAUDE_PROJECT_DIR') or os.getcwd()
+
+
+def _is_open_anchor_path(raw: object, folder: str) -> Path | None:
     """The anchor path a write touched, or None when it is not an open anchor:
     `*/.claude/anchors/*.md` and not `*.closed.md`. Backslashes are normalised first,
-    because a Windows tool payload carries them whatever the host is, and `..` and `.`
-    are then resolved lexically, so the file's parent must itself be the `anchors`
-    folder of a `.claude` folder: `.claude/anchors/../../note.md` names `note.md`, not
-    an anchor, and its folder never gets the anchors' `.gitignore`."""
+    because a Windows tool payload carries them whatever the host is; a relative path is
+    read from `folder`, the session's; and `..` and `.` are then resolved lexically, so
+    the file's parent must itself be the `anchors` folder of a `.claude` folder:
+    `.claude/anchors/../../note.md` names `note.md`, not an anchor, and its folder never
+    gets the anchors' `.gitignore`."""
     if not isinstance(raw, str) or not raw:
         return None
-    path = posixpath.normpath(raw.replace('\\', '/'))
+    path = os.path.join(folder, raw.replace('\\', '/'))
+    path = posixpath.normpath(path.replace('\\', '/'))
     if '/.claude/anchors/' not in path or not path.endswith('.md') or path.endswith('.closed.md'):
         return None
     parts = path.split('/')
@@ -2042,10 +2050,11 @@ def written_anchors(payload: dict) -> list[Path]:
     another name included, is read through the shared call reader alone: of the paths of a
     `file` call, the open anchors that exist after the call, without repeats."""
     name = payload.get('tool_name')
+    folder = _session_folder(payload)
     if name in CLAUDE_CODE_FILE_TOOLS or 'tool_profile' not in payload:
         tool_input = payload.get('tool_input')
         named = _is_open_anchor_path(
-            tool_input.get('file_path') if isinstance(tool_input, dict) else None
+            tool_input.get('file_path') if isinstance(tool_input, dict) else None, folder
         )
         if named is not None:
             return [named]
@@ -2057,7 +2066,7 @@ def written_anchors(payload: dict) -> list[Path]:
         return []
     anchors: list[Path] = []
     for raw in call.paths:
-        anchor = _is_open_anchor_path(raw)
+        anchor = _is_open_anchor_path(raw, folder)
         if anchor is not None and anchor not in anchors and anchor.is_file():
             anchors.append(anchor)
     return anchors
@@ -2233,8 +2242,11 @@ def _session_start(run: dict) -> int:
         return 0
     run['payload'] = payload
 
-    cwd = Path(payload.get('cwd') or os.getcwd())
+    cwd = Path(_session_folder(payload))
     run['cwd'] = cwd
+    transcript = payload.get('transcript_path')
+    if isinstance(transcript, str) and transcript:
+        transcript = os.path.join(cwd, transcript)
     source = payload.get('source')
     source = source if isinstance(source, str) else ''
     # A continuing session looks where it started before where it is now: a run
@@ -2246,7 +2258,7 @@ def _session_start(run: dict) -> int:
     anchors_dir, open_anchors, moved = resolve_anchors(
         cwd,
         source,
-        payload.get('transcript_path'),
+        transcript,
         session_id,
         start_folder=extension.get('start_folder') if isinstance(extension, dict) else None,
     )

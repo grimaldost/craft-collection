@@ -56,7 +56,9 @@ A running session pins the plugin snapshot it started with, so a hook that
 shipped after the session began is invisible to it. Register the same hook
 directly in the project's `.claude/settings.local.json` (the shape mirrors the
 plugin's `hooks/hooks.json`; `${CLAUDE_PLUGIN_ROOT}` does not resolve outside
-plugin manifests, so use the absolute script path):
+plugin manifests, so use absolute paths; `--directory` starts uv in the folder of
+the plugin, so no file of the project chooses the Python the hook runs on, and
+`--no-env-file` keeps a `UV_ENV_FILE` of the session from stopping it):
 
 ```json
 {
@@ -68,7 +70,8 @@ plugin manifests, so use the absolute script path):
           {
             "type": "command",
             "command": "uv",
-            "args": ["run", "--no-project", "--", "python",
+            "args": ["run", "--directory", "<abs-path>",
+                     "--no-env-file", "--no-project", "--", "python",
                      "<abs-path>/skills/compaction-survival/scripts/anchor_inject.py"]
           }
         ]
@@ -77,6 +80,9 @@ plugin manifests, so use the absolute script path):
   }
 }
 ```
+
+A hook registered from an earlier version of this recipe lacks the `--directory`
+pair and `--no-env-file`: add them right after `"run"`.
 
 The env gate still applies, and it is an opt-out: the hook runs unless
 `SESSION_WORKFLOW_ANCHOR_HOOKS=0` is set in the session's environment.

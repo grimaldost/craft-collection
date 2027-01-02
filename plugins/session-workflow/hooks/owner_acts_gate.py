@@ -143,7 +143,7 @@ _STARTED = _clock()  # the hook process's start, as near as this module can see 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from governed_home import GOVERNED_FILES, governed_home
+    from governed_home import GOVERNED_FILES, governed_home, read_from
     from prompt_kind import (
         SYNTHETIC_HEAD_CHARS,
         SYNTHETIC_MARKERS,
@@ -156,6 +156,9 @@ except Exception:  # a partial install fails open: the hook does nothing at all
 
     def governed_home(environ=None):  # type: ignore[no-redef]
         raise RuntimeError('governed_home.py is missing')
+
+    def read_from(folder: object) -> None:  # type: ignore[no-redef]
+        return None
 
     def is_owner_typed(prompt: object) -> bool:  # type: ignore[no-redef]
         return False
@@ -2212,6 +2215,10 @@ def handle_pre_tool_use(payload: dict, ceiling: float | None = None) -> dict | N
         return None
     tool_name = payload.get('tool_name')
     cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else None
+    # Here, before the two readers: the frozen one would go straight to the folder of
+    # the process, which is the plugin's.
+    read_from(cwd)
+    cwd = cwd or os.environ.get('CLAUDE_PROJECT_DIR') or None
     decisions = _Decisions(payload, tool_name, current)
     if call.kind == 'shell' and tool_name in TOOLS:
         denied = _decide_shell(decisions, call.command, call.dialects[0], cwd, ceiling)

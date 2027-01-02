@@ -172,6 +172,21 @@ def test_the_file_is_looked_for_in_the_variable_then_the_config_folder():
         assert load(root)[0]['full_decisions'] == 4
 
 
+def test_a_relative_name_in_a_variable_is_read_from_the_project():
+    with home() as root:
+        write(root / 'project/own.json', {'full_decisions': 4})
+        write(root / 'project/config/reader-reports.json', {'full_decisions': 2})
+        os.environ['CLAUDE_PROJECT_DIR'] = str(root / 'project')
+        os.environ['CLAUDE_CONFIG_DIR'] = 'config'
+        assert load(root)[0]['full_decisions'] == 2
+        os.environ['READER_REPORTS_FILE'] = 'own.json'
+        assert load(root)[0]['full_decisions'] == 4
+        del os.environ['CLAUDE_PROJECT_DIR']  # then from the folder of the session
+        assert load(root)[0]['full_decisions'] == 4
+        del os.environ['READER_REPORTS_FILE']
+        assert load(root)[0]['full_decisions'] == 2
+
+
 def test_a_file_the_variable_names_and_that_is_absent_is_a_problem():
     with home() as root:
         assert load(root)[1] == []
