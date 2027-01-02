@@ -6,6 +6,34 @@ All notable changes to this plugin are documented here. Bump the `version` in
 Tags start at 0.23.0; earlier versions were released before this plugin's releases were
 tagged.
 
+## [0.35.2] - 2027-01-02
+
+### Security
+
+- **No file of the folder that is open chooses the Python, or the uv settings, of a hook**: not a
+  `.venv`, a `.python-version`, a `uv.toml` or a `pyproject.toml`. Each command in `hooks.json` now
+  names the plugin's folder to uv, with `--directory`, and the script starts there. Update the
+  plugin and restart the session.
+- **If you registered the anchor hook by hand**, add `"--directory", "<path of the plugin>",
+  "--no-env-file"` right after `"run"` in its `args`. The recipe in
+  `compaction-survival/references/cold-start.md` has it.
+- **For callers:** the variables of your session still count: an activated environment
+  (`VIRTUAL_ENV`) and the `UV_*` ones. The hooks read no environment file, so `UV_ENV_FILE` has
+  no effect on them. A relative path in `UV_PYTHON`, `UV_CONFIG_FILE`, `UV_PROJECT`,
+  `CLAUDE_PLUGIN_DATA` or a state folder (`SESSION_WORKFLOW_*_DIR`) now starts at the folder of the
+  plugin: write it whole. In the first three, a path that uv does not find there makes every hook
+  fail, and that blocks tool calls and prompts.
+
+### Fixed
+
+- **An event that names no folder is read in `CLAUDE_PROJECT_DIR`**, by the anchor hooks, the
+  owner-acts gate and the pending-asks gate, and only without it in the folder of the process.
+  The event's `cwd` still wins.
+- **A relative path in an event is read from the folder of the session**: the file a write to an
+  anchor names, and `transcript_path`. A relative `CLAUDE_CONFIG_DIR`, `FEEDBACK_TARGETS_FILE` or
+  `READER_REPORTS_FILE` is read from `CLAUDE_PROJECT_DIR`, else from the event's `cwd`. They used
+  to follow the folder of the process.
+
 ## [0.35.1] - 2027-01-02
 
 ### Fixed

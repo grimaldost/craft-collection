@@ -382,6 +382,9 @@ def test_hooks_json_wires_the_gate_without_the_wrap_up_entry():
     assert 'wrap_up' not in text, 'the box entry is gone'
     prefix = [
         'run',
+        '--directory',
+        '${CLAUDE_PLUGIN_ROOT}',
+        '--no-env-file',
         '--no-project',
         '--',
         'python',
@@ -391,7 +394,7 @@ def test_hooks_json_wires_the_gate_without_the_wrap_up_entry():
     for event in manifest['hooks']:
         for matcher, hook in _command_hooks(manifest, event):
             if hook['args'][: len(prefix)] == prefix:
-                wired.setdefault(event, []).append((matcher, hook['command'], hook['args'][5:]))
+                wired.setdefault(event, []).append((matcher, hook['command'], hook['args'][8:]))
     assert wired == {
         'UserPromptSubmit': [(None, 'uv', ['--prompt-submit'])],
         'Stop': [(None, 'uv', ['--stop'])],

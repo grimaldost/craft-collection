@@ -190,6 +190,13 @@ def test_the_start_folder_comes_from_the_transcript():
         assert w.refusal('cd ../.. && ls', cwd=w.sub)
 
 
+def test_a_relative_transcript_path_is_read_from_the_payload_folder():
+    with world() as w:
+        payload = w.payload('cd .. && ls', cwd=w.sub)
+        payload['transcript_path'] = '../../transcript.jsonl'
+        assert reason(w.run(payload)) == ''
+
+
 def test_without_a_transcript_the_payload_folder_is_the_start_folder():
     with world() as w:
         payload = w.payload(f'cd {w.elsewhere.as_posix()} && ls')
@@ -690,6 +697,7 @@ if __name__ == '__main__':
     test_a_leading_cd_out_of_the_start_folder_is_refused_with_the_two_forms()
     test_every_leading_form_that_leaves_is_refused()
     test_the_start_folder_comes_from_the_transcript()
+    test_a_relative_transcript_path_is_read_from_the_payload_folder()
     test_without_a_transcript_the_payload_folder_is_the_start_folder()
     test_observe_mode_logs_the_refusal_without_the_path_and_prints_nothing()
     test_by_default_the_refusal_is_only_logged()

@@ -465,6 +465,9 @@ def test_hooks_json_wires_both_arms():
     manifest = json.loads(HOOKS_JSON.read_text(encoding='utf-8'))
     prefix = [
         'run',
+        '--directory',
+        '${CLAUDE_PLUGIN_ROOT}',
+        '--no-env-file',
         '--no-project',
         '--',
         'python',
@@ -475,7 +478,7 @@ def test_hooks_json_wires_both_arms():
         for group in groups:
             for hook in group['hooks']:
                 if hook.get('args', [])[: len(prefix)] == prefix:
-                    wired.append((event, group.get('matcher'), hook['command'], hook['args'][5:]))
+                    wired.append((event, group.get('matcher'), hook['command'], hook['args'][8:]))
     assert sorted(wired) == [
         (
             'PreToolUse',

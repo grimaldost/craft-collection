@@ -177,6 +177,9 @@ def test_hooks_json_wires_both_entries():
     manifest = json.loads(HOOKS_JSON.read_text(encoding='utf-8'))
     prefix = [
         'run',
+        '--directory',
+        '${CLAUDE_PLUGIN_ROOT}',
+        '--no-env-file',
         '--no-project',
         '--',
         'python',

@@ -44,6 +44,25 @@ def test_a_tilde_value_is_expanded():
     assert gh.governed_home({gh.OVERRIDE_ENV: '~/gov'}) == Path.home() / 'gov'
 
 
+def test_a_relative_value_is_read_from_the_project():
+    env = {gh.CONFIG_DIR_ENV: 'config', 'CLAUDE_PROJECT_DIR': OVERRIDE}
+    assert gh.governed_home(env) == Path(OVERRIDE) / 'config'
+    assert gh.governed_home({**env, gh.CONFIG_DIR_ENV: CONFIG}) == Path(CONFIG)
+    assert gh.governed_home({gh.CONFIG_DIR_ENV: 'config'}) == Path('config')
+
+
+def test_without_a_project_it_is_read_from_the_folder_of_the_event():
+    relative = {gh.CONFIG_DIR_ENV: 'config'}
+    try:
+        gh.read_from(CONFIG)
+        assert gh.governed_home(relative) == Path(CONFIG) / 'config'
+        named = {**relative, 'CLAUDE_PROJECT_DIR': OVERRIDE}
+        assert gh.governed_home(named) == Path(OVERRIDE) / 'config'
+    finally:
+        gh.read_from(None)
+    assert gh.governed_home(relative) == Path('config')
+
+
 def test_governed_files_resolve_under_the_home():
     env = {gh.OVERRIDE_ENV: OVERRIDE}
     assert gh.GOVERNED_FILES == ('CLAUDE.md', 'settings.json', 'settings.local.json')
@@ -72,6 +91,8 @@ if __name__ == '__main__':
     test_the_home_claude_directory_is_last()
     test_an_empty_value_counts_as_unset()
     test_a_tilde_value_is_expanded()
+    test_a_relative_value_is_read_from_the_project()
+    test_without_a_project_it_is_read_from_the_folder_of_the_event()
     test_governed_files_resolve_under_the_home()
     test_the_process_environment_is_the_default_mapping()
     print('ok: governed_home resolves override, then CLAUDE_CONFIG_DIR, then ~/.claude')

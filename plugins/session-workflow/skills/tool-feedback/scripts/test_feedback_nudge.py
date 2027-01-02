@@ -1022,8 +1022,10 @@ def test_hooks_json_moves_the_nudge_to_user_prompt_submit():
     assert len(wired) == 1, wired
     matcher, hook = wired[0]
     assert matcher is None, matcher
-    assert hook['command'] == 'uv' and hook['args'][:4] == ['run', '--no-project', '--', 'python']
-    assert hook['args'][4:] == [script, '--prompt-nudge'], hook
+    folder = ['--directory', '${CLAUDE_PLUGIN_ROOT}', '--no-env-file']
+    start = ['run', *folder, '--no-project', '--', 'python']
+    assert hook['command'] == 'uv' and hook['args'][:7] == start
+    assert hook['args'][7:] == [script, '--prompt-nudge'], hook
     assert hook.get('timeout') == 10, hook
     assert 'SESSION_WORKFLOW_FEEDBACK_NUDGE=0' in data['description']
     assert 'UserPromptSubmit: the feedback-debt nudge' in data['description']
